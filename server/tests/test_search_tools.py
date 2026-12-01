@@ -227,6 +227,10 @@ def test_citations_only_fill_the_final_pair(shortlist, decision, summary, missin
     ("选中《白堤攻略》，现已定稿。原文链接：https://example.org/baidi。撤回推荐。", "资料已核对。", False),
     ("选中《孤山攻略》，现已定稿。撤回推荐，随后重新选中《白堤攻略》。", "推荐这篇。", True),
     ("选中《白堤攻略》，现已定稿。此前只比较过《孤山攻略》 https://example.org/gushan。", "推荐这篇。", True),
+    ("选中《白堤攻略》，现已定稿。\n- 此前只比较过《孤山攻略》 https://example.org/gushan。", "推荐这篇。", True),
+    ("选中《白堤攻略》，现已定稿。\n1. 此前只比较过[孤山攻略](https://example.org/gushan)。", "推荐这篇。", True),
+    ("选中《白堤攻略》，现已定稿。\n+ 此前只比较过《孤山攻略》。\n  https://example.org/gushan", "推荐这篇。", True),
+    ("选中第二篇，现已定稿。\n* 此前只比较过《孤山攻略》 https://example.org/gushan\n* 原文链接：https://example.org/baidi。", "推荐这篇。", True),
     ("比较过《孤山攻略》，选中 https://example.org/baidi，现已定稿。", "推荐这篇。", True),
     ("比较完成。", "选中《白堤攻略》，现已定稿。", True),
     ("已选《白堤攻略》，现已定稿。此前只比较过《孤山攻略》。", "推荐这篇。", True),
@@ -241,7 +245,8 @@ def test_citations_only_fill_the_final_pair(shortlist, decision, summary, missin
     ("比较完成。", "最终推荐《白堤攻略》。", True),
     ("资料不足，无法选定。", "资料不足。", False),
 ], ids=["winner", "closing-verdict", "source-after-verdict", "source-over-earlier-title", "withdrawal-after-verdict", "withdrawal-question",
-        "withdrawal-after-link", "replacement-after-withdrawal", "compared-url", "closing-verdict-url", "summary-closing-verdict", "later-comparison",
+        "withdrawal-after-link", "replacement-after-withdrawal", "compared-url", "bullet-comparison", "numbered-comparison", "wrapped-comparison", "listed-source",
+        "closing-verdict-url", "summary-closing-verdict", "later-comparison",
         "later-choice", "new-verdict", "comparison-only", "not-selected", "not-final", "withdrawn",
         "loser-first", "loser-last", "summary-decides", "undecided"])
 def test_citations_only_include_the_winner_of_a_shortlist(decision, summary, winner):

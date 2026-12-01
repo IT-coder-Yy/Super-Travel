@@ -332,8 +332,10 @@ def _with_search_links(content, results, request):
 
         final_stage = re.compile(r"定稿|终选|(?:最终|最后)(?:只|仅)?(?:选[定中择用]|推荐|保留|采用)")
         shortlist = re.compile(r"初[选筛]|初步[选筛挑]|(?:备选|候选)(?:清单|名单|列表|如下|$)")
-        clause_start = r"(?:^|[，,。；;！!？?\n])\s*"
+        list_marker = r"(?:[-+*]|\d{1,9}[.)])[ \t]+"
+        clause_start = rf"(?:^|[，,。；;！!？?\n])\s*(?:{list_marker})?"
         comparison = clause_start + r"(?:此前|之前|先前|也|只|仅)*(?:比较过|对比过|淘汰|排除|放弃|不推荐|未选)[^，,。；;！!？?\n]*"
+        comparison += r"(?:[。；;！!？?]?\r?\n[ \t]+(?:https?://|\[[^\]\n]*\]\(https?://)\S+)*"
         stated_choice = clause_start + r"(?:现|已经|已|随后|最终|最后|重新)*(?:只|仅)?(?:选[定中择用]|选(?=\s*《)|改选|推荐|保留|采用)"
         withdrawal = re.compile(clause_start + r"(?:本次|现|已经|已|随后|明确|决定|因此|核实后)*"
                                 r"(?:(?:撤回|取消)(?:对《(?P<title>[^》\n]+)》的)?推荐|撤回|(?P<empty>没有|暂无)推荐|不再推荐|推荐已撤回)"
