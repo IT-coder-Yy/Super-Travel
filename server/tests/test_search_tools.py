@@ -159,19 +159,21 @@ def test_citations_collect_each_steps_pick_and_keep_one_when_only_one_is_request
 
 @pytest.mark.parametrize("shortlist", ["《孤山攻略》、《白堤攻略》、《断桥攻略》。", "选中《孤山攻略》和《断桥攻略》。"],
                          ids=["candidates", "earlier-picks"])
+@pytest.mark.parametrize("decision", ["《孤山攻略》 https://example.org/gushan 和《白堤攻略》。",
+                                      "选中《孤山攻略》，《白堤攻略》，现已定稿。"], ids=["listed", "closing-verdict"])
 @pytest.mark.parametrize(("summary", "missing"), [
     ("[孤山攻略](https://example.org/gushan)、[白堤攻略](https://example.org/baidi)", ()),
     ("[孤山攻略](https://example.org/gushan)，另推荐《白堤攻略》。", ("白堤攻略",)),
     ("两处各选了一篇。", ("孤山攻略", "白堤攻略")),
 ], ids=["complete", "one-missing", "both-missing"])
-def test_citations_only_fill_the_final_pair(shortlist, summary, missing):
+def test_citations_only_fill_the_final_pair(shortlist, decision, summary, missing):
     from supertravel_server.agents import _with_search_links
 
     urls = {"孤山攻略": "https://example.org/gushan", "白堤攻略": "https://example.org/baidi",
             "断桥攻略": "https://example.org/bridge"}
     steps = [{"step": "搜索三篇资料", "content": shortlist,
               "search_sources": [{"title": title, "url": url} for title, url in urls.items()]},
-             {"step": "比较并定稿", "content": "《孤山攻略》 https://example.org/gushan 和《白堤攻略》。"}]
+             {"step": "比较并定稿", "content": decision}]
     expected = summary
     if missing:
         expected += "\n\n公开搜索来源\n" + "\n".join(f"{title} — {urls[title]}" for title in missing)
@@ -180,11 +182,23 @@ def test_citations_only_fill_the_final_pair(shortlist, summary, missing):
 
 @pytest.mark.parametrize(("decision", "summary", "winner"), [
     ("最终选中《白堤攻略》。", "推荐这篇。", True),
+    ("选中《白堤攻略》，现已定稿。", "推荐这篇。", True),
+    ("比较过《孤山攻略》，选中 https://example.org/baidi，现已定稿。", "推荐这篇。", True),
+    ("比较完成。", "选中《白堤攻略》，现已定稿。", True),
+    ("已选《白堤攻略》，现已定稿。此前只比较过《孤山攻略》。", "推荐这篇。", True),
+    ("选中《孤山攻略》，现已定稿。现改选《白堤攻略》。", "推荐这篇。", True),
+    ("选中《孤山攻略》，定稿：《白堤攻略》。", "推荐这篇。", True),
+    ("仅比较过《孤山攻略》，现已定稿。", "资料已整理。", False),
+    ("未选中《孤山攻略》，现已定稿。", "资料已整理。", False),
+    ("选中《白堤攻略》但尚未定稿。", "资料已整理。", False),
+    ("选中《孤山攻略》，随后撤回，现已定稿。", "资料已整理。", False),
     ("比较过《孤山攻略》，最终选中《白堤攻略》。", "推荐这篇。", True),
     ("最终选中《白堤攻略》，淘汰《孤山攻略》。", "推荐这篇。", True),
     ("比较完成。", "最终推荐《白堤攻略》。", True),
     ("资料不足，无法选定。", "资料不足。", False),
-], ids=["winner", "loser-first", "loser-last", "summary-decides", "undecided"])
+], ids=["winner", "closing-verdict", "closing-verdict-url", "summary-closing-verdict", "later-comparison",
+        "later-choice", "new-verdict", "comparison-only", "not-selected", "not-final", "withdrawn",
+        "loser-first", "loser-last", "summary-decides", "undecided"])
 def test_citations_only_include_the_winner_of_a_shortlist(decision, summary, winner):
     from supertravel_server.agents import _with_search_links
 

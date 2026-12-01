@@ -332,11 +332,19 @@ def _with_search_links(content, results, request):
 
         final_stage = re.compile(r"定稿|终选|(?:最终|最后)(?:只|仅)?(?:选[定中择用]|推荐|保留|采用)")
         shortlist = re.compile(r"初[选筛]|初步[选筛挑]|(?:备选|候选)(?:清单|名单|列表|如下|$)")
+        stated_choice = r"(?:^|[，,。；;\n])\s*(?:现已?|已经|已|随后)?(?:选[定中择用]|选(?=\s*《)|改选|推荐|保留|采用)"
 
         def picks_in(evidence, stage=""):
             verdict = final_stage.search(evidence)
             if verdict:
-                evidence = evidence[verdict.end():]
+                before, evidence = evidence[:verdict.start()], evidence[verdict.end():]
+                # A closing status confirms the last stated choice unless a newer selection follows.
+                if (verdict[0] in {"定稿", "终选"} and re.match(r"\s*(?:了)?\s*(?:$|[，,。；;！!？?])", evidence)
+                        and not (final_stage.search(evidence) or re.search(stated_choice, evidence))):
+                    selected = re.search(stated_choice + r"((?:《[^》\n]+》|[，,](?=\s*(?:《|https?://|\[))|[^《，,。；;\n])+?)"
+                                         r"(?:[，,。；;\s]+(?:现已|已经|已)?|已(?:经)?|(?<=》))\s*$", before)
+                    if selected:
+                        evidence = selected[1]
             final = bool(verdict or final_stage.search(stage))
             if final:
                 evidence = re.split(r"[，,。；;\n]\s*(?:淘汰|排除|放弃|不推荐|未选)", evidence, maxsplit=1)[0]
