@@ -155,6 +155,13 @@ def test_citations_collect_each_steps_pick_and_keep_one_when_only_one_is_request
     unranked = {"content": "找到相关资料。", "search_sources": [gushan, baidi, other]}
     assert _with_search_links("已整理。", [unranked], "列出两篇攻略的标题和链接").endswith(both)
     assert _with_search_links(summary, steps, "只选一篇攻略，附上链接。") == prefix + "白堤攻略 — https://example.org/baidi"
+    withdrawn = {"content": "撤回对《白堤攻略》的推荐。"}
+    one_per_place = "两处各选一篇并附上链接。"
+    only_gushan = prefix + "孤山攻略 — https://example.org/gushan"
+    assert _with_search_links(summary, [*steps, withdrawn], one_per_place) == only_gushan
+    for decision in ("本次没有推荐。", "选中《白堤攻略》，现已定稿。撤回推荐。"):
+        checked = dict(steps[1], content=decision, search_sources=[gushan, baidi])
+        assert _with_search_links(summary, [steps[0], checked], one_per_place) == only_gushan
 
 
 @pytest.mark.parametrize("shortlist", ["《孤山攻略》、《白堤攻略》、《断桥攻略》。", "选中《孤山攻略》和《断桥攻略》。"],
@@ -183,6 +190,13 @@ def test_citations_only_fill_the_final_pair(shortlist, decision, summary, missin
 @pytest.mark.parametrize(("decision", "summary", "winner"), [
     ("最终选中《白堤攻略》。", "推荐这篇。", True),
     ("选中《白堤攻略》，现已定稿。", "推荐这篇。", True),
+    ("选中第二篇，现已定稿。原文链接：https://example.org/baidi。", "推荐这篇。", True),
+    ("选中《孤山攻略》，现已定稿。原文网址：https://example.org/baidi。", "推荐这篇。", True),
+    ("选中《白堤攻略》，现已定稿。核对后发现攻略已下线，撤回推荐。", "已撤回，本次没有推荐。", False),
+    ("选中《白堤攻略》，现已定稿。撤回推荐？", "推荐这篇。", True),
+    ("选中《白堤攻略》，现已定稿。原文链接：https://example.org/baidi。撤回推荐。", "资料已核对。", False),
+    ("选中《孤山攻略》，现已定稿。撤回推荐，随后重新选中《白堤攻略》。", "推荐这篇。", True),
+    ("选中《白堤攻略》，现已定稿。此前只比较过《孤山攻略》 https://example.org/gushan。", "推荐这篇。", True),
     ("比较过《孤山攻略》，选中 https://example.org/baidi，现已定稿。", "推荐这篇。", True),
     ("比较完成。", "选中《白堤攻略》，现已定稿。", True),
     ("已选《白堤攻略》，现已定稿。此前只比较过《孤山攻略》。", "推荐这篇。", True),
@@ -196,7 +210,8 @@ def test_citations_only_fill_the_final_pair(shortlist, decision, summary, missin
     ("最终选中《白堤攻略》，淘汰《孤山攻略》。", "推荐这篇。", True),
     ("比较完成。", "最终推荐《白堤攻略》。", True),
     ("资料不足，无法选定。", "资料不足。", False),
-], ids=["winner", "closing-verdict", "closing-verdict-url", "summary-closing-verdict", "later-comparison",
+], ids=["winner", "closing-verdict", "source-after-verdict", "source-over-earlier-title", "withdrawal-after-verdict", "withdrawal-question",
+        "withdrawal-after-link", "replacement-after-withdrawal", "compared-url", "closing-verdict-url", "summary-closing-verdict", "later-comparison",
         "later-choice", "new-verdict", "comparison-only", "not-selected", "not-final", "withdrawn",
         "loser-first", "loser-last", "summary-decides", "undecided"])
 def test_citations_only_include_the_winner_of_a_shortlist(decision, summary, winner):
@@ -209,6 +224,20 @@ def test_citations_only_include_the_winner_of_a_shortlist(decision, summary, win
     expected = summary + ("\n\n公开搜索来源\n白堤攻略 — https://example.org/baidi" if winner else "")
     request = "先挑两篇备选，比较后只给最终选中的一篇，附上标题和链接。"
     assert _with_search_links(summary, steps, request) == expected
+
+
+@pytest.mark.parametrize("other_source", [False, True], ids=["one-source", "two-sources"])
+def test_withdrawal_stops_citations_from_older_steps(other_source):
+    from supertravel_server.agents import _with_search_links
+
+    rows = [{"title": "白堤攻略", "url": "https://example.org/baidi"}]
+    if other_source:
+        rows.append({"title": "孤山攻略", "url": "https://example.org/gushan"})
+    selected = {"step": "选文", "content": "选中《白堤攻略》。", "search_sources": rows}
+    withdrawn = {"step": "核对原文", "content": "文章已下线，撤回对《白堤攻略》的推荐。"}
+    request = "选一篇，附上标题和链接。"
+    assert _with_search_links("资料已核对。", [selected, withdrawn], request) == "资料已核对。"
+    assert _with_search_links("本次没有推荐。", [selected], request) == "本次没有推荐。"
 
 
 def test_one_citation_can_be_identified_by_unique_title_without_a_url():
