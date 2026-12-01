@@ -293,9 +293,11 @@ def _requested_search_links(request: str) -> bool:
 def _with_search_links(content, results, request):
     sources = {}
     end_url = r"(?=$|[\s)\]〉>）】。，、；|])"
-    subset = re.search(r"(?P<each>各|分别)?(?:挑选?|选[出取]?|前|推荐|只要|仅要|给我|列出)\s*(?P<count>\d+|[1-9]?十[1-9]?)\s*[篇条项个]"
-                       r"|\b(?:choose|select|only|top|best|first)\b(?:\s+(?P<english>\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b)?",
-                       request.translate(_COUNT_DIGITS), re.I)
+    selection = re.compile(r"(?P<each>各|分别)?(?:挑选?|选(?:[出取定]|中(?:的)?)?|前|推荐|[只仅][要给]|给我|列出)\s*(?P<count>\d+|[1-9]?十[1-9]?)\s*[篇条项个]"
+                           r"|\b(?:choose|select|only|top|best|first)\b(?:\s+(?P<english>\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b)?", re.I)
+    normalized = request.translate(_COUNT_DIGITS)
+    final_request = re.search(r"(?:最终|最后|(?:比较|对比)后)(?=(?:只|仅)?(?:选|挑|给|推荐|保留))[^，,。；;\n]*", normalized)
+    subset = (selection.search(final_request[0]) if final_request else None) or selection.search(normalized)
     for step in results:
         rows = step.get("search_sources", [])
         for row in rows:
@@ -328,23 +330,48 @@ def _with_search_links(content, results, request):
             elif re.search(r"\b(?:one|single|first|best)\b", request, re.I):
                 limit = 1
 
-        def matches_in(evidence):
-            return ([url for url in sources if re.search(re.escape(url) + end_url, evidence)]
-                    or [url for title, url in by_title.items() if url and f"《{title}》" in evidence]
-                    or [url for title, url in by_title.items() if url and title in evidence])
+        final_stage = re.compile(r"定稿|终选|(?:最终|最后)(?:只|仅)?(?:选[定中择用]|推荐|保留|采用)")
+        shortlist = re.compile(r"初[选筛]|初步[选筛挑]|(?:备选|候选)(?:清单|名单|列表|如下|$)")
 
-        chosen = set()
+        def picks_in(evidence, stage=""):
+            verdict = final_stage.search(evidence)
+            if verdict:
+                evidence = evidence[verdict.end():]
+            final = bool(verdict or final_stage.search(stage))
+            if final:
+                evidence = re.split(r"[，,。；;\n]\s*(?:淘汰|排除|放弃|不推荐|未选)", evidence, maxsplit=1)[0]
+            links = [url for url in sources if re.search(re.escape(url) + end_url, evidence)]
+            named = [url for title, url in by_title.items() if url and f"《{title}》" in evidence]
+            if final:
+                links.extend(url for url in named if url not in links)
+            picks = links or named or [url for title, url in by_title.items() if url and title in evidence]
+            return picks, final
+
+        summary_picks, saw_verdict = picks_in(content)
+        chosen = set(summary_picks) if saw_verdict and (limit is None or len(summary_picks) <= limit) else set()
         for step in reversed(results):
-            combined = chosen.union(matches_in(step["content"]))
-            if limit is None or len(combined) <= limit:
-                chosen = combined
             if len(chosen) == limit:
                 break
+            stage = step.get("step", "")
+            picks, verdict = picks_in(step["content"], stage)
+            if chosen or saw_verdict or summary_picks:
+                # A later decision supersedes its shortlist, but independent picks still count.
+                if shortlist.search(stage) and not final_stage.search(stage):
+                    continue
+                heading = re.split(r"《|\[|https?://|[：:\n]", step["content"], maxsplit=1)[0]
+                same_pool = any(row["url"] in chosen for row in step.get("search_sources", []))
+                independent = re.search(r"选[中定择]|选文|推荐|保留", stage + heading)
+                narrowed = saw_verdict and same_pool and (not independent or not chosen.isdisjoint(picks))
+                if not verdict and (shortlist.search(heading) or narrowed):
+                    continue
+            saw_verdict = saw_verdict or verdict
+            combined = chosen.union(picks)
+            if limit is None or len(combined) <= limit:
+                chosen = combined
         if not chosen:
-            matches = matches_in(content)
-            if limit == 1 and len(matches) != 1:
+            if (saw_verdict and not summary_picks) or (limit == 1 and len(summary_picks) != 1):
                 return content
-            chosen.update((matches or list(sources))[:limit])
+            chosen.update((summary_picks or list(sources))[:limit])
         sources = {url: title for url, title in sources.items() if url in chosen}
     missing = []
     for url, title in sources.items():

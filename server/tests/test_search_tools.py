@@ -157,6 +157,46 @@ def test_citations_collect_each_steps_pick_and_keep_one_when_only_one_is_request
     assert _with_search_links(summary, steps, "只选一篇攻略，附上链接。") == prefix + "白堤攻略 — https://example.org/baidi"
 
 
+@pytest.mark.parametrize("shortlist", ["《孤山攻略》、《白堤攻略》、《断桥攻略》。", "选中《孤山攻略》和《断桥攻略》。"],
+                         ids=["candidates", "earlier-picks"])
+@pytest.mark.parametrize(("summary", "missing"), [
+    ("[孤山攻略](https://example.org/gushan)、[白堤攻略](https://example.org/baidi)", ()),
+    ("[孤山攻略](https://example.org/gushan)，另推荐《白堤攻略》。", ("白堤攻略",)),
+    ("两处各选了一篇。", ("孤山攻略", "白堤攻略")),
+], ids=["complete", "one-missing", "both-missing"])
+def test_citations_only_fill_the_final_pair(shortlist, summary, missing):
+    from supertravel_server.agents import _with_search_links
+
+    urls = {"孤山攻略": "https://example.org/gushan", "白堤攻略": "https://example.org/baidi",
+            "断桥攻略": "https://example.org/bridge"}
+    steps = [{"step": "搜索三篇资料", "content": shortlist,
+              "search_sources": [{"title": title, "url": url} for title, url in urls.items()]},
+             {"step": "比较并定稿", "content": "《孤山攻略》 https://example.org/gushan 和《白堤攻略》。"}]
+    expected = summary
+    if missing:
+        expected += "\n\n公开搜索来源\n" + "\n".join(f"{title} — {urls[title]}" for title in missing)
+    assert _with_search_links(summary, steps, "孤山和白堤各选一篇，附上标题和链接。") == expected
+
+
+@pytest.mark.parametrize(("decision", "summary", "winner"), [
+    ("最终选中《白堤攻略》。", "推荐这篇。", True),
+    ("比较过《孤山攻略》，最终选中《白堤攻略》。", "推荐这篇。", True),
+    ("最终选中《白堤攻略》，淘汰《孤山攻略》。", "推荐这篇。", True),
+    ("比较完成。", "最终推荐《白堤攻略》。", True),
+    ("资料不足，无法选定。", "资料不足。", False),
+], ids=["winner", "loser-first", "loser-last", "summary-decides", "undecided"])
+def test_citations_only_include_the_winner_of_a_shortlist(decision, summary, winner):
+    from supertravel_server.agents import _with_search_links
+
+    rows = [{"title": "孤山攻略", "url": "https://example.org/gushan"},
+            {"title": "白堤攻略", "url": "https://example.org/baidi"}]
+    steps = [{"step": "初筛攻略", "content": "《孤山攻略》、《白堤攻略》。", "search_sources": rows},
+             {"step": "定稿", "content": decision}]
+    expected = summary + ("\n\n公开搜索来源\n白堤攻略 — https://example.org/baidi" if winner else "")
+    request = "先挑两篇备选，比较后只给最终选中的一篇，附上标题和链接。"
+    assert _with_search_links(summary, steps, request) == expected
+
+
 def test_one_citation_can_be_identified_by_unique_title_without_a_url():
     from supertravel_server.agents import _with_search_links
 
