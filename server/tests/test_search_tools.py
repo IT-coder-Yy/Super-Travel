@@ -159,9 +159,39 @@ def test_citations_collect_each_steps_pick_and_keep_one_when_only_one_is_request
     one_per_place = "两处各选一篇并附上链接。"
     only_gushan = prefix + "孤山攻略 — https://example.org/gushan"
     assert _with_search_links(summary, [*steps, withdrawn], one_per_place) == only_gushan
+    withdrawn["content"] = "撤回对《白堤攻略》的推荐，本次没有推荐。"
+    assert _with_search_links(summary, [*steps, withdrawn], one_per_place) == only_gushan
     for decision in ("本次没有推荐。", "选中《白堤攻略》，现已定稿。撤回推荐。"):
         checked = dict(steps[1], content=decision, search_sources=[gushan, baidi])
         assert _with_search_links(summary, [steps[0], checked], one_per_place) == only_gushan
+
+
+@pytest.mark.parametrize(("request_text", "summary"), [
+    ("两地合计只选一篇，给我标题和链接。", "推荐《孤山攻略》，白堤未找到合适的资料。"),
+    ("两地各选一篇，附上标题和链接。", "孤山选中《孤山攻略》。白堤的资料已下线，本次没有推荐。"),
+    ("两地各选一篇，附上标题和链接。", "《白堤攻略》已下线，本次没有推荐。孤山选中《孤山攻略》。"),
+    ("两地各选一篇，附上标题和链接。", "推荐《孤山攻略》，白堤的资料已下线，本次没有推荐。"),
+], ids=["one-overall", "one-per-place", "empty-first", "same-sentence"])
+@pytest.mark.parametrize("has_candidate", [True, False], ids=["expired-hit", "no-hits"])
+def test_empty_search_keeps_another_places_recommendation(request_text, summary, has_candidate):
+    from supertravel_server.agents import _with_search_links
+
+    gushan = {"title": "孤山攻略", "url": "https://example.org/gushan"}
+    baidi = {"title": "白堤攻略", "url": "https://example.org/baidi"}
+    steps = [{"step": "搜索孤山攻略", "content": "选中《孤山攻略》。", "search_sources": [gushan]},
+             {"step": "搜索白堤攻略", "content": "白堤这一篇已过期，本次没有推荐。"}]
+    if has_candidate:
+        steps[1]["search_sources"] = [baidi]
+    assert _with_search_links(summary, steps, request_text) == summary + "\n\n公开搜索来源\n孤山攻略 — https://example.org/gushan"
+    assert _with_search_links("本次没有推荐。", steps, request_text) == "本次没有推荐。"
+    assert _with_search_links("资料已核对。", steps[1:], request_text) == "资料已核对。"
+    cancelled = "原先选中《孤山攻略》。复核后，本次没有推荐。"
+    assert _with_search_links(cancelled, steps[:1], request_text) == cancelled
+    compared = "只比较过《孤山攻略》。白堤资料已下线，本次没有推荐。"
+    neither = [dict(steps[0], content="本次没有推荐。"), steps[1]]
+    assert _with_search_links(compared, neither, request_text) == compared
+    merely_compared = [dict(steps[0], content="此前只比较过《孤山攻略》。"), steps[1]]
+    assert _with_search_links(compared, merely_compared, request_text) == compared
 
 
 @pytest.mark.parametrize("shortlist", ["《孤山攻略》、《白堤攻略》、《断桥攻略》。", "选中《孤山攻略》和《断桥攻略》。"],
@@ -236,6 +266,8 @@ def test_withdrawal_stops_citations_from_older_steps(other_source):
     selected = {"step": "选文", "content": "选中《白堤攻略》。", "search_sources": rows}
     withdrawn = {"step": "核对原文", "content": "文章已下线，撤回对《白堤攻略》的推荐。"}
     request = "选一篇，附上标题和链接。"
+    assert _with_search_links("资料已核对。", [selected, withdrawn], request) == "资料已核对。"
+    withdrawn["content"] = "明确撤回推荐，本次没有推荐。"
     assert _with_search_links("资料已核对。", [selected, withdrawn], request) == "资料已核对。"
     assert _with_search_links("本次没有推荐。", [selected], request) == "本次没有推荐。"
 

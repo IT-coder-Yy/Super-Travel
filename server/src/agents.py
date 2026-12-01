@@ -333,9 +333,10 @@ def _with_search_links(content, results, request):
         final_stage = re.compile(r"定稿|终选|(?:最终|最后)(?:只|仅)?(?:选[定中择用]|推荐|保留|采用)")
         shortlist = re.compile(r"初[选筛]|初步[选筛挑]|(?:备选|候选)(?:清单|名单|列表|如下|$)")
         clause_start = r"(?:^|[，,。；;！!？?\n])\s*"
+        comparison = clause_start + r"(?:此前|之前|先前|也|只|仅)*(?:比较过|对比过|淘汰|排除|放弃|不推荐|未选)[^，,。；;！!？?\n]*"
         stated_choice = clause_start + r"(?:现|已经|已|随后|最终|最后|重新)*(?:只|仅)?(?:选[定中择用]|选(?=\s*《)|改选|推荐|保留|采用)"
         withdrawal = re.compile(clause_start + r"(?:本次|现|已经|已|随后|明确|决定|因此|核实后)*"
-                                r"(?:(?:撤回|取消)(?:对《(?P<title>[^》\n]+)》的)?推荐|撤回|(?:没有|不再|暂无)推荐|推荐已撤回)"
+                                r"(?:(?:撤回|取消)(?:对《(?P<title>[^》\n]+)》的)?推荐|撤回|(?P<empty>没有|暂无)推荐|不再推荐|推荐已撤回)"
                                 r"(?=[ \t]*(?:$|[，,。；;！!\n]))")
 
         def linked_sources(evidence):
@@ -359,7 +360,6 @@ def _with_search_links(content, results, request):
                                          r"(?:[，,。；;\s]+(?:现已|已经|已)?|已(?:经)?|(?<=》))\s*$", before)
                     if selected:
                         # A cited URL identifies the winner; a URL mentioned only for comparison does not.
-                        comparison = clause_start + r"(?:此前|之前|先前|也|只|仅)*(?:比较过|对比过|淘汰|排除|放弃|不推荐|未选)[^，,。；;！!？?\n]*"
                         evidence = re.sub(comparison, " ", evidence)
                         cited = linked_sources(evidence)
                         earlier = matched_sources(selected[1], True)
@@ -378,13 +378,17 @@ def _with_search_links(content, results, request):
         def picks_in(evidence, stage=None):
             cancellations = list(withdrawal.finditer(evidence))
             picks = []
+            local_empty = False
             for cancel in reversed(cancellations):
                 after = evidence[cancel.end():]
                 replacement = re.search(stated_choice, after)
-                if replacement:
+                if replacement and not local_empty:
                     later, _ = verdict_picks(after[replacement.start():], stage or "")
                     picks.extend(url for url in later if url not in withdrawn)
                 evidence = evidence[:cancel.start()]
+                if cancel["empty"] and stage is not None and not final_stage.search(stage):
+                    local_empty = True
+                    continue
                 targets = sources
                 if cancel["title"]:
                     url = by_title.get(cancel["title"])
@@ -398,10 +402,31 @@ def _with_search_links(content, results, request):
                 if len(withdrawn) == len(sources):
                     return list(dict.fromkeys(picks)), True
             earlier, final = verdict_picks(evidence, stage or "")
-            picks.extend(url for url in earlier if url not in withdrawn)
+            if not local_empty:
+                picks.extend(url for url in earlier if url not in withdrawn)
             return list(dict.fromkeys(picks)), bool(cancellations) or final
 
-        summary_picks, saw_verdict = picks_in(content)
+        # A qualified empty-search report in the summary can sit beside another search's confirmed pick.
+        reports = [m for m in withdrawal.finditer(content) if m["empty"] and m[0].startswith(("，", ","))]
+        empty_search = False
+        other_picks = set()
+        for step in results:
+            stage = step.get("step", "")
+            if not final_stage.search(stage) and any(m["empty"] for m in withdrawal.finditer(step["content"])):
+                empty_search = True
+            elif reports:
+                selected, _ = verdict_picks(step["content"], stage)
+                other_picks.update(selected)
+        summary = content
+        if empty_search and other_picks:
+            for report in reversed(reports):
+                before = summary[:report.start()]
+                subject = re.search(r"[^，,。；;！!？?\n]+$", before)
+                if subject and not withdrawal.search(subject[0]):
+                    rest = before[:subject.start()] + summary[report.end():]
+                    if not other_picks.isdisjoint(matched_sources(re.sub(comparison, " ", rest), True)):
+                        summary = rest
+        summary_picks, saw_verdict = picks_in(summary)
         chosen = set(summary_picks) if saw_verdict and (limit is None or len(summary_picks) <= limit) else set()
         for step in reversed(results):
             if len(withdrawn) == len(sources) or len(chosen) == limit:
@@ -424,7 +449,7 @@ def _with_search_links(content, results, request):
                 chosen = combined
         if not chosen:
             undecided = (saw_verdict and not summary_picks) or (limit == 1 and len(summary_picks) != 1)
-            if withdrawn or (len(sources) > 1 and undecided):
+            if withdrawn or ((len(sources) > 1 or empty_search) and undecided):
                 return content
             chosen.update((summary_picks or list(sources))[:limit])
         sources = {url: title for url, title in sources.items() if url in chosen}
