@@ -2,6 +2,7 @@ import asyncio
 from contextlib import asynccontextmanager
 import json
 import logging
+import selectors
 
 import httpx2
 import pytest
@@ -208,9 +209,28 @@ def test_real_sdk_discovery_keeps_success_window_and_shares_retry_budget(monkeyp
         pytest.fail("The real SDK fixture must stay in memory without external HTTP")
     monkeypatch.setattr(mcp_client, "Client", connect)
     monkeypatch.setattr(httpx2.AsyncClient, "send", unexpected_http)
+
+    def discovery_loop():
+        # In-memory I/O has no network latency. Advance to the next scheduled timer when the loop is idle.
+        selector = selectors.DefaultSelector()
+        loop = asyncio.SelectorEventLoop(selector)
+        now = 0.0
+        poll = selector.select
+
+        def select(timeout=None):
+            nonlocal now
+            ready = poll(None if timeout is None else 0)
+            if not ready and timeout is not None:
+                now += timeout
+            return ready
+
+        monkeypatch.setattr(selector, "select", select)
+        monkeypatch.setattr(loop, "time", lambda: now)
+        return loop
+
     tools = AmapTools("fixture-key")
     tools.timeout = 1
-    catalog = asyncio.run(tools.list_tools())
+    catalog = asyncio.run(tools.list_tools(), loop_factory=discovery_loop)
     assert any(tool["name"] == "maps_weather" for tool in catalog) is available
     assert len(attempts) == (2 if fail_first else 1)
     assert completed == ([True] if available else [])
