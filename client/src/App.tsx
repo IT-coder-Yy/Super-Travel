@@ -60,7 +60,7 @@ export default function App() {
   const [transportAction, setTransportAction] = useState<TransportActionState | null>(null)
   const [routeAction, setRouteAction] = useState<RouteComparisonState | null>(null)
   const [selectingRouteDay, setSelectingRouteDay] = useState(false)
-  const [staleRevision, setStaleRevision] = useState<(Pick<ConversationSummary, 'id' | 'revision'> & { message?: string; unsavedChoice?: boolean; matchesDraft?: (data: WorkspaceData) => boolean }) | null>(null)
+  const [staleRevision, setStaleRevision] = useState<(Pick<ConversationSummary, 'id' | 'revision'> & { message?: string; unsavedChoice?: boolean; matchesRoute?: (days: TripDay[] | null) => boolean }) | null>(null)
   const [placeSaving, setPlaceSaving] = useState(false)
   const [editError, setEditError] = useState<{ message: string; activityId?: string }>({ message: '' })
   const placeError = editError.message
@@ -119,6 +119,7 @@ export default function App() {
   }, [])
 
   useEffect(() => { void getAppVersion().then(setVersion).catch(() => undefined) }, [])
+  useEffect(() => { setInvalidInputs({}) }, [current?.id])
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(null), 6500); return () => window.clearTimeout(timer) }, [toast])
   useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [workspace.messages.length, chatOpen])
   useEffect(() => {
@@ -213,6 +214,13 @@ export default function App() {
       else next[key] = value
       return next
     })
+  }
+  function clearActivityCost(id: string) {
+    const field = document.getElementById('cost-' + id) as HTMLInputElement
+    field.value = ''  // An unfinished number already reports an empty value while still displaying its text.
+    field.focus()
+    setInvalidInput('cost:' + id)
+    editActivity(id, { cost: null })
   }
   function editActivityTime(activity: Activity, value: string) {
     if (placeFlowRef.current) return
@@ -360,7 +368,7 @@ export default function App() {
       if (currentRef.current?.id === identifier && !showRevisionConflict(error, currentRef.current)) setPlaceError(describeError(error))
     } finally { setPreparingPlace(false) }
   }
-  async function saveTransportChange(action: ConversationSummary, save: () => Promise<Conversation>, message: string, matchesDraft?: (data: WorkspaceData) => boolean) {
+  async function saveTransportChange(action: ConversationSummary, save: () => Promise<Conversation>, message: string, matchesRoute?: (days: TripDay[] | null) => boolean) {
     if (placeSaveRef.current) return
     const operation = (async () => {
       const current = currentRef.current
@@ -373,15 +381,15 @@ export default function App() {
       catch (error) {
         // A lost response or unreadable JSON may follow a successful disk write.
         const aborted = error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')
-        const unknownDaySave = matchesDraft && error instanceof ApiError && error.status >= 500 && !error.code
+        const unknownDaySave = matchesRoute && error instanceof ApiError && error.status >= 500 && !error.code
         if (!(aborted || error instanceof TypeError || error instanceof SyntaxError || unknownDaySave)) throw error
       }
       if (currentRef.current?.id !== action.id || currentRef.current.revision !== action.revision) {
         throw new Error('会话已变化，请重新打开此会话查看保存结果。')
       }
       if (document?.id !== action.id || !isWorkspaceData(document.data)
-        || (matchesDraft && (document.revision !== action.revision + 1 || !matchesDraft(document.data)))) {
-        setStaleRevision({ id: action.id, revision: action.revision, unsavedChoice: true, matchesDraft, message: '保存结果尚未确认，请重新读取会话查看草稿。' })
+        || (matchesRoute && (document.revision !== action.revision + 1 || !matchesRoute(document.data.draft)))) {
+        setStaleRevision({ id: action.id, revision: action.revision, unsavedChoice: true, matchesRoute, message: '保存结果尚未确认，请重新读取会话核对行程。' })
         return
       }
       setDocument(document); change(document.data, false)
@@ -606,8 +614,11 @@ export default function App() {
       closeEditorAction()
       setPlaceError('')
       if (!document.data.draft) setPanel(null)
-      const matches = staleRevision?.matchesDraft
-      notify(matches ? (matches(document.data) ? '已核对，当前草稿采用了刚才的候选路线。' : '已核对，当前草稿未采用刚才的候选路线。') : '已重新读取会话。')
+      const matches = staleRevision?.matchesRoute
+      if (!matches) notify('已重新读取会话。')
+      else if (matches(document.data.days)) notify('已核对，正式行程已采用刚才的候选路线。')
+      else if (matches(document.data.draft)) notify('已核对，当前草稿采用了刚才的候选路线。')
+      else notify('已核对，当前草稿和正式行程均未采用刚才的候选路线。')
     }
   }
   async function locateActivity(activity: Activity) {
@@ -780,13 +791,17 @@ export default function App() {
             {trip && <label className="preference-enabled"><input type="checkbox" checked={!!activity.fixedStart} onChange={event => editActivity(activity.id, { fixedStart: event.target.checked })} />预约固定</label>}
             {trip && <div className="editor-location"><span>{activity.place ? activity.place.address || '已定位' : '地点名称已改，请重新定位。'}</span><div className="editor-place-actions"><button id={'replace-trip-place-' + activity.id} type="button" className="text-button" disabled={!ready || hasInvalidInput} onClick={() => void openPlacePicker(activity)}>替换地点</button><button type="button" className="text-button" disabled={!activity.title.trim() || !ready} onClick={() => void locateActivity(activity)}>{locating === activity.id ? '定位中…' : '重新定位'}</button></div></div>}
             {trip && <><TripLeg previous={day.activities[index - 1]} activity={activity} mode={trip.transportMode ?? 'walking'} onEditMode={index > 0 ? () => void openTransportAction({ kind: 'mode', previous: day.activities[index - 1]!, activity }) : undefined}
-              onCompare={index > 0 && legTransportMode(activity, trip.transportMode) === 'transit' ? () => void openTransportAction({ kind: 'compare', previous: day.activities[index - 1]!, activity }) : undefined} actionsDisabled={!ready || preparingPlace || hasInvalidInput || sending || !activity.place || !day.activities[index - 1]?.place} /><label className="field-label cost-field">活动费用（元）<input aria-label="活动费用（元）" type="number" min="0" max="1000000" step="0.01" inputMode="decimal" placeholder="未知，请留空" aria-invalid={invalidInputs['cost:' + activity.id] !== undefined || undefined} value={invalidInputs['cost:' + activity.id] ?? (activity.cost == null ? '' : activity.cost.amountFen / 100)} onChange={event => {
+              onCompare={index > 0 && legTransportMode(activity, trip.transportMode) === 'transit' ? () => void openTransportAction({ kind: 'compare', previous: day.activities[index - 1]!, activity }) : undefined} actionsDisabled={!ready || preparingPlace || hasInvalidInput || sending || !activity.place || !day.activities[index - 1]?.place} /><label className="field-label cost-field">活动费用（元）<input id={'cost-' + activity.id} aria-label="活动费用（元）" type="number" min="0" max="1000000" step="0.01" inputMode="decimal" placeholder="未知，请留空" aria-invalid={invalidInputs['cost:' + activity.id] !== undefined || undefined} value={invalidInputs['cost:' + activity.id] ?? (activity.cost == null ? '' : activity.cost.amountFen / 100)} onKeyDown={event => {
+              // On remount a number input loses its partial text and Backspace no longer fires onChange.
+              if ((event.key === 'Backspace' || event.key === 'Delete') && invalidInputs['cost:' + activity.id] === '' && !event.currentTarget.validity.badInput) clearActivityCost(activity.id)
+            }} onChange={event => {
               const value = event.target.value
               if (!event.target.validity.valid) { setInvalidInput('cost:' + activity.id, value); return }
+              if (value === '') { clearActivityCost(activity.id); return }
               setInvalidInput('cost:' + activity.id)
-              if (value === '') { editActivity(activity.id, { cost: null }); return }
               editActivity(activity.id, { cost: { amountFen: Math.round(Number(value) * 100), currency: 'CNY', source: 'user' } })
-            }} /><span>{invalidInputs['cost:' + activity.id] !== undefined ? '费用请填写 0～1000000 元，最多两位小数。' : '按用户填写计入小计；确认免费填 0。'}</span></label></>}
+            }} /><span>{invalidInputs['cost:' + activity.id] !== undefined ? '费用请填写 0～1000000 元，最多两位小数。' : '按用户填写计入小计；确认免费填 0。'}</span></label>
+              {invalidInputs['cost:' + activity.id] === '' && <button type="button" className="text-button" onClick={() => clearActivityCost(activity.id)}>清空费用</button>}</>}
             {editError.activityId === activity.id && editorError}
             <div className="field-label"><label htmlFor={`notes-${activity.id}`}>备注</label><textarea id={`notes-${activity.id}`} rows={2} maxLength={500} value={activity.description} onChange={event => editActivity(activity.id, { description: event.target.value })} /></div>
             {trip && <div className="editor-activity-actions"><button id={'park-trip-activity-' + activity.id} type="button" className="text-button" disabled={!ready || hasInvalidInput} onClick={() => void parkActivity(activity).catch(error => setPlaceError(describeError(error)))}><BookmarkPlus size={15} />暂时不去，移入候选</button><button id={'move-trip-activity-' + activity.id} type="button" className="text-button" disabled={!ready || hasInvalidInput} onClick={() => void openActivityAction('move', activity)}><ArrowRight size={15} />移动活动</button><button id={'delete-trip-activity-' + activity.id} type="button" className="text-button danger-text" disabled={!ready || hasInvalidInput} onClick={() => void openActivityAction('delete', activity)}><Trash2 size={15} />删除活动</button></div>}

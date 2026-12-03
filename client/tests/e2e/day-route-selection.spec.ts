@@ -134,6 +134,50 @@ test('无效时间和费用留在输入框，保存冲突保留本地预约与�
   expect((await read()).data).toEqual(before.data)
 })
 
+test('切换历史会话后另一份行程仍可搜索加入候选', async ({ page, localApp }) => {
+  const other = await localApp.request('/conversations', 'POST', { title: '乙行程', data: {
+    schema: 1, days: [], draft: null, selectedDay: 1, messages: [], favorites: [],
+  } })
+  const read = await openEditor(page, localApp, [fixtureDay(1, 4)])
+  // Reuse the activity IDs to verify that the conversation owns its validation errors.
+  await writeFile(resolve(localApp.dataDir, 'conversations', other.id + '.json'), JSON.stringify({ ...other, data: (await read()).data }))
+  await page.getByLabel('活动费用（元）', { exact: true }).first().fill('1.234')
+  await expect(page.getByRole('button', { name: '选择可调整活动' })).toBeDisabled()
+  await page.getByRole('button', { name: '关闭窗口', exact: true }).click()
+  await page.getByRole('button', { name: '历史旅行', exact: true }).click()
+  await page.getByRole('button', { name: /乙行程/ }).click()
+  await expect(page.locator('.trip-title')).toHaveText('乙行程')
+  await page.getByRole('button', { name: '候选', exact: true }).click()
+  const search = page.getByRole('button', { name: '搜索加入候选', exact: true })
+  await expect(search).toBeEnabled()
+  await search.click()
+  await expect(page.getByRole('dialog', { name: '搜索加入候选' })).toBeVisible()
+})
+
+test('半输费用在切换日期后能用退格明确清空', async ({ page, localApp }) => {
+  const read = await openEditor(page, localApp, [fixtureDay(1, 4), fixtureDay(2, 2)])
+  const edit = page.getByRole('dialog', { name: '编辑当天行程' })
+  const cost = edit.getByLabel('活动费用（元）', { exact: true }).first()
+  const compare = edit.getByRole('button', { name: '选择可调整活动' })
+  const apply = edit.getByRole('button', { name: '应用修改', exact: true })
+  await cost.pressSequentially('1e')
+  await expect(cost).toHaveAttribute('aria-invalid', 'true')
+  await edit.getByRole('button', { name: '第 2 天', exact: true }).click()
+  await expect(apply).toBeDisabled()
+  await edit.getByRole('button', { name: '第 1 天', exact: true }).click()
+  await expect(cost).toHaveValue('')
+  await cost.press('Backspace')
+  await expect(compare).toBeEnabled()
+  await expect(apply).toBeEnabled()
+  await cost.pressSequentially('1e')
+  await edit.getByRole('button', { name: '清空费用', exact: true }).click()
+  await expect(cost).toBeFocused()
+  expect(await cost.evaluate((field: HTMLInputElement) => field.validity.badInput)).toBe(false)
+  await expect(cost).toHaveValue('')
+  await compare.click()
+  expect((await read()).data.draft[0].activities[0].cost).toBeNull()
+})
+
 function comparisonDay() {
   const day = fixtureDay(1, 4)
   for (const [i, stop] of day.activities.entries()) {
@@ -454,7 +498,7 @@ for (const [width, height] of [[1440, 960], [960, 640], [390, 844]]) {
   })
 }
 
-for (const failure of ['未发出', '已保存后断线', '已保存后网关报错']) {
+for (const failure of ['未发出', '已保存后断线', '已保存后网关报错', '断线后另一窗口已应用']) {
   test(`确认应答异常（${failure}）后重读判断是否保存，全程只发送一次确认`, async ({ page, localApp }) => {
     const persisted = failure !== '未发出'
     const read = await openEditor(page, localApp, [comparisonDay()])
@@ -470,13 +514,24 @@ for (const failure of ['未发出', '已保存后断线', '已保存后网关报
     await panel.getByRole('button', { name: '保存到草稿' }).click()
     await expect(panel.getByRole('alert')).toContainText('保存结果尚未确认')
     await expect(panel.getByRole('button', { name: '保存到草稿' })).toHaveCount(0)
+    const applied = failure === '断线后另一窗口已应用'
+    if (applied) {
+      const other = await page.context().newPage()
+      await other.goto(localApp.url)
+      await other.getByRole('button', { name: '继续编辑草稿', exact: true }).click()
+      await other.getByRole('button', { name: '应用修改', exact: true }).click()
+      await expect(other.getByRole('dialog')).toHaveCount(0)
+      expect((await read()).data.draft).toBeNull()
+      await other.close()
+    }
     await panel.getByRole('button', { name: '重新读取会话', exact: true }).click()
     await panel.getByRole('button', { name: '确认重新读取会话' }).click()
-    await expect(page.getByText('已核对，当前草稿' + (persisted ? '采用了' : '未采用') + '刚才的候选路线。')).toBeVisible()
+    const outcome = applied ? '正式行程已采用' : persisted ? '当前草稿采用了' : '当前草稿和正式行程均未采用'
+    await expect(page.getByText('已核对，' + outcome + '刚才的候选路线。')).toBeVisible()
     const actual = await read()
-    expect(actual.revision).toBe(before.revision + Number(persisted))
-    expect(actual.data.draft[0].activities[1].id).toBe(persisted ? 'd1-2' : 'd1-1')
-    expect(actual.data.days).toEqual(before.data.days)
+    expect(actual.revision).toBe(before.revision + Number(persisted) + Number(applied))
+    expect((actual.data.draft ?? actual.data.days)[0].activities[1].id).toBe(persisted ? 'd1-2' : 'd1-1')
+    if (!applied) expect(actual.data.days).toEqual(before.data.days)
     expect(writes).toBe(1)
     expect((await localApp.request('/test-fixture/state')).route_calls).toHaveLength(3)
   })

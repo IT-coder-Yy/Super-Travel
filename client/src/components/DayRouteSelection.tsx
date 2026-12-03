@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError, cancelDayPreview, compareDayRoute } from '../api'
 import { transportModes } from '../tripDetails'
-import type { ConversationSummary, DayRoutePreview, TripDay, WorkspaceData } from '../types'
+import type { ConversationSummary, DayRoutePreview, TripDay } from '../types'
 import { Dialog } from './Dialog'
 
 function unavailableReason({ activities }: TripDay) {
@@ -23,7 +23,7 @@ function unavailableReason({ activities }: TripDay) {
 }
 
 type Props = { day: TripDay; conversation: ConversationSummary; recovery: ReactNode; saving: boolean; onConflict: (error: unknown) => boolean
-  onSave: (option: string, matchesDraft: (data: WorkspaceData) => boolean) => Promise<void>; onClose: () => void }
+  onSave: (option: string, matchesRoute: (days: TripDay[] | null) => boolean) => Promise<void>; onClose: () => void }
 
 export function DayRouteSelection({ day, conversation, recovery, saving, onSave, onConflict, onClose }: Props) {
   const panel = useRef<HTMLDivElement>(null)
@@ -87,8 +87,8 @@ export function DayRouteSelection({ day, conversation, recovery, saving, onSave,
     if (saving || recovery || !itinerary || preview.status !== 'improved' || !preview.option_id) return
     setNotice('')
     try {
-      await onSave(preview.option_id, data => {
-        const visits = data.draft?.find(item => item.day === day.day)?.activities
+      await onSave(preview.option_id, days => {
+        const visits = days?.find(item => item.day === day.day)?.activities
         return visits?.length === itinerary.stops.length && itinerary.stops.every((stop, i) => {
           const visit = visits[i], route = visit?.incomingRoute, expected = stop.incoming
           return visit?.id === stop.id && visit.time === stop.start && route?.fromPlaceId === expected?.fromPlaceId
