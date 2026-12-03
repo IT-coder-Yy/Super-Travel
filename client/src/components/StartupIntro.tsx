@@ -80,7 +80,8 @@ export function StartupIntro({ children }: { children: ReactNode }) {
   const contentRef = useRef<HTMLDivElement>(null)
   const restoreFocus = useRef(false)
   const finish = () => {
-    restoreFocus.current = overlayRef.current?.contains(document.activeElement) ?? false
+    if (!overlayRef.current) return
+    restoreFocus.current = overlayRef.current.contains(document.activeElement)
     setActive(false)
   }
 

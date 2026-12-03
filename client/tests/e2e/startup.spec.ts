@@ -16,6 +16,28 @@ test('开场三秒后开放真实工作区，遮罩期间键盘不会进入底�
   expect(errors).toEqual([])
 })
 
+test('开场末帧先结束、计时回调晚到时仍把焦点交给首页', async ({ page }) => {
+  await page.addInitScript(() => {
+    const schedule = window.setTimeout.bind(window)
+    window.setTimeout = (handler, delay, ...args) => {
+      const overlay = document.querySelector('.startup-intro')
+      if (delay !== 3000 || typeof handler !== 'function' || !overlay) return schedule(handler, delay, ...args)
+      // 在末帧移除遮罩后，投递已排队的兜底回调。
+      const removed = new MutationObserver(() => {
+        if (overlay.isConnected) return
+        removed.disconnect()
+        handler(...args)
+        document.documentElement.dataset.lateIntroTimer = 'done'
+      })
+      removed.observe(overlay.parentElement!, { childList: true })
+      return 0
+    }
+  })
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('data-late-intro-timer', 'done')
+  await expect(page.getByRole('button', { name: '返回地图首页' })).toBeFocused()
+})
+
 test('字母与功能键均可跳过，按键不进入底层工作区', async ({ page }) => {
   for (const key of ['x', 'Space', 'Tab', 'Escape']) {
     await page.goto('/')
