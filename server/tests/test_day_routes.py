@@ -476,11 +476,19 @@ def test_late_preview_cannot_issue_option_and_concurrent_confirm_writes_once(app
     with TestClient(app) as client:
         doc = saved_day(client, day)
         async def scenario():
-            entered, release = asyncio.Event(), asyncio.Event()
-            async def delayed(tools, a, b, mode, city):
+            entered = asyncio.Event()
+            monkeypatch.setattr(day_routes, "ROUTE_CHECK_SECONDS", 2)
+            async def catalog(request):
+                assert request.url.path == "/v1/tools"
                 if not entered.is_set():
                     entered.set()
-                    await release.wait()
+                    await asyncio.Future()
+                # Both windows have the same leg budget. A fresh catalog still takes time to return.
+                await asyncio.sleep(0.25)
+                return httpx.Response(200, json={"providers": [], "tools": []})
+            app.state.agents.tools = SharedTools("http://127.0.0.1", transport=httpx.MockTransport(catalog))
+            async def delayed(tools, a, b, mode, city):
+                await tools.list_tools()
                 return verified(a, b, TIMES[a["id"][-1] + b["id"][-1]])
             monkeypatch.setattr(day_routes, "query_route", delayed)
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", headers=AUTH) as api:
@@ -493,8 +501,8 @@ def test_late_preview_cannot_issue_option_and_concurrent_confirm_writes_once(app
                     await api.post(base + f"day-cancel?request_id={identity}", json={"expected_revision": doc["revision"]})
                 else:
                     latest = (await api.post(base + "day-preview", json=body)).json()
-                release.set()
-                stale = await asyncio.wait_for(slow, 2)
+                    assert latest["status"] == "improved", latest
+                stale = await asyncio.wait_for(slow, 1)
                 assert stale.status_code == 409 and "option_id" not in stale.json()
                 if not cancel:
                     choice = {"expected_revision": doc["revision"], "option_id": latest["option_id"]}

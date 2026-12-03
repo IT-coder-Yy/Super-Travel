@@ -377,10 +377,15 @@ def trip_router(agents, store, error_type):
         current.update(previousTrip=previous, days=result["days"], trip=result["trip"],
                        favorites=kept, candidates=pool, draft=None, draftTrip=None, draftCandidates=None, selectedDay=1)
 
+    def discard_route_option(groups, key):
+        group = groups.pop(key, None)
+        if group and (work := group.get("work")):
+            work.cancel()
+
     def expire_route_options(groups):
         for key, group in list(groups.items()):
             if group["expires_at"] <= monotonic() or group["tools"] is not agents.tools:
-                groups.pop(key, None)
+                discard_route_option(groups, key)
 
     def editable_leg(document, activity_id, *, transit_only=False):
         meta, days, pool = candidate_context(document)
@@ -401,7 +406,7 @@ def trip_router(agents, store, error_type):
     async def preview_day(identifier: UUID, payload: DayRouteComparison, request: Request, request_id: UUID | None = None):
         document = editable(identifier, payload.expected_revision)
         expire_route_options(day_previews)
-        day_previews.pop(identifier, None)
+        discard_route_option(day_previews, identifier)
         meta, days, _ = candidate_context(document)
         day = next((item for item in days if item["day"] == payload.day), None)
         if day is None:
@@ -424,6 +429,7 @@ def trip_router(agents, store, error_type):
                 raise error_type(409, "day_preview_expired", "这次比较已结束，请重新比较路线。")
 
         work = asyncio.create_task(compare_day(day, formal, meta, payload.activity_ids, tools, check_current))
+        group["work"] = work
         try:
             try:
                 await asyncio.wait((work, disconnected), return_when=asyncio.FIRST_COMPLETED)
@@ -442,6 +448,7 @@ def trip_router(agents, store, error_type):
         except ValueError as error:
             raise error_type(422, "day_route_invalid", str(error)) from None
         finally:
+            group.pop("work")
             if day_previews.get(identifier) is group and "option_id" not in group:
                 day_previews.pop(identifier)
 
@@ -449,7 +456,7 @@ def trip_router(agents, store, error_type):
     async def cancel_day_preview(identifier: UUID, payload: TripRevision, request_id: UUID):
         group = day_previews.get(identifier)
         if group and group["request_id"] == request_id and group["revision"] == payload.expected_revision:
-            day_previews.pop(identifier)
+            discard_route_option(day_previews, identifier)
         return {}
 
     @router.post("/{identifier}/trip/routes/day-select")
