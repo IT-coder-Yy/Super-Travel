@@ -10,8 +10,10 @@ export type TransitDetails = { segments: TransitSegment[]; transferCount?: numbe
 export type TaxiEstimate = { amountFen: number; currency: 'CNY'; kind: 'estimate'; label?: string | null; note?: string | null }
 export type TripRoute = { fromPlaceId: string; toPlaceId: string; mode: 'walking' | 'driving' | 'transit'; status: 'verified' | 'unknown'; durationMinutes?: number | null; distanceMeters?: number | null; provider?: 'baidu' | 'amap' | null; queriedAt?: string | null; reason?: string | null; transit?: TransitDetails | null; taxiEstimates?: TaxiEstimate[] | null; selection?: 'user' | null }
 export type TripRouteOptions = { revision: number; options: { option_id: string; route: TripRoute }[]; reason?: string }
+type DayRouteItinerary = { minutes: number; stops: { id: string; start: string | null; end: string | null; incoming: TripRoute | null }[] }
+export type DayRoutePreview = { revision: number; status: 'improved' | 'equal' | 'slower' | 'conflict' | 'same_order' | 'unknown' | 'budget'; message: string; checks: number; original?: DayRouteItinerary; candidate?: DayRouteItinerary; saved_minutes?: number; option_id?: string }
 export type IncomingTransportOverride = { day: number; fromActivityId: string; mode: TripRoute['mode'] }
-export type Activity = { id: string; title: string; time: string; duration: string; description: string; x: number; y: number; place?: Place; incomingRoute?: TripRoute | null; incomingTransportOverride?: IncomingTransportOverride | null; cost?: { amountFen: number; currency: 'CNY'; source: 'user' } | null }
+export type Activity = { id: string; title: string; time: string; duration: string; description: string; x: number; y: number; place?: Place; incomingRoute?: TripRoute | null; incomingTransportOverride?: IncomingTransportOverride | null; fixedStart?: boolean; cost?: { amountFen: number; currency: 'CNY'; source: 'user' } | null }
 export type Candidate = Omit<Activity, 'time' | 'x' | 'y' | 'incomingRoute' | 'incomingTransportOverride' | 'place'> & { place: Place; destination: string }
 export type CandidatePlaceSelection = Pick<PlaceSelection, 'selection_id' | 'duration_minutes' | 'description'>
 export type CandidateSlot = { option_id: string; earliest_start: string; latest_start: string; position: number; warnings: string[] }
@@ -83,6 +85,7 @@ function validDays(value: unknown): value is TripDay[] {
     typeof day.title === 'string' && typeof day.subtitle === 'string' && Array.isArray(day.activities) &&
     day.activities.every((activity: Activity, index: number) => activity && typeof activity.id === 'string' && typeof activity.title === 'string' &&
       typeof activity.time === 'string' && typeof activity.duration === 'string' && typeof activity.description === 'string' &&
+      (activity.fixedStart === undefined || typeof activity.fixedStart === 'boolean') &&
       Number.isFinite(activity.x) && Number.isFinite(activity.y) && (activity.place === undefined || validPlace(activity.place)) &&
       (activity.cost == null || Number.isSafeInteger(activity.cost.amountFen) && activity.cost.amountFen >= 0 && activity.cost.amountFen <= 100000000 && activity.cost.currency === 'CNY' && activity.cost.source === 'user') &&
       (activity.incomingRoute == null || validRoute(activity.incomingRoute)) && validLegOverride(activity, day.activities[index - 1], day.day)))
@@ -118,6 +121,7 @@ function validRoute(route: TripRoute): boolean {
 function validCandidates(value: unknown): value is Candidate[] {
   return Array.isArray(value) && value.every(candidate => candidate && typeof candidate.id === 'string' &&
     typeof candidate.title === 'string' && typeof candidate.duration === 'string' && typeof candidate.description === 'string' && typeof candidate.destination === 'string' && validPlace(candidate.place) &&
+    (candidate.fixedStart === undefined || typeof candidate.fixedStart === 'boolean') &&
     candidate.time === undefined && candidate.x === undefined && candidate.y === undefined && candidate.incomingRoute === undefined && candidate.incomingTransportOverride === undefined &&
     (candidate.cost == null || Number.isSafeInteger(candidate.cost.amountFen) && candidate.cost.amountFen >= 0 && candidate.cost.amountFen <= 100000000 && candidate.cost.currency === 'CNY' && candidate.cost.source === 'user'))
 }

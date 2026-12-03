@@ -5,7 +5,7 @@ import { useAppUpdate } from './hooks/useAppUpdate'
 import { useActivityDrag } from './hooks/useActivityDrag'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, Check, ChevronRight, Clock3, Download, FolderOpen, BookmarkPlus, GripVertical, Heart, History, Image as ImageIcon, Layers, Lightbulb, LoaderCircle, Map, MapPin, MessageCircle, Minus, Navigation, Pencil, Plus, RotateCcw, Save, Send, Settings, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react'
-import { ApiError, exportTrip, addTripCandidate, deleteTripCandidate, discardTripDraft, insertTripCandidate, parkTripActivity, applyTripDraft, cancelAgent, createConversation, deleteTripActivity, listConversations, moveTripActivity, readConversation, resolveTripPlace, restorePreviousTrip, selectTripPlace, selectTripRoute, setTripLegTransport, setTripTransport, sendAgentMessage } from './api'
+import { ApiError, exportTrip, addTripCandidate, deleteTripCandidate, discardTripDraft, insertTripCandidate, parkTripActivity, applyTripDraft, cancelAgent, createConversation, deleteTripActivity, listConversations, moveTripActivity, readConversation, resolveTripPlace, restorePreviousTrip, selectDayRoute, selectTripPlace, selectTripRoute, setTripLegTransport, setTripTransport, sendAgentMessage } from './api'
 import { cancelUpdate, chooseDataDirectory, getAppVersion, onBeforeClose } from './desktop'
 import { MapCanvas } from './components/MapCanvas'
 import { RealMap } from './components/RealMap'
@@ -15,6 +15,7 @@ import { PlacePicker } from './components/PlacePicker'
 import { ActivityAction } from './components/ActivityAction'
 import { TripTransport, type TransportLeg } from './components/TripTransport'
 import { RouteComparison } from './components/RouteComparison'
+import { DayRouteSelection } from './components/DayRouteSelection'
 import { ConversationReload } from './components/ConversationReload'
 import { CandidatePool } from './components/CandidatePool'
 import { CandidateAction } from './components/CandidateAction'
@@ -58,13 +59,14 @@ export default function App() {
   const [activityAction, setActivityAction] = useState<ActivityActionState | null>(null)
   const [transportAction, setTransportAction] = useState<TransportActionState | null>(null)
   const [routeAction, setRouteAction] = useState<RouteComparisonState | null>(null)
-  const [staleRevision, setStaleRevision] = useState<(Pick<ConversationSummary, 'id' | 'revision'> & { message?: string; unsavedChoice?: boolean }) | null>(null)
+  const [selectingRouteDay, setSelectingRouteDay] = useState(false)
+  const [staleRevision, setStaleRevision] = useState<(Pick<ConversationSummary, 'id' | 'revision'> & { message?: string; unsavedChoice?: boolean; matchesRoute?: (days: TripDay[] | null) => boolean }) | null>(null)
   const [placeSaving, setPlaceSaving] = useState(false)
   const [editError, setEditError] = useState<{ message: string; activityId?: string }>({ message: '' })
   const placeError = editError.message
   function setPlaceError(message: string, activityId?: string) { setEditError({ message, activityId }) }
   const editErrorRef = useRef<HTMLParagraphElement>(null)
-  const [timeInputs, setTimeInputs] = useState<Record<string, string>>({})
+  const [invalidInputs, setInvalidInputs] = useState<Record<string, string>>({})
   const [version, setVersion] = useState('0.1.0')
   const [selected, setSelected] = useState('bridge')
   const [zoom, setZoom] = useState(1)
@@ -86,14 +88,14 @@ export default function App() {
   const selectedActivity = visibleActivities.find(item => item.id === selected) ?? visibleActivities[0] ?? null
   const selectedIndex = visibleActivities.findIndex(item => item.id === selectedActivity?.id)
   const agentWorking = !!workspace.agentPending || ['running', 'replanning'].includes(workspace.agent?.status ?? '')
-  const placeFlow = preparingPlace || !!placePicker || !!activityAction || !!candidateAction || !!transportAction || !!routeAction
+  const placeFlow = preparingPlace || !!placePicker || !!activityAction || !!candidateAction || !!transportAction || !!routeAction || selectingRouteDay
   const needsReload = !!staleRevision && staleRevision.id === current?.id && staleRevision.revision === current.revision
-  const hasInvalidTime = Object.keys(timeInputs).length > 0
+  const hasInvalidInput = Object.keys(invalidInputs).length > 0
   const favoriteActivities = [...days.flatMap(item => item.activities), ...candidates].filter(activity => workspace.favorites.includes(activity.id))
   const costSummary = knownCosts(days)
   const routeConflict = trip ? firstRouteConflict(days, trip.transportMode ?? 'walking') : undefined
 
-  const dragDisabled = !ready || !trip || !day || panel !== 'edit' || placeFlow || needsReload || applying || !!locating || !!recovering || saving || agentWorking || sending || hasInvalidTime
+  const dragDisabled = !ready || !trip || !day || panel !== 'edit' || placeFlow || needsReload || applying || !!locating || !!recovering || saving || agentWorking || sending || hasInvalidInput
   const activityDrag = useActivityDrag(`${current?.id}:${current?.revision}:${day?.day}`, dragDisabled, (activityId, beforeId, targetDay) => {
     const activity = day?.activities.find(item => item.id === activityId)
     if (activity) void openActivityAction('move', activity, { beforeId, targetDay, focusId: 'drag-trip-activity-' + activityId })
@@ -117,6 +119,7 @@ export default function App() {
   }, [])
 
   useEffect(() => { void getAppVersion().then(setVersion).catch(() => undefined) }, [])
+  useEffect(() => { setInvalidInputs({}) }, [current?.id])
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(null), 6500); return () => window.clearTimeout(timer) }, [toast])
   useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [workspace.messages.length, chatOpen])
   useEffect(() => {
@@ -146,13 +149,13 @@ export default function App() {
   }, [dirty, saving, recovering, placeSaving])
 
   useEffect(() => {
-    if (!['edit', 'candidates'].includes(panel ?? '') || placePicker || activityAction || candidateAction || transportAction || routeAction || preparingPlace || needsReload || !placeFocusRef.current) return
+    if (!['edit', 'candidates'].includes(panel ?? '') || placeFlow || needsReload || !placeFocusRef.current) return
     const trigger = document.getElementById(placeFocusRef.current) as HTMLButtonElement | null
     const fallback = panel === 'candidates' ? document.getElementById('add-trip-candidate') as HTMLButtonElement | null : document.querySelector<HTMLButtonElement>('.editor-place-actions button:not(:disabled)') ?? document.getElementById('add-trip-place') as HTMLButtonElement | null
     if (trigger && !trigger.disabled) trigger.focus()
     else fallback?.focus()
     placeFocusRef.current = null
-  }, [panel, placePicker, activityAction, candidateAction, transportAction, routeAction, preparingPlace, needsReload])
+  }, [panel, placeFlow, needsReload])
 
   useEffect(() => {
     if (!placeError || panel !== 'edit' || placeFlow || applying) return
@@ -180,7 +183,7 @@ export default function App() {
     if (agentWorking) { notify('请等待任务结束或先取消任务，再编辑草稿。'); return }
     if (!day) { setChatOpen(true); document.querySelector<HTMLInputElement>('[aria-label="旅行对话输入"]')?.focus(); return }
     if (dataRef.current.draft == null || dataRef.current.draftCandidates == null) change(beginTripDraft(dataRef.current))
-    setTimeInputs({})
+    setInvalidInputs({})
     setPlaceError('')
     setPanel('edit')
   }
@@ -204,13 +207,28 @@ export default function App() {
     for (const tripDay of draft) tripDay.activities = tripDay.activities.map(activity => activity.id === id ? { ...activity, ...patch, ...(patch.title !== undefined && patch.title !== activity.title ? { place: undefined, cost: undefined } : {}) } : activity)
     changeEditedDays(draft)
   }
+  function setInvalidInput(key: string, value?: string) {
+    setInvalidInputs(items => {
+      const next = { ...items }
+      if (value === undefined) delete next[key]
+      else next[key] = value
+      return next
+    })
+  }
+  function clearActivityCost(id: string) {
+    const field = document.getElementById('cost-' + id) as HTMLInputElement
+    field.value = ''  // An unfinished number already reports an empty value while still displaying its text.
+    field.focus()
+    setInvalidInput('cost:' + id)
+    editActivity(id, { cost: null })
+  }
   function editActivityTime(activity: Activity, value: string) {
     if (placeFlowRef.current) return
     if (trip && value !== activity.time && (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value) || Number(value.slice(3)) % 15 !== 0)) {
-      setTimeInputs(items => ({ ...items, [activity.id]: value }))
+      setInvalidInput('time:' + activity.id, value)
       return
     }
-    setTimeInputs(items => { const next = { ...items }; delete next[activity.id]; return next })
+    setInvalidInput('time:' + activity.id)
     editActivity(activity.id, { time: value })
   }
   function moveActivity(id: string, delta: number) {
@@ -225,7 +243,7 @@ export default function App() {
     changeEditedDays(draft)
   }
   async function openPlacePicker(activity?: Activity) {
-    if (!ready || !day || !trip || applying || locating || agentWorking || sending || placeFlowRef.current || hasInvalidTime) return
+    if (!ready || !day || !trip || applying || locating || agentWorking || sending || placeFlowRef.current || hasInvalidInput) return
     const identifier = currentRef.current?.id
     const targetDay = day.day
     placeFocusRef.current = activity ? 'replace-trip-place-' + activity.id : 'add-trip-place'
@@ -250,7 +268,7 @@ export default function App() {
     } finally { setPreparingPlace(false) }
   }
   async function openActivityAction(kind: 'move' | 'delete', activity: Activity, position?: { beforeId?: string | null; targetDay?: number; focusId: string }) {
-    if (!ready || !trip || applying || locating || agentWorking || sending || placeFlowRef.current || hasInvalidTime) return
+    if (!ready || !trip || applying || locating || agentWorking || sending || placeFlowRef.current || hasInvalidInput) return
     const identifier = currentRef.current?.id
     const originalDraft = dataRef.current.draft
     placeFocusRef.current = position?.focusId ?? kind + '-trip-activity-' + activity.id
@@ -310,11 +328,11 @@ export default function App() {
     setPlaceError('')
     return true
   }
-  async function openTransportAction(request?: { kind: 'mode' | 'compare'; previous: Activity; activity: Activity }) {
-    if (!ready || !day || !trip || applying || locating || agentWorking || sending || placeFlowRef.current || hasInvalidTime) return
+  async function openTransportAction(request?: { kind: 'day' } | { kind: 'mode' | 'compare'; previous: Activity; activity: Activity }) {
+    if (!ready || !day || !trip || applying || locating || agentWorking || sending || placeFlowRef.current || hasInvalidInput) return
     const identifier = currentRef.current?.id
     const targetDay = day.day
-    placeFocusRef.current = request ? (request.kind === 'mode' ? 'edit-leg-mode-' : 'compare-trip-route-') + request.activity.id : 'change-trip-transport'
+    placeFocusRef.current = request?.kind === 'day' ? 'select-day-route' : request ? (request.kind === 'mode' ? 'edit-leg-mode-' : 'compare-trip-route-') + request.activity.id : 'change-trip-transport'
     placeFlowRef.current = true
     setPreparingPlace(true); setPlaceError('')
     try {
@@ -326,6 +344,10 @@ export default function App() {
       const conversation = { ...current }
       if (!request) {
         setTransportAction({ conversation })
+        return
+      }
+      if (request.kind === 'day') {
+        setSelectingRouteDay(true)
         return
       }
       const data = dataRef.current
@@ -346,7 +368,7 @@ export default function App() {
       if (currentRef.current?.id === identifier && !showRevisionConflict(error, currentRef.current)) setPlaceError(describeError(error))
     } finally { setPreparingPlace(false) }
   }
-  async function saveTransportChange(action: ConversationSummary, save: () => Promise<Conversation>, message: string) {
+  async function saveTransportChange(action: ConversationSummary, save: () => Promise<Conversation>, message: string, matchesRoute?: (days: TripDay[] | null) => boolean) {
     if (placeSaveRef.current) return
     const operation = (async () => {
       const current = currentRef.current
@@ -359,19 +381,21 @@ export default function App() {
       catch (error) {
         // A lost response or unreadable JSON may follow a successful disk write.
         const aborted = error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')
-        if (!(aborted || error instanceof TypeError || error instanceof SyntaxError)) throw error
+        const unknownDaySave = matchesRoute && error instanceof ApiError && error.status >= 500 && !error.code
+        if (!(aborted || error instanceof TypeError || error instanceof SyntaxError || unknownDaySave)) throw error
       }
       if (currentRef.current?.id !== action.id || currentRef.current.revision !== action.revision) {
         throw new Error('会话已变化，请重新打开此会话查看保存结果。')
       }
-      if (document?.id !== action.id || !isWorkspaceData(document.data)) {
-        setStaleRevision({ id: action.id, revision: action.revision, unsavedChoice: true, message: '保存结果尚未确认，请重新读取会话查看草稿。' })
+      if (document?.id !== action.id || !isWorkspaceData(document.data)
+        || (matchesRoute && (document.revision !== action.revision + 1 || !matchesRoute(document.data.draft)))) {
+        setStaleRevision({ id: action.id, revision: action.revision, unsavedChoice: true, matchesRoute, message: '保存结果尚未确认，请重新读取会话核对行程。' })
         return
       }
       setDocument(document); change(document.data, false)
       setHistory(items => [document, ...items.filter(item => item.id !== document.id)])
       placeFlowRef.current = false
-      setTransportAction(null); setRouteAction(null)
+      setTransportAction(null); setRouteAction(null); setSelectingRouteDay(false)
       notify(message)
     })()
     placeSaveRef.current = operation
@@ -397,6 +421,7 @@ export default function App() {
     setCandidateAction(null)
     setTransportAction(null)
     setRouteAction(null)
+    setSelectingRouteDay(false)
   }
   async function savePlaceSelection(selection: PlaceSelection) {
     if (!placePicker || placeSaveRef.current) return
@@ -423,7 +448,7 @@ export default function App() {
     try { await operation } finally { placeSaveRef.current = null; setPlaceSaving(false) }
   }
   async function openCandidateFlow(kind: 'search' | 'insert' | 'delete', candidate?: Candidate) {
-    if (!ready || !trip || !day || applying || locating || agentWorking || sending || placeFlowRef.current || hasInvalidTime) return
+    if (!ready || !trip || !day || applying || locating || agentWorking || sending || placeFlowRef.current || hasInvalidInput) return
     const identifier = currentRef.current?.id
     placeFocusRef.current = candidate ? kind + '-trip-candidate-' + candidate.id : 'add-trip-candidate'
     placeFlowRef.current = true
@@ -464,7 +489,7 @@ export default function App() {
     try { await operation } finally { placeSaveRef.current = null; setPlaceSaving(false) }
   }
   async function parkActivity(activity: Activity) {
-    if (placeSaveRef.current || applying || locating || agentWorking || sending || !ready || hasInvalidTime) return
+    if (placeSaveRef.current || applying || locating || agentWorking || sending || !ready || hasInvalidInput) return
     const fromAction = !!activityAction
     if (placeFlowRef.current && !fromAction) return
     if (!activity.description.trim()) throw new Error('活动备注不能为空，请填写备注后再移入候选。')
@@ -510,14 +535,14 @@ export default function App() {
         const next = { ...dataRef.current, draft: null, draftTrip: null, draftCandidates: null }
         await persist(next); change(next, false)
       }
-      setTimeInputs({}); setPanel(null); notify('已放弃日程和候选草稿，正式内容未改变。')
+      setInvalidInputs({}); setPanel(null); notify('已放弃日程和候选草稿，正式内容未改变。')
     } catch (error) { setPlaceError(describeError(error)); notify(describeError(error), true) }
     finally { setApplying(false) }
   }
   async function applyDraft(forExport = false) {
     const draft = dataRef.current.draft ?? dataRef.current.days
-    if (!hasTripDraft(dataRef.current) || agentWorking || applying || locating || placeFlowRef.current || hasInvalidTime) {
-      if (forExport) throw new Error(hasInvalidTime ? '日程中还有无效时间，请关闭导出窗口并返回编辑修正。' : '当前无法应用草稿，请等待其他操作完成后重试。')
+    if (!hasTripDraft(dataRef.current) || agentWorking || applying || locating || placeFlowRef.current || hasInvalidInput) {
+      if (forExport) throw new Error(hasInvalidInput ? '日程中还有无效时间或费用，请关闭导出窗口并返回编辑修正。' : '当前无法应用草稿，请等待其他操作完成后重试。')
       return
     }
     if (routeConflict) {
@@ -582,14 +607,18 @@ export default function App() {
     if (!isWorkspaceData(document.data)) throw new Error('会话内容无法显示，原文件已保留。')
     // A rejected draft save belongs to the old revision. Later actions may await this queue directly.
     queueRef.current = Promise.resolve()
-    setDocument(document); change(document.data, false); setTimeInputs({})
+    setDocument(document); change(document.data, false); setInvalidInputs({})
     setHistory(items => [document, ...items.filter(item => item.id !== identifier)].sort((a, b) => b.updated_at.localeCompare(a.updated_at)))
     setStaleRevision(null)
     if (panel === 'edit') {
       closeEditorAction()
       setPlaceError('')
       if (!document.data.draft) setPanel(null)
-      notify('已重新读取会话。')
+      const matches = staleRevision?.matchesRoute
+      if (!matches) notify('已重新读取会话。')
+      else if (matches(document.data.days)) notify('已核对，正式行程已采用刚才的候选路线。')
+      else if (matches(document.data.draft)) notify('已核对，当前草稿采用了刚才的候选路线。')
+      else notify('已核对，当前草稿和正式行程均未采用刚才的候选路线。')
     }
   }
   async function locateActivity(activity: Activity) {
@@ -677,8 +706,8 @@ export default function App() {
 
   const editorError = placeError && <p ref={editErrorRef} tabIndex={-1} className="inline-error" role="alert">{placeError}</p>
   const conflictNotice = routeConflict && (editError.activityId !== routeConflict.activityId || !day?.activities.some(item => item.id === editError.activityId)) && <div className="inline-error" role="alert">{routeConflict.message} <button type="button" className="text-button" onClick={() => showLegError(routeConflict.message, routeConflict.activityId)}>查看冲突路段</button></div>
-  const editorRecovery = needsReload && <ConversationReload key={placeFlow ? 'action' : 'edit'} message={staleRevision.message} hasUnsaved={dirty || hasInvalidTime || !!(staleRevision.unsavedChoice && (transportAction || routeAction))} onReload={reloadCurrentConversation}
-    onBack={routeAction || transportAction ? closeEditorAction : undefined} />
+  const editorRecovery = needsReload && <ConversationReload key={placeFlow ? 'action' : 'edit'} message={staleRevision.message} hasUnsaved={dirty || hasInvalidInput || !!(staleRevision.unsavedChoice && (transportAction || routeAction || selectingRouteDay))} onReload={reloadCurrentConversation}
+    onBack={routeAction || transportAction || selectingRouteDay ? closeEditorAction : undefined} />
   const recoverySection = <section className="recovery-section"><h3>会话恢复</h3><p>损坏的会话不影响其他历史记录。恢复前会另存损坏原件，备份保持不变。</p>
     <button className="secondary-button" onClick={() => void scanRecovery()} disabled={!ready || scanning || !!recovering}>{scanning ? '扫描中…' : '扫描本地备份'}</button>
     {ready && recoveryOptions.length === 0 && <p className="muted-note">未发现损坏会话。</p>}
@@ -740,53 +769,63 @@ export default function App() {
       {placePicker ? <PlacePicker conversation={placePicker.conversation} day={placePicker.day} destination={trip!.destination} activity={placePicker.activity} initialTime={placePicker.initialTime} onSelect={savePlaceSelection} onCancel={closeEditorAction} /> : activityAction ? <ActivityAction kind={activityAction.kind} conversation={activityAction.conversation} activity={activityAction.activity} days={days} initialTargetIndex={activityAction.initialTargetIndex} initialTargetDay={activityAction.initialTargetDay} onSave={saveActivityAction} onPark={() => parkActivity(activityAction.activity)} onCancel={closeEditorAction} />
         : transportAction ? <>{editorRecovery}<TripTransport days={days} currentMode={trip!.transportMode ?? 'walking'} leg={transportAction.leg} blocked={needsReload} onSave={saveTransport} onConflict={error => showRevisionConflict(error, transportAction.conversation, true)} onCancel={closeEditorAction} /></>
         : routeAction ? <>{editorRecovery}<RouteComparison {...routeAction} blocked={needsReload} onSave={saveRouteSelection} onConflict={(error, selected) => showRevisionConflict(error, routeAction.conversation, selected)} onCancel={closeEditorAction} /></> : <>
-      {editorRecovery}
+      {!selectingRouteDay && editorRecovery}
       <div className="edit-notice"><Pencil size={17} /><span>正在编辑草稿。点击“应用修改”后才会替换已保存行程。</span></div>
       {trip && <p className="muted-note" id="activity-drag-help">拖动手柄调整当天顺序，或拖到其他日期标签；松开后确认日期、位置和时间，也可用移动按钮或键盘操作。</p>}
       {activityDrag.drag?.moving && <div className="activity-drag-preview" aria-hidden="true" style={{ left: Math.min(activityDrag.drag.x + 14, window.innerWidth - 230), top: Math.min(activityDrag.drag.y + 14, window.innerHeight - 58) }}><GripVertical size={16} /><span>{day.activities.find(item => item.id === activityDrag.drag!.activityId)?.title}<small>{activityDrag.drag.targetDay !== undefined ? `移到第 ${activityDrag.drag.targetDay} 天 · 松开后确认` : activityDrag.drag.beforeId === undefined ? '移到活动或日期标签 · Esc 取消' : '松开后确认位置和时间'}</small></span></div>}
       <fieldset ref={activityDrag.listRef} className="editor-form" disabled={needsReload || applying || !!locating || agentWorking || preparingPlace} aria-busy={applying || !!locating || preparingPlace}>
-        {trip && <div className="editor-transport"><div><strong>整程交通方式：{transportModes[trip.transportMode ?? 'walking']}</strong><p>跟随整程的路段使用此方式</p></div><button id="change-trip-transport" type="button" className="secondary-button" disabled={!ready || hasInvalidTime} onClick={() => void openTransportAction()}>切换交通方式</button></div>}
+        {trip && <div className="editor-transport"><div><strong>整程交通方式：{transportModes[trip.transportMode ?? 'walking']}</strong><p>跟随整程的路段使用此方式</p></div><button id="change-trip-transport" type="button" className="secondary-button" disabled={!ready || hasInvalidInput} onClick={() => void openTransportAction()}>切换交通方式</button></div>}
         <div className="editor-day-tabs">{days.map(item => <button key={item.day} data-drop-day={item.day === day.day ? undefined : item.day} className={`${day.day === item.day ? 'selected' : ''}${activityDrag.drag?.targetDay === item.day ? ' editor-day-drop-target' : ''}`} onClick={() => selectDay(item.day)}>第 {item.day} 天</button>)}</div>
-        {trip && <div className="editor-place-toolbar"><span>选择真实地点，补充当天安排。</span><button id="add-trip-place" type="button" className="secondary-button" disabled={!ready || day.activities.length >= 8 || hasInvalidTime} onClick={() => void openPlacePicker()}>{preparingPlace ? <LoaderCircle size={16} className="spin" /> : <Plus size={16} />}新增地点</button></div>}
+        {trip && <button id="select-day-route" type="button" className="secondary-button" disabled={!ready || hasInvalidInput || sending} onClick={() => void openTransportAction({ kind: 'day' })}>选择可调整活动</button>}
+        {trip && <div className="editor-place-toolbar"><span>选择真实地点，补充当天安排。</span><button id="add-trip-place" type="button" className="secondary-button" disabled={!ready || day.activities.length >= 8 || hasInvalidInput} onClick={() => void openPlacePicker()}>{preparingPlace ? <LoaderCircle size={16} className="spin" /> : <Plus size={16} />}新增地点</button></div>}
         {trip && day.activities.length >= 8 && <p className="muted-note">当天已有 8 项活动，可替换现有地点。</p>}
         {!editError.activityId && editorError}
-        {hasInvalidTime && !day.activities.some(activity => timeInputs[activity.id] !== undefined) && <p className="inline-error" role="alert">其他日期还有未保存的时间，请返回对应日期修正后再应用。</p>}
+        {hasInvalidInput && !day.activities.some(activity => invalidInputs['time:' + activity.id] !== undefined || invalidInputs['cost:' + activity.id] !== undefined) && <p className="inline-error" role="alert">其他日期还有未保存的时间或费用，请返回对应日期修正后再应用。</p>}
         {day.activities.length === 0 && <div className="editor-empty-day"><h3>自由安排</h3><p>这一天暂时留白，点击“新增地点”继续安排。</p></div>}
         {day.activities.map((activity, index) => <div data-activity-id={activity.id} className={`editor-activity${activityDrag.drag?.activityId === activity.id ? ' editor-activity--dragging' : ''}${activityDrag.drag?.beforeId === activity.id ? ' editor-activity--drop-before' : ''}${activityDrag.drag?.beforeId === null && activityDrag.drag.targetDay === undefined && index === day.activities.length - 1 ? ' editor-activity--drop-after' : ''}`} key={activity.id}>
           <span className="editor-number">{index + 1}</span>
           <div className="editor-fields">
-            <div className="editor-inline"><label className="field-label">时间<input type="time" step={trip ? 900 : undefined} value={timeInputs[activity.id] ?? activity.time} aria-invalid={timeInputs[activity.id] !== undefined || undefined} aria-describedby={timeInputs[activity.id] !== undefined ? 'time-error-' + activity.id : undefined} onChange={event => editActivityTime(activity, event.target.value)} /></label><label className="field-label name-field">地点<input maxLength={60} value={activity.title} onChange={event => editActivity(activity.id, { title: event.target.value })} /></label></div>
-            {timeInputs[activity.id] !== undefined && <p className="inline-error editor-time-error" id={'time-error-' + activity.id} role="alert">请按 15 分钟设置时间。此时间尚未保存，关闭后保留原时间；也可以恢复为 {activity.time}。</p>}
+            <div className="editor-inline"><label className="field-label">时间<input type="time" step={trip ? 900 : undefined} value={invalidInputs['time:' + activity.id] ?? activity.time} aria-invalid={invalidInputs['time:' + activity.id] !== undefined || undefined} aria-describedby={invalidInputs['time:' + activity.id] !== undefined ? 'time-error-' + activity.id : undefined} onChange={event => editActivityTime(activity, event.target.value)} /></label><label className="field-label name-field">地点<input maxLength={60} value={activity.title} onChange={event => editActivity(activity.id, { title: event.target.value })} /></label></div>
+            {invalidInputs['time:' + activity.id] !== undefined && <p className="inline-error editor-time-error" id={'time-error-' + activity.id} role="alert">请按 15 分钟设置时间。此时间尚未保存，关闭后保留原时间；也可以恢复为 {activity.time}。</p>}
             {trip && <div className="field-label duration-field"><label htmlFor={'duration-' + activity.id}>停留时长</label><select id={'duration-' + activity.id} value={activityMinutes(activity)} onChange={event => editActivity(activity.id, { duration: '约 ' + event.target.value + ' 分钟' })}>{Array.from(new Set([activityMinutes(activity), ...Array.from({ length: 48 }, (_, index) => (index + 1) * 15)])).sort((a, b) => a - b).map(minutes => <option key={minutes} value={minutes}>{minutes} 分钟{minutes % 15 ? '（原值）' : ''}</option>)}</select></div>}
-            {trip && <div className="editor-location"><span>{activity.place ? activity.place.address || '已定位' : '地点名称已改，请重新定位。'}</span><div className="editor-place-actions"><button id={'replace-trip-place-' + activity.id} type="button" className="text-button" disabled={!ready || hasInvalidTime} onClick={() => void openPlacePicker(activity)}>替换地点</button><button type="button" className="text-button" disabled={!activity.title.trim() || !ready} onClick={() => void locateActivity(activity)}>{locating === activity.id ? '定位中…' : '重新定位'}</button></div></div>}
+            {trip && <label className="preference-enabled"><input type="checkbox" checked={!!activity.fixedStart} onChange={event => editActivity(activity.id, { fixedStart: event.target.checked })} />预约固定</label>}
+            {trip && <div className="editor-location"><span>{activity.place ? activity.place.address || '已定位' : '地点名称已改，请重新定位。'}</span><div className="editor-place-actions"><button id={'replace-trip-place-' + activity.id} type="button" className="text-button" disabled={!ready || hasInvalidInput} onClick={() => void openPlacePicker(activity)}>替换地点</button><button type="button" className="text-button" disabled={!activity.title.trim() || !ready} onClick={() => void locateActivity(activity)}>{locating === activity.id ? '定位中…' : '重新定位'}</button></div></div>}
             {trip && <><TripLeg previous={day.activities[index - 1]} activity={activity} mode={trip.transportMode ?? 'walking'} onEditMode={index > 0 ? () => void openTransportAction({ kind: 'mode', previous: day.activities[index - 1]!, activity }) : undefined}
-              onCompare={index > 0 && legTransportMode(activity, trip.transportMode) === 'transit' ? () => void openTransportAction({ kind: 'compare', previous: day.activities[index - 1]!, activity }) : undefined} actionsDisabled={!ready || preparingPlace || hasInvalidTime || sending || !activity.place || !day.activities[index - 1]?.place} /><label className="field-label cost-field">活动费用（元）<input aria-label="活动费用（元）" type="number" min="0" max="1000000" step="0.01" inputMode="decimal" placeholder="未知，请留空" value={activity.cost == null ? '' : activity.cost.amountFen / 100} onChange={event => {
+              onCompare={index > 0 && legTransportMode(activity, trip.transportMode) === 'transit' ? () => void openTransportAction({ kind: 'compare', previous: day.activities[index - 1]!, activity }) : undefined} actionsDisabled={!ready || preparingPlace || hasInvalidInput || sending || !activity.place || !day.activities[index - 1]?.place} /><label className="field-label cost-field">活动费用（元）<input id={'cost-' + activity.id} aria-label="活动费用（元）" type="number" min="0" max="1000000" step="0.01" inputMode="decimal" placeholder="未知，请留空" aria-invalid={invalidInputs['cost:' + activity.id] !== undefined || undefined} value={invalidInputs['cost:' + activity.id] ?? (activity.cost == null ? '' : activity.cost.amountFen / 100)} onKeyDown={event => {
+              // On remount a number input loses its partial text and Backspace no longer fires onChange.
+              if ((event.key === 'Backspace' || event.key === 'Delete') && invalidInputs['cost:' + activity.id] === '' && !event.currentTarget.validity.badInput) clearActivityCost(activity.id)
+            }} onChange={event => {
               const value = event.target.value
-              if (value === '') { editActivity(activity.id, { cost: null }); return }
-              if (!event.target.validity.valid) { notify('费用请填写 0～1000000 元，最多两位小数；未知时留空。', true); return }
+              if (!event.target.validity.valid) { setInvalidInput('cost:' + activity.id, value); return }
+              if (value === '') { clearActivityCost(activity.id); return }
+              setInvalidInput('cost:' + activity.id)
               editActivity(activity.id, { cost: { amountFen: Math.round(Number(value) * 100), currency: 'CNY', source: 'user' } })
-            }} /><span>按用户填写计入小计；确认免费填 0。</span></label></>}
+            }} /><span>{invalidInputs['cost:' + activity.id] !== undefined ? '费用请填写 0～1000000 元，最多两位小数。' : '按用户填写计入小计；确认免费填 0。'}</span></label>
+              {invalidInputs['cost:' + activity.id] === '' && <button type="button" className="text-button" onClick={() => clearActivityCost(activity.id)}>清空费用</button>}</>}
             {editError.activityId === activity.id && editorError}
             <div className="field-label"><label htmlFor={`notes-${activity.id}`}>备注</label><textarea id={`notes-${activity.id}`} rows={2} maxLength={500} value={activity.description} onChange={event => editActivity(activity.id, { description: event.target.value })} /></div>
-            {trip && <div className="editor-activity-actions"><button id={'park-trip-activity-' + activity.id} type="button" className="text-button" disabled={!ready || hasInvalidTime} onClick={() => void parkActivity(activity).catch(error => setPlaceError(describeError(error)))}><BookmarkPlus size={15} />暂时不去，移入候选</button><button id={'move-trip-activity-' + activity.id} type="button" className="text-button" disabled={!ready || hasInvalidTime} onClick={() => void openActivityAction('move', activity)}><ArrowRight size={15} />移动活动</button><button id={'delete-trip-activity-' + activity.id} type="button" className="text-button danger-text" disabled={!ready || hasInvalidTime} onClick={() => void openActivityAction('delete', activity)}><Trash2 size={15} />删除活动</button></div>}
+            {trip && <div className="editor-activity-actions"><button id={'park-trip-activity-' + activity.id} type="button" className="text-button" disabled={!ready || hasInvalidInput} onClick={() => void parkActivity(activity).catch(error => setPlaceError(describeError(error)))}><BookmarkPlus size={15} />暂时不去，移入候选</button><button id={'move-trip-activity-' + activity.id} type="button" className="text-button" disabled={!ready || hasInvalidInput} onClick={() => void openActivityAction('move', activity)}><ArrowRight size={15} />移动活动</button><button id={'delete-trip-activity-' + activity.id} type="button" className="text-button danger-text" disabled={!ready || hasInvalidInput} onClick={() => void openActivityAction('delete', activity)}><Trash2 size={15} />删除活动</button></div>}
           </div>
           <div className="reorder-buttons">{trip && <button id={'drag-trip-activity-' + activity.id} type="button" className="icon-button activity-drag-handle" aria-label={`拖动${activity.title}`} aria-describedby="activity-drag-help" title="拖动调整当天顺序或移到其他日期；按 Enter 或空格打开移动表单" disabled={dragDisabled} onPointerDown={event => activityDrag.start(event, activity.id)} onClick={event => { event.preventDefault(); if (event.detail === 0) void openActivityAction('move', activity, { focusId: 'drag-trip-activity-' + activity.id }) }}><GripVertical size={18} /></button>}<button className="icon-button" aria-label={`上移${activity.title}`} disabled={index === 0} onClick={() => moveActivity(activity.id, -1)}><ArrowUp size={16} /></button><button className="icon-button" aria-label={`下移${activity.title}`} disabled={index === day.activities.length - 1} onClick={() => moveActivity(activity.id, 1)}><ArrowDown size={16} /></button></div>
         </div>)}
         <p className="muted-note">{trip ? '改地点后需重新定位，费用可留空；应用时核查新接驳路线。查不到的耗时会标为未知，请自行确认。' : '当前编辑的是示例行程，地点位置不作为真实旅行依据。'}</p>
         {conflictNotice}
-        <div className="dialog-actions"><button className="text-button" onClick={() => void discardDraft()}>放弃修改</button><button className="primary-button" disabled={!ready || saving || !!recovering || !!routeConflict || hasInvalidTime} onClick={() => void applyDraft()}><Check size={17} />{applying ? '正在核查并应用…' : '应用修改'}</button></div>
+        <div className="dialog-actions"><button className="text-button" onClick={() => void discardDraft()}>放弃修改</button><button className="primary-button" disabled={!ready || saving || !!recovering || !!routeConflict || hasInvalidInput} onClick={() => void applyDraft()}><Check size={17} />{applying ? '正在核查并应用…' : '应用修改'}</button></div>
       </fieldset></>}
     </div></Dialog>}
+    {panel === 'edit' && selectingRouteDay && day && current && <DayRouteSelection key={current.id + ':' + current.revision + ':' + day.day}
+      day={day} conversation={current} recovery={editorRecovery} saving={placeSaving} onConflict={error => showRevisionConflict(error, current, true)} onClose={closeEditorAction}
+      onSave={(option, matches) => saveTransportChange(current, () => selectDayRoute(current, option), '省时路线已保存到草稿，核对后可应用修改。', matches)} />}
     {panel === 'candidates' && <Dialog title={placePicker ? '搜索加入候选' : candidateAction ? candidateAction.kind === 'insert' ? '安排候选' : '删除候选' : '候选池'} onClose={() => { if (placePicker || candidateAction) closeEditorAction(); else setPanel(null) }} wide busy={applying || preparingPlace || placeSaving}><div className="candidate-content">
       {placePicker ? <PlacePicker candidate conversation={placePicker.conversation} day={placePicker.day} destination={trip!.destination} initialTime={placePicker.initialTime} onSelect={savePlaceSelection} onCancel={closeEditorAction} /> : candidateAction ? <CandidateAction kind={candidateAction.kind} conversation={candidateAction.conversation} candidate={candidateAction.candidate} days={days} selectedDay={workspace.selectedDay} onSave={saveCandidateAction} onCancel={closeEditorAction} /> : <>
         <div className="candidate-version" role="status">{hasDraft ? '正在查看候选草稿 · 应用后更新正式候选池' : '正式候选池'} · {candidates.length} 个地点</div>
-        <CandidatePool candidates={candidates} favorites={workspace.favorites} focusedId={focusedCandidate} disabled={!ready || !trip || agentWorking || sending || applying || preparingPlace || hasInvalidTime} onSearch={() => void openCandidateFlow('search')} onArrange={candidate => void openCandidateFlow('insert', candidate)} onDelete={candidate => void openCandidateFlow('delete', candidate)} onFavorite={favorite} />
+        <CandidatePool candidates={candidates} favorites={workspace.favorites} focusedId={focusedCandidate} disabled={!ready || !trip || agentWorking || sending || applying || preparingPlace || hasInvalidInput} onSearch={() => void openCandidateFlow('search')} onArrange={candidate => void openCandidateFlow('insert', candidate)} onDelete={candidate => void openCandidateFlow('delete', candidate)} onFavorite={favorite} />
         {!trip && <p className="muted-note">生成真实行程后，可以搜索候选并检查可插入时段。</p>}
         {agentWorking && <p className="muted-note">请等待任务结束或先取消任务，再修改候选。</p>}
-        {hasInvalidTime && <p className="inline-error" role="alert">日程中还有未保存的时间，请返回编辑修正后再操作候选。</p>}
+        {hasInvalidInput && <p className="inline-error" role="alert">日程中还有未保存的时间或费用，请返回编辑修正后再操作候选。</p>}
         {preparingPlace && <p className="activity-impact-status" role="status"><LoaderCircle size={17} className="spin" />正在保存当前修改…</p>}
         {placeError && <p className="inline-error" role="alert">{placeError}</p>}
-        {hasDraft && <><p className="muted-note">应用或放弃会同时处理日程与候选草稿。</p>{conflictNotice}<div className="dialog-actions"><button className="text-button" disabled={applying || preparingPlace || agentWorking || sending} onClick={() => void discardDraft()}>放弃修改</button><button className="primary-button" disabled={!ready || saving || applying || preparingPlace || agentWorking || sending || !!routeConflict || hasInvalidTime} onClick={() => void applyDraft()}><Check size={17} />{applying ? '正在核查并应用…' : '应用修改'}</button></div></>}
+        {hasDraft && <><p className="muted-note">应用或放弃会同时处理日程与候选草稿。</p>{conflictNotice}<div className="dialog-actions"><button className="text-button" disabled={applying || preparingPlace || agentWorking || sending} onClick={() => void discardDraft()}>放弃修改</button><button className="primary-button" disabled={!ready || saving || applying || preparingPlace || agentWorking || sending || !!routeConflict || hasInvalidInput} onClick={() => void applyDraft()}><Check size={17} />{applying ? '正在核查并应用…' : '应用修改'}</button></div></>}
       </>}
     </div></Dialog>}
     {panel === 'photos' && <Dialog title="旅行中的片刻" onClose={() => setPanel(null)} wide><div className="photo-gallery"><figure><Photo /><figcaption>西湖桥畔的日落 · DXR</figcaption></figure><figure><Photo src={PHOTO_TWO} /><figcaption>西湖暮色 · Tyler Valentine</figcaption></figure><p>西湖风景参考，不代表当前行程的地点或实时实拍。授权及来源见“设置与更新”。</p></div></Dialog>}

@@ -16,6 +16,7 @@ class Candidate(StrictModel):
     description: str = Field(min_length=1, max_length=500)
     place: Place
     cost: ActivityCost | None = None
+    fixedStart: bool | None = None
 
     @model_validator(mode="after")
     def valid_candidate(self):
@@ -74,7 +75,7 @@ def validate_candidate_snapshot(days, pool):
 
 
 def as_candidate(activity, destination):
-    value = {key: deepcopy(activity[key]) for key in ("id", "title", "duration", "description", "place", "cost") if key in activity}
+    value = {key: deepcopy(activity[key]) for key in ("id", "title", "duration", "description", "place", "cost", "fixedStart") if key in activity}
     value["destination"] = destination
     return Candidate.model_validate(value).model_dump(exclude_none=True)
 

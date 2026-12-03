@@ -1,6 +1,6 @@
 import { getBackendConnection } from './desktop'
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import type { ActivityDeletePreview, ActivityMove, CandidatePlaceSelection, CandidateSlots, Conversation, ConversationSummary, PlaceCategory, PlaceSearchResult, PlaceSelection, RecoveryOption, TravelPreferences, TravelPreferencesResponse, TripExportFormat, TripExportSnapshot, TripRoute, TripRouteOptions, WorkspaceData } from './types'
+import type { ActivityDeletePreview, ActivityMove, CandidatePlaceSelection, CandidateSlots, Conversation, ConversationSummary, DayRoutePreview, PlaceCategory, PlaceSearchResult, PlaceSelection, RecoveryOption, TravelPreferences, TravelPreferencesResponse, TripExportFormat, TripExportSnapshot, TripRoute, TripRouteOptions, WorkspaceData } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string, readonly activityId?: string) { super(message) }
@@ -36,6 +36,12 @@ export const setTripLegTransport = (current: ConversationSummary, activityId: st
   '/conversations/' + encodeURIComponent(current.id) + '/trip/routes/transport', { method: 'POST', body: JSON.stringify({ expected_revision: current.revision, activity_id: activityId, mode }) })
 export const compareTripRoutes = (current: ConversationSummary, activityId: string, signal: AbortSignal) => request<TripRouteOptions>(
   '/conversations/' + encodeURIComponent(current.id) + '/trip/routes/options', { method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]), body: JSON.stringify({ expected_revision: current.revision, activity_id: activityId }) })
+export const compareDayRoute = (current: ConversationSummary, day: number, activityIds: string[], requestId: string, signal: AbortSignal) => request<DayRoutePreview>(
+  '/conversations/' + encodeURIComponent(current.id) + '/trip/routes/day-preview?request_id=' + encodeURIComponent(requestId), { method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(35_000)]), body: JSON.stringify({ expected_revision: current.revision, day, activity_ids: activityIds }) })
+export const cancelDayPreview = (current: ConversationSummary, requestId: string) => request(
+  '/conversations/' + encodeURIComponent(current.id) + '/trip/routes/day-cancel?request_id=' + encodeURIComponent(requestId), { method: 'POST', body: JSON.stringify({ expected_revision: current.revision }) })
+export const selectDayRoute = (current: ConversationSummary, optionId: string) => request<Conversation>(
+  '/conversations/' + encodeURIComponent(current.id) + '/trip/routes/day-select', { method: 'POST', body: JSON.stringify({ expected_revision: current.revision, option_id: optionId }) })
 export const selectTripRoute = (current: ConversationSummary, optionId: string) => request<Conversation>(
   '/conversations/' + encodeURIComponent(current.id) + '/trip/routes/select', { method: 'POST', body: JSON.stringify({ expected_revision: current.revision, option_id: optionId }) })
 export const exportTrip = (current: ConversationSummary, signal: AbortSignal, format: TripExportFormat = 'markdown') => request<TripExportSnapshot>(`/conversations/${encodeURIComponent(current.id)}/trip/export`, { method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]), body: JSON.stringify({ expected_revision: current.revision, format }) })
