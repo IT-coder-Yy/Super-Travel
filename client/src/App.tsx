@@ -15,7 +15,7 @@ import { PlacePicker } from './components/PlacePicker'
 import { ActivityAction } from './components/ActivityAction'
 import { TripTransport, type TransportLeg } from './components/TripTransport'
 import { RouteComparison } from './components/RouteComparison'
-import { DayRouteSelection } from './components/DayRouteSelection'
+import { DayRouteSelection, type MatchesDayRoute } from './components/DayRouteSelection'
 import { ConversationReload } from './components/ConversationReload'
 import { CandidatePool } from './components/CandidatePool'
 import { CandidateAction } from './components/CandidateAction'
@@ -60,7 +60,7 @@ export default function App() {
   const [transportAction, setTransportAction] = useState<TransportActionState | null>(null)
   const [routeAction, setRouteAction] = useState<RouteComparisonState | null>(null)
   const [selectingRouteDay, setSelectingRouteDay] = useState(false)
-  const [staleRevision, setStaleRevision] = useState<(Pick<ConversationSummary, 'id' | 'revision'> & { message?: string; unsavedChoice?: boolean; matchesRoute?: (days: TripDay[] | null) => boolean }) | null>(null)
+  const [staleRevision, setStaleRevision] = useState<(Pick<ConversationSummary, 'id' | 'revision'> & { message?: string; unsavedChoice?: boolean; matchesRoute?: MatchesDayRoute }) | null>(null)
   const [placeSaving, setPlaceSaving] = useState(false)
   const [editError, setEditError] = useState<{ message: string; activityId?: string }>({ message: '' })
   const placeError = editError.message
@@ -368,7 +368,7 @@ export default function App() {
       if (currentRef.current?.id === identifier && !showRevisionConflict(error, currentRef.current)) setPlaceError(describeError(error))
     } finally { setPreparingPlace(false) }
   }
-  async function saveTransportChange(action: ConversationSummary, save: () => Promise<Conversation>, message: string, matchesRoute?: (days: TripDay[] | null) => boolean) {
+  async function saveTransportChange(action: ConversationSummary, save: () => Promise<Conversation>, message: string, matchesRoute?: MatchesDayRoute) {
     if (placeSaveRef.current) return
     const operation = (async () => {
       const current = currentRef.current
@@ -388,7 +388,7 @@ export default function App() {
         throw new Error('会话已变化，请重新打开此会话查看保存结果。')
       }
       if (document?.id !== action.id || !isWorkspaceData(document.data)
-        || (matchesRoute && (document.revision !== action.revision + 1 || !matchesRoute(document.data.draft)))) {
+        || (matchesRoute && (document.revision !== action.revision + 1 || !matchesRoute(document.data, 'draft')))) {
         setStaleRevision({ id: action.id, revision: action.revision, unsavedChoice: true, matchesRoute, message: '保存结果尚未确认，请重新读取会话核对行程。' })
         return
       }
@@ -616,9 +616,12 @@ export default function App() {
       if (!document.data.draft) setPanel(null)
       const matches = staleRevision?.matchesRoute
       if (!matches) notify('已重新读取会话。')
-      else if (matches(document.data.days)) notify('已核对，正式行程已采用刚才的候选路线。')
-      else if (matches(document.data.draft)) notify('已核对，当前草稿采用了刚才的候选路线。')
-      else notify('已核对，当前草稿和正式行程均未采用刚才的候选路线。')
+      else {
+        const draftStatus = !document.data.draft ? '当前没有待应用的行程草稿' : matches(document.data, 'draft')
+          ? '当前草稿已采用候选路线' : '当前草稿未采用候选路线，应用修改会使用这份草稿'
+        const formalStatus = matches(document.data, 'days') ? '正式行程与候选路线一致' : '正式行程与候选路线不同'
+        notify(`已核对，${draftStatus}。${formalStatus}。`)
+      }
     }
   }
   async function locateActivity(activity: Activity) {

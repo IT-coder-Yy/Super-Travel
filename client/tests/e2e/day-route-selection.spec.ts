@@ -30,7 +30,7 @@ async function pressButton(page: Page, name: string) {
   await page.keyboard.press('Enter')
 }
 
-async function openEditor(page: Page, localApp: LocalApp, days: TripDay[], extras: Pick<WorkspaceData, 'favorites' | 'candidates'> = { favorites: [] }) {
+async function openEditor(page: Page, localApp: LocalApp, days: TripDay[], extras: Pick<WorkspaceData, 'favorites' | 'candidates'> & { draft?: TripDay[] } = { favorites: [] }) {
   await localApp.request('/test-fixture/routes', 'POST', { profile: 'options' })
   const doc = await localApp.request('/conversations', 'POST', { title: '单日活动选择', data: {
     schema: 1, days: [], draft: null, selectedDay: 1, messages: [], favorites: [],
@@ -38,7 +38,7 @@ async function openEditor(page: Page, localApp: LocalApp, days: TripDay[], extra
   Object.assign(doc.data, extras, { days, trip: { destination: '杭州', summary: '离线行程', generatedAt: new Date().toISOString(), transportMode: 'transit' } })
   await writeFile(resolve(localApp.dataDir, 'conversations', doc.id + '.json'), JSON.stringify(doc))
   await page.goto('/')
-  await pressButton(page, '编辑当天行程')
+  await pressButton(page, extras.draft ? '继续编辑草稿' : '编辑当天行程')
   return () => localApp.request('/conversations/' + doc.id)
 }
 
@@ -498,41 +498,114 @@ for (const [width, height] of [[1440, 960], [960, 640], [390, 844]]) {
   })
 }
 
-for (const failure of ['未发出', '已保存后断线', '已保存后网关报错', '断线后另一窗口已应用']) {
-  test(`确认应答异常（${failure}）后重读判断是否保存，全程只发送一次确认`, async ({ page, localApp }) => {
+async function rereadRouteNotice(page: Page, panel: Locator) {
+  await panel.getByRole('button', { name: '重新读取会话', exact: true }).click()
+  await panel.getByRole('button', { name: '确认重新读取会话' }).click()
+  const notice = page.locator('.toast')
+  await expect(notice).toContainText('已核对')
+  await expect(notice).toBeInViewport({ ratio: 1 })
+  return notice.innerText()
+}
+
+for (const [failure, alreadyFormal] of [
+  ['未发出', false], ['已保存后断线', false], ['已保存后网关报错', false], ['回执的草稿查询时间不符', false],
+  ['未发出', true], ['已保存后断线', true],
+] as const) {
+  test(`确认应答异常（${failure}），正式行程${alreadyFormal ? '原本相同' : '原本不同'}时分别核对草稿和正式行程`, async ({ page, localApp }) => {
     const persisted = failure !== '未发出'
-    const read = await openEditor(page, localApp, [comparisonDay()])
+    const slow = comparisonDay(), formal = structuredClone(slow)
+    if (alreadyFormal) {
+      await page.setViewportSize({ width: 390, height: 844 })
+      formal.activities = [0, 2, 1, 3].map(i => formal.activities[i]!)
+      formal.activities.forEach((stop, i) => {
+        stop.time = slow.activities[i]!.time
+        if (i > 0) Object.assign(stop.incomingRoute!, { fromPlaceId: formal.activities[i - 1]!.place!.id, durationMinutes: 10 })
+      })
+    }
+    const read = await openEditor(page, localApp, [formal], { favorites: [], draft: [slow] })
     const panel = await openImproved(page)
     const before = await read()
     let writes = 0
     await page.route('**/trip/routes/day-select', async route => {
       writes++
-      if (persisted) expect((await route.fetch()).ok()).toBe(true)
-      if (failure === '已保存后网关报错') await route.fulfill({ status: 502, body: 'Bad Gateway' })
-      else await route.abort('failed')
+      if (!persisted) return route.abort('failed')
+      const reply = await route.fetch()
+      expect(reply.ok()).toBe(true)
+      if (failure === '回执的草稿查询时间不符') {
+        const ack = await reply.json()
+        ack.data.draft[0].activities[1].incomingRoute.queriedAt = '2000-01-01T00:00:00Z'
+        return route.fulfill({ json: ack })
+      }
+      if (failure === '已保存后网关报错') return route.fulfill({ status: 502, body: 'Bad Gateway' })
+      return route.abort('failed')
     })
     await panel.getByRole('button', { name: '保存到草稿' }).click()
     await expect(panel.getByRole('alert')).toContainText('保存结果尚未确认')
     await expect(panel.getByRole('button', { name: '保存到草稿' })).toHaveCount(0)
-    const applied = failure === '断线后另一窗口已应用'
-    if (applied) {
-      const other = await page.context().newPage()
-      await other.goto(localApp.url)
-      await other.getByRole('button', { name: '继续编辑草稿', exact: true }).click()
-      await other.getByRole('button', { name: '应用修改', exact: true }).click()
-      await expect(other.getByRole('dialog')).toHaveCount(0)
-      expect((await read()).data.draft).toBeNull()
-      await other.close()
-    }
-    await panel.getByRole('button', { name: '重新读取会话', exact: true }).click()
-    await panel.getByRole('button', { name: '确认重新读取会话' }).click()
-    const outcome = applied ? '正式行程已采用' : persisted ? '当前草稿采用了' : '当前草稿和正式行程均未采用'
-    await expect(page.getByText('已核对，' + outcome + '刚才的候选路线。')).toBeVisible()
+    const notice = await rereadRouteNotice(page, panel)
     const actual = await read()
-    expect(actual.revision).toBe(before.revision + Number(persisted) + Number(applied))
-    expect((actual.data.draft ?? actual.data.days)[0].activities[1].id).toBe(persisted ? 'd1-2' : 'd1-1')
-    if (!applied) expect(actual.data.days).toEqual(before.data.days)
+    expect(actual.revision).toBe(before.revision + Number(persisted))
+    expect(actual.data.days).toEqual(before.data.days)
+    expect(actual.data.draft[0].activities[1].id).toBe(persisted ? 'd1-2' : 'd1-1')
     expect(writes).toBe(1)
-    expect((await localApp.request('/test-fixture/state')).route_calls).toHaveLength(3)
+    expect((await localApp.request('/test-fixture/state')).route_calls).toHaveLength(alreadyFormal ? 0 : 3)
+    if (alreadyFormal && !persisted) {
+      await page.getByRole('button', { name: '应用修改', exact: true }).click()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      expect((await read()).data.days).toEqual(before.data.draft)
+    }
+    expect(notice).toContain(persisted ? '当前草稿已采用候选路线' : '当前草稿未采用候选路线')
+    expect(notice).toContain(alreadyFormal ? '正式行程与候选路线一致' : '正式行程与候选路线不同')
+  })
+}
+
+for (const evidence of ['复用原路线', '只刷新查询时间', '刷新后耗时和距离改变']) {
+  test(`断线后另一窗口应用草稿（${evidence}），重读核对正式路线`, async ({ page, localApp }) => {
+    const read = await openEditor(page, localApp, [comparisonDay()])
+    const panel = await openImproved(page)
+    let writes = 0
+    await page.route('**/trip/routes/day-select', async route => {
+      writes++
+      expect((await route.fetch()).ok()).toBe(true)
+      await route.abort('failed')
+    })
+    await panel.getByRole('button', { name: '保存到草稿' }).click()
+    await expect(panel.getByRole('alert')).toContainText('保存结果尚未确认')
+    const saved = await read()
+    const refresh = evidence !== '复用原路线'
+    const metricsChanged = evidence === '刷新后耗时和距离改变'
+    if (refresh) {
+      // Cross the 24-hour cache boundary for just one leg before the second window applies.
+      const expired = structuredClone(saved)
+      expired.data.draft[0].activities[1].incomingRoute.queriedAt = new Date(Date.now() - (24 * 60 * 60 + 1) * 1000).toISOString()
+      await writeFile(resolve(localApp.dataDir, 'conversations', saved.id + '.json'), JSON.stringify(expired))
+      if (metricsChanged) await localApp.request('/test-fixture/routes', 'POST', { profile: 'normal' })
+    }
+    const calls = (await localApp.request('/test-fixture/state')).route_calls.length
+    const other = await page.context().newPage()
+    await other.goto(localApp.url)
+    await other.getByRole('button', { name: '继续编辑草稿', exact: true }).click()
+    await other.getByRole('button', { name: '应用修改', exact: true }).click()
+    await expect(other.getByRole('dialog')).toHaveCount(0)
+    await other.close()
+    const applied = await read()
+    expect(applied.revision).toBe(saved.revision + 1)
+    expect(applied.data.draft).toBeNull()
+    expect((await localApp.request('/test-fixture/state')).route_calls).toHaveLength(calls + Number(refresh))
+    const expected = structuredClone(saved.data.draft)
+    const beforeLeg = expected[0].activities[1].incomingRoute, afterLeg = applied.data.days[0].activities[1].incomingRoute
+    if (refresh) {
+      expect(Date.parse(afterLeg.queriedAt)).toBeGreaterThan(Date.parse(beforeLeg.queriedAt))
+      beforeLeg.queriedAt = afterLeg.queriedAt
+    }
+    if (metricsChanged) {
+      expect(afterLeg.durationMinutes).not.toBe(beforeLeg.durationMinutes)
+      expect(afterLeg.distanceMeters).not.toBe(beforeLeg.distanceMeters)
+    } else expect(applied.data.days).toEqual(expected)
+    const notice = await rereadRouteNotice(page, panel)
+    expect(await read()).toEqual(applied)
+    expect(writes).toBe(1)
+    expect(notice).toContain(metricsChanged ? '正式行程与候选路线不同' : '正式行程与候选路线一致')
+    expect(notice).toContain('当前没有待应用的行程草稿')
   })
 }

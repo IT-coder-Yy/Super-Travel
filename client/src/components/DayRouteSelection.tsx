@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError, cancelDayPreview, compareDayRoute } from '../api'
 import { transportModes } from '../tripDetails'
-import type { ConversationSummary, DayRoutePreview, TripDay } from '../types'
+import type { ConversationSummary, DayRoutePreview, TripDay, WorkspaceData } from '../types'
 import { Dialog } from './Dialog'
 
 function unavailableReason({ activities }: TripDay) {
@@ -22,8 +22,10 @@ function unavailableReason({ activities }: TripDay) {
   return ''
 }
 
+export type MatchesDayRoute = (data: WorkspaceData, source: 'draft' | 'days') => boolean
+
 type Props = { day: TripDay; conversation: ConversationSummary; recovery: ReactNode; saving: boolean; onConflict: (error: unknown) => boolean
-  onSave: (option: string, matchesRoute: (days: TripDay[] | null) => boolean) => Promise<void>; onClose: () => void }
+  onSave: (option: string, matchesRoute: MatchesDayRoute) => Promise<void>; onClose: () => void }
 
 export function DayRouteSelection({ day, conversation, recovery, saving, onSave, onConflict, onClose }: Props) {
   const panel = useRef<HTMLDivElement>(null)
@@ -87,13 +89,16 @@ export function DayRouteSelection({ day, conversation, recovery, saving, onSave,
     if (saving || recovery || !itinerary || preview.status !== 'improved' || !preview.option_id) return
     setNotice('')
     try {
-      await onSave(preview.option_id, days => {
-        const visits = days?.find(item => item.day === day.day)?.activities
+      await onSave(preview.option_id, (data, source) => {
+        const visits = data[source]?.find(item => item.day === day.day)?.activities
         return visits?.length === itinerary.stops.length && itinerary.stops.every((stop, i) => {
           const visit = visits[i], route = visit?.incomingRoute, expected = stop.incoming
+          // Applying a draft can refresh a verified leg. A draft save must return the original evidence.
+          const timestampMatches = route?.queriedAt === expected?.queriedAt ||
+            (source === 'days' && Number.isFinite(Date.parse(route?.queriedAt ?? '')))
           return visit?.id === stop.id && visit.time === stop.start && route?.fromPlaceId === expected?.fromPlaceId
             && route?.toPlaceId === expected?.toPlaceId && route?.status === expected?.status && route?.mode === expected?.mode
-            && route?.provider === expected?.provider && route?.queriedAt === expected?.queriedAt
+            && route?.provider === expected?.provider && timestampMatches
             && route?.durationMinutes === expected?.durationMinutes && route?.distanceMeters === expected?.distanceMeters
         })
       })
