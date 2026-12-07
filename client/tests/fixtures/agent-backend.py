@@ -99,6 +99,7 @@ class FixtureTools:
         self.cancelled = 0
         self.finished = 0
         self.route_profile = None
+        self.route_steps = None
         self.route_calls = []
 
     async def list_tools(self):
@@ -116,6 +117,8 @@ class FixtureTools:
                 paths = [{"duration": 4500 if self.route_profile == "options-conflict" and i == 1 else (i + 1) * 600,
                           "distance": (i + 1) * 1000, "price": [9, 0, 2.29, 3, 4][i], "steps": [[{"type": 3,
                           "vehicle": {"name": f"离线方案{i + 1}号线𠮷🏞️", "type": 1, "start_name": "固定起点站", "end_name": "固定终点站"}}]]} for i in range(count)]
+                if paths and self.route_steps is not None:
+                    paths[0]["steps"] = self.route_steps
                 return {"structuredContent": {"status": 0, "result": {"routes": paths,
                     "taxi": {"detail": [{"total_price": 0, "desc": "白天"}], "remark": "离线样本，不是实际订单报价。"}}}}
             duration = 4500 if self.route_profile == "conflict" else 780
@@ -196,6 +199,7 @@ def create_app(data_dir, token):
     @app.post("/api/test-fixture/routes")
     async def routes(configuration: dict):
         fixture.route_profile = configuration.get("profile")
+        fixture.route_steps = configuration.get("steps")
         fixture.route_calls.clear()
         return {"configured": True}
 

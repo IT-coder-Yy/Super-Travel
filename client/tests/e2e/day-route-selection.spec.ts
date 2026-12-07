@@ -559,9 +559,18 @@ for (const [failure, alreadyFormal] of [
   })
 }
 
-for (const evidence of ['复用原路线', '只刷新查询时间', '刷新后耗时和距离改变']) {
+for (const [evidence, busChange] of [
+  ['复用原路线', null], ['只刷新查询时间', null], ['刷新后耗时和距离改变', null],
+  ['只换公交线路', { lineName: '27路' }], ['只换上车站', { departureStop: '公园东站' }], ['只换下车站', { arrivalStop: '博物馆西站' }],
+] as const) {
   test(`断线后另一窗口应用草稿（${evidence}），重读核对正式路线`, async ({ page, localApp }) => {
     const read = await openEditor(page, localApp, [comparisonDay()])
+    const bus = { mode: 'bus', lineName: '7路', departureStop: '公园站', arrivalStop: '博物馆站' }
+    const setBus = ({ lineName, departureStop, arrivalStop }: typeof bus) =>
+      localApp.request('/test-fixture/routes', 'POST', { profile: 'options', steps: [
+        [{ type: 5 }], [{ type: 3, vehicle: { type: 0, name: lineName, start_name: departureStop, end_name: arrivalStop } }],
+      ] })
+    await setBus(bus)
     const panel = await openImproved(page)
     let writes = 0
     await page.route('**/trip/routes/day-select', async route => {
@@ -580,6 +589,7 @@ for (const evidence of ['复用原路线', '只刷新查询时间', '刷新后�
       expired.data.draft[0].activities[1].incomingRoute.queriedAt = new Date(Date.now() - (24 * 60 * 60 + 1) * 1000).toISOString()
       await writeFile(resolve(localApp.dataDir, 'conversations', saved.id + '.json'), JSON.stringify(expired))
       if (metricsChanged) await localApp.request('/test-fixture/routes', 'POST', { profile: 'normal' })
+      if (busChange) await setBus({ ...bus, ...busChange })
     }
     const calls = (await localApp.request('/test-fixture/state')).route_calls.length
     const other = await page.context().newPage()
@@ -598,6 +608,10 @@ for (const evidence of ['复用原路线', '只刷新查询时间', '刷新后�
       expect(Date.parse(afterLeg.queriedAt)).toBeGreaterThan(Date.parse(beforeLeg.queriedAt))
       beforeLeg.queriedAt = afterLeg.queriedAt
     }
+    if (busChange) {
+      expect(beforeLeg).toMatchObject({ durationMinutes: 10, distanceMeters: 1000, transit: { segments: [{ mode: 'walking' }, bus] } })
+      Object.assign(beforeLeg.transit.segments[1], busChange)
+    }
     if (metricsChanged) {
       expect(afterLeg.durationMinutes).not.toBe(beforeLeg.durationMinutes)
       expect(afterLeg.distanceMeters).not.toBe(beforeLeg.distanceMeters)
@@ -605,7 +619,7 @@ for (const evidence of ['复用原路线', '只刷新查询时间', '刷新后�
     const notice = await rereadRouteNotice(page, panel)
     expect(await read()).toEqual(applied)
     expect(writes).toBe(1)
-    expect(notice).toContain(metricsChanged ? '正式行程与候选路线不同' : '正式行程与候选路线一致')
+    expect(notice).toContain(metricsChanged || busChange ? '正式行程与候选路线不同' : '正式行程与候选路线一致')
     expect(notice).toContain('当前没有待应用的行程草稿')
   })
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError, cancelDayPreview, compareDayRoute } from '../api'
 import { transportModes } from '../tripDetails'
-import type { ConversationSummary, DayRoutePreview, TripDay, WorkspaceData } from '../types'
+import type { ConversationSummary, DayRoutePreview, TransitSegment, TripDay, WorkspaceData } from '../types'
 import { Dialog } from './Dialog'
 
 function unavailableReason({ activities }: TripDay) {
@@ -20,6 +20,12 @@ function unavailableReason({ activities }: TripDay) {
     }
   }
   return ''
+}
+
+function sameTransitSegments(actual: TransitSegment[] = [], expected: TransitSegment[] = []) {
+  const fields = ['mode', 'lineName', 'departureStop', 'arrivalStop'] as const
+  return actual.length === expected.length && actual.every((segment, i) =>
+    fields.every(field => (segment[field] ?? null) === (expected[i]![field] ?? null)))
 }
 
 export type MatchesDayRoute = (data: WorkspaceData, source: 'draft' | 'days') => boolean
@@ -100,6 +106,7 @@ export function DayRouteSelection({ day, conversation, recovery, saving, onSave,
             && route?.toPlaceId === expected?.toPlaceId && route?.status === expected?.status && route?.mode === expected?.mode
             && route?.provider === expected?.provider && timestampMatches
             && route?.durationMinutes === expected?.durationMinutes && route?.distanceMeters === expected?.distanceMeters
+            && sameTransitSegments(route?.transit?.segments, expected?.transit?.segments)
         })
       })
     } catch (error) {
