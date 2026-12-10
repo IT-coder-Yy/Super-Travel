@@ -177,6 +177,7 @@ class TripActivity(StrictModel):
     incomingRoute: IncomingRoute | None = None
     incomingTransportOverride: IncomingTransportOverride | None = None
     cost: ActivityCost | None = None
+    fixedStart: bool | None = None
 
 
 class TripDay(StrictModel):
@@ -322,6 +323,8 @@ class TripResearch:
                     if not (isinstance(identifier, str) and 1 <= len(identifier.strip()) <= 200 and type(number) is int and 1 <= number <= 7):
                         continue
                     previous = {"id": identifier.strip(), "day": number, "place": place, "description": activity.get("description")}
+                    if activity.get("fixedStart") is not None:
+                        previous["fixedStart"] = activity["fixedStart"]
                     if activity.get("cost") is not None:
                         previous["cost"] = ActivityCost.model_validate(activity["cost"]).model_dump()
                     self.activities[identifier.strip()] = previous
@@ -545,6 +548,8 @@ class TripResearch:
                     "x": 0, "y": 0, "place": deepcopy(place)})
                 if previous and "cost" in previous:
                     activities[-1]["cost"] = deepcopy(previous["cost"])
+                if previous and "fixedStart" in previous:
+                    activities[-1]["fixedStart"] = previous["fixedStart"]
                 if len(activities) > 1:
                     source, target = activities[-2:]
                     origin = source["place"]

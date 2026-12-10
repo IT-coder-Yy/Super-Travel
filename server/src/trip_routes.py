@@ -14,6 +14,9 @@ from supertravel_server.mcp_client import ToolError
 
 
 ROUTE_MAX_AGE_SECONDS = 24 * 60 * 60
+MAX_ROUTE_CHECKS = 12
+ROUTE_BUDGET_SECONDS = 30
+ROUTE_CHECK_SECONDS = 12
 MODES = {"walking", "driving", "transit"}
 
 
@@ -243,7 +246,7 @@ async def _query_routes(tools, origin, destination, mode, city, *, alternatives=
         route["reason"] = "缺少同一地图服务的原始坐标，请重新查询地点；交通耗时未知。"
         return [], route
     try:
-        async with asyncio.timeout(12):
+        async with asyncio.timeout(ROUTE_CHECK_SECONDS):
             names = {row["name"]: row for row in await tools.list_tools()}
             name = "baidu_map_directions" if provider == "baidu" else "amap_maps_direction_" + ("transit_integrated" if mode == "transit" else mode)
             definition = names.get(name)

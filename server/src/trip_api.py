@@ -6,15 +6,16 @@ from time import monotonic
 from typing import Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from supertravel_server.candidates import (Candidate, active_candidates, as_candidate, has_draft, insertion_options,
                                 minutes, validate_candidate_snapshot)
+from supertravel_server.day_routes import compare_day, confirm_day
 from supertravel_server.mcp_client import ToolError
 from supertravel_server.trips import (ActivityCost, IncomingRoute, IncomingTransportOverride, Place, TransportMode,
                                       TripResearch, TripResult, TripTimingError, validate_result)
-from supertravel_server.trip_routes import (RouteSelectionExpired, check_selected_routes_fresh, leg_transport_mode, query_route, query_transit_options, route_contexts,
+from supertravel_server.trip_routes import (MAX_ROUTE_CHECKS, ROUTE_BUDGET_SECONDS, RouteSelectionExpired, check_selected_routes_fresh, leg_transport_mode, query_route, query_transit_options, route_contexts,
                                            route_fresh, route_matches, unknown_route)
 
 
@@ -68,6 +69,11 @@ class RouteSelection(TripRevision):
     option_id: str = Field(min_length=1, max_length=100)
 
 
+class DayRouteComparison(TripRevision):
+    day: int = Field(ge=1, le=7)
+    activity_ids: list[str] = Field(max_length=8)
+
+
 class CandidateSlots(CandidateChange):
     day: int = Field(ge=1, le=7)
     duration_minutes: int = Field(ge=15, le=720)
@@ -89,12 +95,27 @@ def _day_activities(days):
             for day in days if isinstance(day, dict) and isinstance(day.get("activities"), list)] if isinstance(days, list) else []
 
 
-def _activities(days):
-    return [activity for activities in _day_activities(days) for activity in activities]
+def _activities(days, pool=None):
+    visits = [activity for activities in _day_activities(days) for activity in activities]
+    if isinstance(pool, list):
+        visits.extend(item for item in pool if isinstance(item, dict))
+    return visits
 
 
 def _active_days(data):
     return data["draft"] if data.get("draft") is not None else data.get("days", [])
+
+
+def _inherit_fixed_starts(before, after, error_type):
+    """An older client's omitted flag keeps the value for this visit in this snapshot."""
+    flags = {item["id"]: item["fixedStart"] for item in before
+             if isinstance(item.get("id"), str) and type(item.get("fixedStart")) is bool}
+    for item in after:
+        if "fixedStart" in item:
+            if type(item["fixedStart"]) is not bool:
+                raise error_type(422, "fixed_start_invalid", "预约固定标记必须为布尔值。")
+        elif isinstance(item.get("id"), str) and item["id"] in flags:
+            item["fixedStart"] = flags[item["id"]]
 
 
 def _preserve_leg_overrides(previous_days, proposed_days, error_type):
@@ -122,6 +143,12 @@ def _preserve_leg_overrides(previous_days, proposed_days, error_type):
 
 
 def guard_trip_write(previous, proposed, error_type):
+    for old, new in ((previous, proposed), (previous.get("previousTrip"), proposed.get("previousTrip"))):
+        if isinstance(old, dict) and isinstance(new, dict):
+            _inherit_fixed_starts(_activities(old.get("days"), old.get("candidates")),
+                                  _activities(new.get("days"), new.get("candidates")), error_type)
+    _inherit_fixed_starts(_activities(_active_days(previous), active_candidates(previous)),
+                          _activities(proposed.get("draft"), proposed.get("draftCandidates")), error_type)
     if proposed.get("candidates", []) != previous.get("candidates", []):
         raise error_type(422, "trip_protected", "候选池正式版需要通过应用草稿或恢复操作保存。")
     try:
@@ -218,7 +245,7 @@ async def refresh_routes(tools, days, destination, transport_mode="walking"):
     check_selected_routes_fresh(days, transport_mode)
     exhausted = False
     attempts = 0
-    deadline = asyncio.get_running_loop().time() + 30
+    deadline = asyncio.get_running_loop().time() + ROUTE_BUDGET_SECONDS
     for day in days:
         for previous, activity in zip(day["activities"], day["activities"][1:]):
             route = activity.get("incomingRoute")
@@ -230,7 +257,7 @@ async def refresh_routes(tools, days, destination, transport_mode="walking"):
             if exhausted or asyncio.get_running_loop().time() >= deadline:
                 activity["incomingRoute"] = unknown_route(origin, target, mode, "本次路线核查超时，剩余交通耗时未知。")
                 continue
-            if attempts >= 12:
+            if attempts >= MAX_ROUTE_CHECKS:
                 activity["incomingRoute"] = unknown_route(origin, target, mode, "已达到本次 12 次路线核查上限，此段未核验，交通耗时未知。")
                 continue
             # Count every business attempt, including failures and unsupported place pairs.
@@ -251,6 +278,8 @@ def trip_router(agents, store, error_type):
     selections = {}
     slot_options = {}
     route_options = {}
+    day_previews = {}
+    route_option_seconds = 300
 
     def editable(identifier, revision):
         document = store.get(identifier)
@@ -348,10 +377,15 @@ def trip_router(agents, store, error_type):
         current.update(previousTrip=previous, days=result["days"], trip=result["trip"],
                        favorites=kept, candidates=pool, draft=None, draftTrip=None, draftCandidates=None, selectedDay=1)
 
-    def expire_route_options():
-        for key, group in list(route_options.items()):
+    def discard_route_option(groups, key):
+        group = groups.pop(key, None)
+        if group and (work := group.get("work")):
+            work.cancel()
+
+    def expire_route_options(groups):
+        for key, group in list(groups.items()):
             if group["expires_at"] <= monotonic() or group["tools"] is not agents.tools:
-                route_options.pop(key, None)
+                discard_route_option(groups, key)
 
     def editable_leg(document, activity_id, *, transit_only=False):
         meta, days, pool = candidate_context(document)
@@ -368,12 +402,90 @@ def trip_router(agents, store, error_type):
             raise error_type(422, "place_unverified", "请先重新定位这段接驳的两个地点。") from None
         return meta, days, pool, day, origin, target
 
+    @router.post("/{identifier}/trip/routes/day-preview")
+    async def preview_day(identifier: UUID, payload: DayRouteComparison, request: Request, request_id: UUID | None = None):
+        document = editable(identifier, payload.expected_revision)
+        expire_route_options(day_previews)
+        discard_route_option(day_previews, identifier)
+        meta, days, _ = candidate_context(document)
+        day = next((item for item in days if item["day"] == payload.day), None)
+        if day is None:
+            raise error_type(422, "trip_day_missing", "所选日期不在当前行程中。")
+        formal = next((item for item in document.data["days"] if item["day"] == payload.day), None)
+        tools = agents.tools
+        group = {"request_id": request_id, "tools": tools, "revision": document.revision,
+                 "expires_at": monotonic() + route_option_seconds}
+        day_previews[identifier] = group
+        # The complete request body has been consumed. The next ASGI event is the disconnect.
+        disconnected = asyncio.create_task(request.receive())
+
+        def check_current():
+            if disconnected.done() and not disconnected.cancelled():
+                raise error_type(409, "preview_cancelled", "已取消本次路线比较。")
+            editable(identifier, payload.expected_revision)
+            if tools is not agents.tools:
+                raise error_type(409, "route_config_changed", "地图配置已变化，请重新比较。")
+            if day_previews.get(identifier) is not group:
+                raise error_type(409, "day_preview_expired", "这次比较已结束，请重新比较路线。")
+
+        work = asyncio.create_task(compare_day(day, formal, meta, payload.activity_ids, tools, check_current))
+        group["work"] = work
+        try:
+            try:
+                await asyncio.wait((work, disconnected), return_when=asyncio.FIRST_COMPLETED)
+                check_current()
+                preview = work.result()
+            finally:
+                work.cancel()
+                disconnected.cancel()
+                await asyncio.gather(work, disconnected, return_exceptions=True)
+            check_current()
+            if preview["status"] == "improved":
+                group.update(option_id=token_urlsafe(24), day=day, meta=meta, selected=payload.activity_ids,
+                             preview=preview, expires_at=monotonic() + route_option_seconds)
+                return {"revision": document.revision, **preview, "option_id": group["option_id"]}
+            return {"revision": document.revision, **preview}
+        except ValueError as error:
+            raise error_type(422, "day_route_invalid", str(error)) from None
+        finally:
+            group.pop("work")
+            if day_previews.get(identifier) is group and "option_id" not in group:
+                day_previews.pop(identifier)
+
+    @router.post("/{identifier}/trip/routes/day-cancel")
+    async def cancel_day_preview(identifier: UUID, payload: TripRevision, request_id: UUID):
+        group = day_previews.get(identifier)
+        if group and group["request_id"] == request_id and group["revision"] == payload.expected_revision:
+            discard_route_option(day_previews, identifier)
+        return {}
+
+    @router.post("/{identifier}/trip/routes/day-select")
+    async def select_day(identifier: UUID, payload: RouteSelection):
+        async with agents.configuration_lock:
+            document = editable(identifier, payload.expected_revision)
+            expire_route_options(day_previews)
+            group = day_previews.get(identifier)
+            if not group or group["revision"] != document.revision or group.get("option_id") != payload.option_id:
+                raise error_type(409, "day_preview_expired", "这次比较已失效，请重新比较路线。")
+            meta, days, pool = candidate_context(document)
+            day = next((item for item in days if item["day"] == group["day"]["day"]), None)
+            try:
+                if day != group["day"] or meta != group["meta"]:
+                    raise ValueError("当天活动或交通方式已变化，请重新比较。")
+                confirm_day(day, meta, group["selected"], group["preview"])
+            except ValueError as error:
+                day_previews.pop(identifier)
+                raise error_type(409, "day_preview_expired", str(error)) from None
+            saved = save_candidate_draft(identifier, document.revision, days, pool, meta, document.data.get("selectedDay", day["day"]))
+            day_previews.pop(identifier)
+            return saved
+
     @router.post("/{identifier}/trip/routes/options")
     async def compare_routes(identifier: UUID, payload: TripActivityChange):
         async with agents.configuration_lock:
             document = editable(identifier, payload.expected_revision)
             meta, days, _, _, origin, target = editable_leg(document, payload.activity_id, transit_only=True)
-            expire_route_options()
+            expire_route_options(route_options)
             route_options.pop(identifier, None)
             tools = agents.tools
             routes, reason = await query_transit_options(tools, origin["place"], target["place"], meta["destination"])
@@ -383,7 +495,7 @@ def trip_router(agents, store, error_type):
             options = {token_urlsafe(24): IncomingRoute.model_validate(route).model_dump(exclude_none=True) for route in routes}
             route_options[identifier] = {"revision": document.revision, "activity_id": target["id"],
                                          "context": route_contexts(days)[target["id"]], "tools": tools,
-                                         "expires_at": monotonic() + 300, "options": options}
+                                         "expires_at": monotonic() + route_option_seconds, "options": options}
             return {"revision": document.revision, "options": [{"option_id": key, "route": route} for key, route in options.items()],
                     **({"reason": reason} if reason else {})}
 
@@ -391,7 +503,7 @@ def trip_router(agents, store, error_type):
     async def select_route(identifier: UUID, payload: RouteSelection):
         async with agents.configuration_lock:
             document = editable(identifier, payload.expected_revision)
-            expire_route_options()
+            expire_route_options(route_options)
             group = route_options.get(identifier)
             if not group or group["revision"] != document.revision or payload.option_id not in group["options"]:
                 raise error_type(409, "route_option_expired", "比较结果已失效，请重新比较公交方案；原草稿仍保留。")
