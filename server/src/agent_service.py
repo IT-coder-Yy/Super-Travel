@@ -249,6 +249,9 @@ class AgentService:
                         remaining = [item for item in pool if item["id"] not in selected]
                         validate_candidate_snapshot(result["days"], remaining)
                         if data.get("trip"):
+                            prior = data.get("draftTrip") or data["trip"]
+                            if "departureDate" in prior and prior["destination"].removesuffix("市") == result["trip"]["destination"].removesuffix("市"):
+                                result["trip"]["departureDate"] = prior["departureDate"]
                             data.update(draft=result["days"], draftTrip=result["trip"], draftCandidates=remaining)
                         else:
                             data.update(days=result["days"], trip=result["trip"], candidates=remaining, draft=None, draftTrip=None, draftCandidates=None, selectedDay=1)
