@@ -181,9 +181,8 @@ test('旧草稿非整刻时间可保留，新的人工时间仍要求15分钟', 
   expect(checkpoint.data.draft[0].activities[0].description).toBe('合法备注仍应自动保存');
   await page.getByRole('button', { name: '关闭窗口', exact: true }).click();
   await page.getByRole('button', { name: '继续编辑草稿', exact: true }).click();
-  await expect(page.getByLabel('时间', { exact: true }).first()).toHaveValue('09:05');
-  await expect(page.getByRole('button', { name: '应用修改', exact: true })).toBeEnabled();
-  await page.getByLabel('时间', { exact: true }).first().fill('09:07');
+  await expect(page.getByLabel('时间', { exact: true }).first()).toHaveValue('09:07');
+  await expect(page.getByRole('button', { name: '应用修改', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: '关闭窗口', exact: true }).click();
   await page.reload();
   await page.getByRole('button', { name: '继续编辑草稿', exact: true }).click();

@@ -1,5 +1,6 @@
 import { getBackendConnection } from './desktop'
 import { invoke, isTauri } from '@tauri-apps/api/core'
+import type { BookingAction, BookingDraftChange, BookingReminder, BookingReminderList, HomeBookingList } from './types'
 import type { ActivityDeletePreview, ActivityMove, CandidatePlaceSelection, CandidateSlots, Conversation, ConversationSummary, DayRoutePreview, PlaceCategory, PlaceSearchResult, PlaceSelection, RecoveryOption, TravelPreferences, TravelPreferencesResponse, TripExportFormat, TripExportSnapshot, TripRoute, TripRouteOptions, WorkspaceData } from './types'
 
 export class ApiError extends Error {
@@ -24,6 +25,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const listConversations = () => request<ConversationSummary[]>('/conversations')
+export const readBookingReminders = (id: string, signal?: AbortSignal) => request<BookingReminderList>(
+  `/conversations/${encodeURIComponent(id)}/trip/bookings`, { signal: signal && AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
+export const readHomeBookings = (signal: AbortSignal) => request<HomeBookingList>('/conversations/booking-reminders',
+  { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
+export const previewBookingChanges = (id: string, body: string, signal: AbortSignal) => request<BookingDraftChange[]>(
+  `/conversations/${encodeURIComponent(id)}/trip/bookings/preview`, { method: 'POST', body, signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
+export const markBooking = (id: string, ticketId: string, action: BookingAction, revision: number) =>
+  request<{ conversation: Conversation; items: BookingReminder[] }>(`/conversations/${encodeURIComponent(id)}/trip/bookings/${encodeURIComponent(ticketId)}/${action}`,
+    { method: 'POST', body: JSON.stringify({ expected_revision: revision }) })
 export const listRecoveryOptions = () => request<RecoveryOption[]>('/conversations/recovery')
 export const recoverConversation = (id: string, token: string) => request<Conversation>(`/conversations/${encodeURIComponent(id)}/recover`, { method: 'POST', body: JSON.stringify({ token }) })
 export const readConversation = (id: string, signal?: AbortSignal) => request<Conversation>(`/conversations/${encodeURIComponent(id)}`, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : undefined })
@@ -47,8 +57,8 @@ export const selectTripRoute = (current: ConversationSummary, optionId: string) 
 export const exportTrip = (current: ConversationSummary, signal: AbortSignal, format: TripExportFormat = 'markdown') => request<TripExportSnapshot>(`/conversations/${encodeURIComponent(current.id)}/trip/export`, { method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]), body: JSON.stringify({ expected_revision: current.revision, format }) })
 export const restorePreviousTrip = (current: ConversationSummary) => request<Conversation>(`/conversations/${encodeURIComponent(current.id)}/trip/restore`, { method: 'POST', body: JSON.stringify({ expected_revision: current.revision }) })
 export const resolveTripPlace = (current: ConversationSummary, activityId: string, query: string) => request<Conversation>(`/conversations/${encodeURIComponent(current.id)}/resolve-place`, { method: 'POST', signal: AbortSignal.timeout(75_000), body: JSON.stringify({ expected_revision: current.revision, activity_id: activityId, query }) })
-export const searchTripPlaces = (current: ConversationSummary, query: string, category: PlaceCategory | null, signal: AbortSignal) => request<{ results: PlaceSearchResult[]; revision: number }>(
-  `/conversations/${encodeURIComponent(current.id)}/trip/places/search`, { method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(75_000)]), body: JSON.stringify({ expected_revision: current.revision, query, category }) })
+export const searchTripPlaces = (current: ConversationSummary, query: string, category: PlaceCategory | null, signal: AbortSignal, restoreBookingId?: string) => request<{ results: PlaceSearchResult[]; revision: number }>(
+  `/conversations/${encodeURIComponent(current.id)}/trip/places/search`, { method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(75_000)]), body: JSON.stringify({ expected_revision: current.revision, query, category, restore_booking_id: restoreBookingId }) })
 export const selectTripPlace = (current: ConversationSummary, selection: PlaceSelection) => request<Conversation>(
   `/conversations/${encodeURIComponent(current.id)}/trip/places/select`, { method: 'POST', body: JSON.stringify({ expected_revision: current.revision, ...selection }) })
 export const moveTripActivity = (current: ConversationSummary, move: ActivityMove) => request<Conversation>(

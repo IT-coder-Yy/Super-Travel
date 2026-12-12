@@ -16,8 +16,10 @@ from uuid import UUID, uuid4
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from supertravel_server.agent_service import AgentService
+from supertravel_server.bookings import validate_booking_list
 from supertravel_server.candidates import merge_candidate_fields, normalize_candidate_fields
 from supertravel_server.trip_api import guard_trip_write
+from supertravel_server.trips import TripMeta
 
 MAX_BYTES = 2 * 1024 * 1024
 
@@ -44,7 +46,14 @@ class ConversationUpdate(ConversationInput):
 class Conversation(ConversationInput):
     @field_validator("data")
     @classmethod
-    def candidate_defaults(cls, value):
+    def workspace_fields(cls, value):
+        previous = value.get("previousTrip")
+        for meta in (value.get("trip"), value.get("draftTrip"), previous.get("trip") if isinstance(previous, dict) else None):
+            if isinstance(meta, dict):
+                TripMeta.calendar_date(meta.get("departureDate"))
+        for key in ("bookingActions", "draftBookingActions"):
+            if key in value:
+                validate_booking_list(value[key], stored=True, formal=key == "bookingActions")
         return normalize_candidate_fields(value)
 
     id: UUID
@@ -190,7 +199,7 @@ class ConversationStore:
                 raise StoreError(409, "revision_conflict", "会话已被更新，请重新加载。", current_revision=current.revision)
             data = merge_candidate_fields(current.data, payload.data)
             guard_trip_write(current.data, data, StoreError)
-            if AgentService._active(current.data) and any(data.get(key) != current.data.get(key) for key in ("days", "draft", "draftTrip", "candidates", "draftCandidates")):
+            if AgentService._active(current.data) and any(data.get(key) != current.data.get(key) for key in ("days", "draft", "draftTrip", "candidates", "draftCandidates", "draftBookingActions")):
                 raise StoreError(409, "trip_busy", "请等待当前任务结束或取消后，再修改行程。")
             if "agentPending" in current.data:
                 data = {**data, **{key: current.data[key] for key in ("messages", "agent", "agentPending") if key in current.data}}
@@ -220,14 +229,17 @@ class ConversationStore:
                 continue
         return identifiers
 
-    def summaries(self) -> list[ConversationSummary]:
-        summaries = []
-        for conversation_id in self._ids():
+    def documents(self):
+        """Read each file under its own lock. A damaged file leaves a gap for recovery."""
+        for conversation_id in dict.fromkeys(self._ids()):
             try:
-                document = self.get(conversation_id)
-            except StoreError:
-                continue
-            summaries.append(ConversationSummary(**document.model_dump(exclude={"data"})))
+                yield self.get(conversation_id)
+            except StoreError as exc:
+                if exc.status != 404:
+                    yield None
+
+    def summaries(self) -> list[ConversationSummary]:
+        summaries = [ConversationSummary(**doc.model_dump(exclude={"data"})) for doc in self.documents() if doc is not None]
         return sorted(summaries, key=lambda item: item.updated_at, reverse=True)
 
     def _recovery_state(self, conversation_id: UUID) -> tuple[RecoveryOption, bytes, Conversation | None] | None:

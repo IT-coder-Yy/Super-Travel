@@ -22,6 +22,9 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/conversations', route => route.fulfill({ json: [fixture] }))
   await page.route(`**/api/conversations/${fixture.id}`, route => route.fulfill({ json: fixture }))
   await page.route('**/api/conversations/recovery', route => route.fulfill({ json: [] }))
+  await page.route('**/api/conversations/booking-reminders', route => route.fulfill({
+    json: { groups: { attention: [], today: [], upcoming: [], undated: [] }, unavailable: 0 },
+  }))
 })
 
 test('真实地图组件按坐标显示并支持选择、键盘、标注和缩放（固定测试数据）', async ({ page }) => {
@@ -74,6 +77,7 @@ test('底图失败明确提示且保留已定位地点，允许重试（固定�
   await expect(page.locator('.real-map-status')).toContainText('底图暂时无法完整加载')
   await expect(page.locator('.real-map-marker')).toHaveCount(2)
   await expect(page.locator('.map-art')).toHaveCount(0)
+  await expect(page.locator('.startup-intro')).toHaveCount(0)
   failing = false
   await page.getByRole('button', { name: '重试地图', exact: true }).click()
   await expect(page.locator('.real-map-status')).toHaveCount(0)

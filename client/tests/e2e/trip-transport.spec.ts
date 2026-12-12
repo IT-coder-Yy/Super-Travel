@@ -48,11 +48,55 @@ async function setup(page: Page, localApp: LocalApp) {
   await writeFile(resolve(localApp.dataDir, 'conversations', original.id + '.json'), JSON.stringify(document), 'utf8');
   await page.reload();
   await expect(page.locator('.activity-heading').first()).toContainText('固定测试公园');
+  await expect(page.locator('.startup-intro')).toHaveCount(0);
   await localApp.request('/test-fixture/routes', 'POST', { profile: 'verified' });
   return { read, original: document, calls: async () => (await localApp.request('/test-fixture/state')).route_calls as { model: string }[] };
 }
 
 const editor = (page: Page) => page.getByRole('dialog', { name: '编辑当天行程', exact: true });
+
+for (const [width, height] of [[390, 844], [960, 640], [1440, 960]]) {
+  test(`旧行程出发日期的键盘编辑、重启和恢复 ${width}×${height}`, async ({ page, localApp }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width, height });
+    const trip = await setup(page, localApp);
+    const entry = page.getByRole('button', { name: /^(编辑当天行程|继续编辑草稿)$/ });
+    const date = page.getByLabel('出发日期（北京时间，选填）', { exact: true });
+    const apply = page.getByRole('button', { name: '应用修改', exact: true });
+    await entry.press('Enter');
+    await editor(page).getByRole('button', { name: '关闭窗口' }).press('Tab');
+    await expect(date).toBeFocused();
+    await expect(date).toBeInViewport();
+    await expect(date).toHaveValue('');
+    await date.fill('2027-02-29');
+    await expect(date).toHaveAttribute('aria-invalid', 'true');
+    await expect(apply).toBeDisabled();
+    await date.press('Escape');
+    await expect(entry).toBeFocused();
+    await entry.press('Enter');
+    await expect(date).toHaveValue('2027-02-29');
+    await date.fill('2028-02-29');
+    await expect.poll(async () => (await trip.read()).data.draftTrip?.departureDate).toBe('2028-02-29');
+    expect((await trip.read()).data.trip.departureDate).toBeUndefined();
+    await apply.press('Enter');
+    await expect(editor(page)).toHaveCount(0);
+    expect((await trip.read()).data.trip).toEqual({ ...trip.original.data.trip, departureDate: '2028-02-29' });
+    expect(await trip.calls()).toHaveLength(0);
+    await localApp.restart();
+    await page.reload();
+    await expect(page.locator('.intro-description')).toContainText('2028-02-29 出发');
+    await expect(page.locator('.startup-intro')).toHaveCount(0);
+    await entry.press('Enter');
+    await date.fill('');
+    await page.getByRole('button', { name: '放弃修改' }).press('Enter');
+    await expect(editor(page)).toHaveCount(0);
+    expect((await trip.read()).data.trip.departureDate).toBe('2028-02-29');
+    await page.getByRole('button', { name: '恢复上一版行程' }).press('Enter');
+    await expect(page.locator('.intro-description')).not.toContainText('2028-02-29');
+    expect((await trip.read()).data.trip.departureDate).toBeUndefined();
+    expect(await trip.calls()).toHaveLength(0);
+  });
+}
 const form = (page: Page) => page.getByRole('dialog', { name: '整程交通方式', exact: true });
 async function open(page: Page) {
   await page.getByRole('button', { name: /^(编辑当天行程|继续编辑草稿)$/ }).click();

@@ -1,10 +1,22 @@
 export type Place = { id: string; name: string; address: string; latitude: number; longitude: number; coordinateSystem: 'wgs84'; provider: 'baidu' | 'amap'; sourceLocation?: { latitude: number; longitude: number; coordinateSystem: 'bd09ll' | 'gcj02' } | null }
 export type PlaceCategory = '景点' | '餐饮' | '购物'
 export type PlaceSearchResult = { selection_id: string; name: string; address: string; provider: Place['provider'] }
-export type PlaceSelection = { selection_id: string; day: number; activity_id: string | null; time: string; duration_minutes: number; description: string }
+export type PlaceSelection = { selection_id: string; day: number; activity_id: string | null; restore_booking_id?: string; time: string; duration_minutes: number; description: string }
 export type ActivityMove = { activity_id: string; target_day: number; target_index: number; time: string }
 export type ActivityDeletePreview = { revision: number; activity_id: string; title: string; day: number; has_note: boolean; is_favorite: boolean; has_map_point: boolean; affected_routes: number }
-export type TripMeta = { destination: string; summary: string; generatedAt: string; transportMode?: 'walking' | 'driving' | 'transit' | null }
+export type TripMeta = { destination: string; summary: string; generatedAt: string; transportMode?: 'walking' | 'driving' | 'transit' | null; departureDate?: string | null }
+export type BookingRule = { enabled: boolean; amount: number; unit: 'days' | 'hours'; time?: string | null }
+export type BookingVisit = { placeId: string; placeName: string; day: number; time: string; departureDate?: string | null }
+export type BookingEdit = { id: string; activityId: string; name: string; reminder: BookingRule; visit?: BookingVisit; readDueMinute?: string; completedAt?: string; endedAt?: string }
+export type BookingChange = { kind: 'rescheduled' | 'candidate' | 'removed' | 'replaced' | 'unlocated'; current: (Omit<BookingVisit, 'placeId'> & { placeId: string | null }) | null }
+export type BookingDraftChange = { id: string; name: string; visit: BookingVisit; booked: boolean; change: BookingChange }
+export type BookingAction = 'read' | 'complete' | 'reopen' | 'adopt' | 'rebook' | 'end'
+export type BookingReminder = { id: string; activityId: string; name: string; placeName: string; visit: BookingVisit; booked: boolean; change: BookingChange | null; state: 'due' | 'read' | 'upcoming' | 'needs_date' | 'needs_visit' | 'off' | 'completed' | 'ended'; dueTime: string | null }
+export type BookingReminderList = { revision: number; items: BookingReminder[] }
+export type HomeBooking = Pick<BookingReminder, 'id' | 'name' | 'visit' | 'state' | 'dueTime'> & {
+  conversationId: string; title: string; revision: number; departureDate: string | null; conflict: boolean
+}
+export type HomeBookingList = { groups: Record<'attention' | 'today' | 'upcoming' | 'undated', HomeBooking[]>; unavailable: number }
 export type TransitSegment = { mode: 'walking' | 'bus' | 'subway' | 'other'; lineName?: string | null; departureStop?: string | null; arrivalStop?: string | null }
 export type TransitDetails = { segments: TransitSegment[]; transferCount?: number | null; fare?: { amountFen: number; currency: 'CNY' } | null }
 export type TaxiEstimate = { amountFen: number; currency: 'CNY'; kind: 'estimate'; label?: string | null; note?: string | null }
@@ -21,7 +33,7 @@ export type CandidateSlots = { revision: number; options: CandidateSlot[]; reaso
 export type TripDay = { day: number; title: string; subtitle: string; activities: Activity[] }
 export type Message = { id: string; role: 'user' | 'assistant'; content: string }
 export type AgentState = { preference_summary?: string; persisted?: boolean; run_id?: string | null; status: 'idle' | 'running' | 'replanning' | 'completed' | 'failed' | 'cancelled' | 'needs_input' | 'interrupted'; plan?: string[]; results?: { step: string; content: string }[]; content?: string; error?: string | null; tool_calls?: number }
-export type WorkspaceData = { schema: 1; days: TripDay[]; selectedDay: number; messages: Message[]; favorites: string[]; draft: TripDay[] | null; candidates?: Candidate[]; draftCandidates?: Candidate[] | null; trip?: TripMeta; draftTrip?: TripMeta | null; previousTrip?: { days: TripDay[]; trip: TripMeta; candidates?: Candidate[]; removedFavorites?: string[] } | null; agent?: AgentState; agentPending?: boolean }
+export type WorkspaceData = { schema: 1; days: TripDay[]; selectedDay: number; messages: Message[]; favorites: string[]; draft: TripDay[] | null; candidates?: Candidate[]; draftCandidates?: Candidate[] | null; trip?: TripMeta; draftTrip?: TripMeta | null; bookingActions?: BookingEdit[]; draftBookingActions?: BookingEdit[]; previousTrip?: { days: TripDay[]; trip: TripMeta; candidates?: Candidate[]; removedFavorites?: string[] } | null; agent?: AgentState; agentPending?: boolean }
 export type ConversationSummary = { id: string; title: string; revision: number; updated_at: string }
 export type Conversation = ConversationSummary & { data: WorkspaceData }
 export type TravelPreferences = { schema: 1; enabled: boolean; budgetAmountFen: number | null; pace: 'relaxed' | 'balanced' | 'packed' | null; dietaryNotes: string; companionMode: 'solo' | 'couple' | 'family' | 'friends' | null }
@@ -66,10 +78,42 @@ function validPlace(value: unknown): value is Place {
     place.coordinateSystem === 'wgs84' && ['baidu', 'amap'].includes(place.provider ?? '')
 }
 
+export function validDepartureDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const timestamp = Date.parse(value + 'T00:00:00Z')
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value
+}
+
 function validTrip(value: unknown): value is TripMeta {
   if (!value || typeof value !== 'object') return false
   const trip = value as Partial<TripMeta>
-  return typeof trip.destination === 'string' && typeof trip.summary === 'string' && typeof trip.generatedAt === 'string'
+  return typeof trip.destination === 'string' && typeof trip.summary === 'string' && typeof trip.generatedAt === 'string' &&
+    (trip.departureDate == null || validDepartureDate(trip.departureDate))
+}
+
+export function mergeBookings(saved: BookingEdit[] = [], edits: BookingEdit[] = []): BookingEdit[] {
+  const tickets = new Map(saved.map(item => [item.id, item]))
+  for (const edit of edits) tickets.set(edit.id, { ...tickets.get(edit.id), ...edit })
+  return Array.from(tickets.values())
+}
+
+export const bookingTime = /^([01][0-9]|2[0-3]):[0-5][0-9]$/
+function validSavedBookings(value: unknown): boolean {
+  if (!Array.isArray(value)) return false
+  const shortText = (text: unknown) => typeof text === 'string' && text.trim().length > 0 && [...text].length <= 200
+  const clockTime = (time: unknown) => typeof time === 'string' && bookingTime.test(time)
+  return value.every(item => {
+    const rule = item?.reminder, visit = item?.visit
+    return typeof item?.id === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(item.id) &&
+      (item.readDueMinute == null || typeof item.readDueMinute === 'string' && /^-?[0-9]{1,20}$/.test(item.readDueMinute)) &&
+      (item.completedAt == null || typeof item.completedAt === 'string' && Number.isFinite(Date.parse(item.completedAt))) &&
+      (item.endedAt == null || typeof item.endedAt === 'string' && Number.isFinite(Date.parse(item.endedAt))) &&
+      shortText(item.activityId) && shortText(item.name) && rule && typeof rule.enabled === 'boolean' &&
+      Number.isSafeInteger(rule.amount) && rule.amount > 0 && ['days', 'hours'].includes(rule.unit) &&
+      (rule.time == null || rule.unit === 'days' && clockTime(rule.time)) && visit &&
+      shortText(visit.placeId) && shortText(visit.placeName) && Number.isInteger(visit.day) && visit.day >= 1 && visit.day <= 7 &&
+      clockTime(visit.time) && (visit.departureDate == null || validDepartureDate(visit.departureDate))
+  }) && new Set(value.map(item => item.id)).size === value.length
 }
 
 function validLegOverride(activity: Activity, previous: Activity | undefined, day: number): boolean {
@@ -130,6 +174,7 @@ export function isWorkspaceData(value: unknown): value is WorkspaceData {
   if (!value || typeof value !== 'object') return false
   const data = value as Partial<WorkspaceData>
   return data.schema === 1 && validDays(data.days) && typeof data.selectedDay === 'number' &&
+    (data.bookingActions === undefined || validSavedBookings(data.bookingActions)) && (data.draftBookingActions === undefined || validSavedBookings(data.draftBookingActions)) &&
     (data.trip === undefined || validTrip(data.trip)) && (data.draftTrip == null || validTrip(data.draftTrip)) &&
     (data.previousTrip == null || validTrip(data.previousTrip.trip) && validDays(data.previousTrip.days) && (data.previousTrip.candidates === undefined || validCandidates(data.previousTrip.candidates)) && (data.previousTrip.removedFavorites === undefined || Array.isArray(data.previousTrip.removedFavorites) && data.previousTrip.removedFavorites.every(id => typeof id === 'string'))) &&
     (data.agentPending === undefined || typeof data.agentPending === 'boolean') &&

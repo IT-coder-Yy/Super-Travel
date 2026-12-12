@@ -1,5 +1,6 @@
 """UI-only fake model/tools. Runs the real API, AgentSession and JSON store without paid services."""
 import asyncio
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ for name in ("STA_MODEL_API_KEY", "STA_MODEL_NAME", "STA_MODEL_BASE_URL", "STA_M
     os.environ.pop(name, None)
 
 from supertravel_server import access, agent_service, conversations, main
+from supertravel_server.bookings import booking_now
 from supertravel_server.model import ModelReply
 from supertravel_server.mcp_client import ToolError
 
@@ -71,6 +73,9 @@ class FixtureModel:
                             minutes = int(last["time"][:2]) * 60 + int(last["time"][3:]) + 15
                             last["time"] = f"{minutes // 60:02d}:{minutes % 60:02d}"
                         days.append({"day": day["day"], "title": day["title"], "subtitle": day["subtitle"], "activities": activities})
+                    if "跨日" in context["request"] and len(days) == 2 and days[0]["activities"] and not days[1]["activities"]:
+                        moved = days[0]["activities"].pop(0)
+                        days[1]["activities"].append({**moved, "time": "10:15"})
                     return reply(name="submit_trip", arguments={"summary": "固定测试：保持身份并延后末项15分钟", "days": days})
                 description = "固定测试调整：改为慢游。" if "调整" in context["request"] else "固定测试安排，并非实时旅行建议。"
                 return reply(name="submit_trip", arguments={"summary": "固定离线测试行程", "days": [
@@ -189,6 +194,17 @@ def create_app(data_dir, token):
     fixture = FixtureTools()
     app.state.agents.tools = fixture
     app.state.agents.tools_url = "https://fixture.invalid/mcp"
+
+    @app.post("/api/test-fixture/booking-clock")
+    def set_booking_clock(configuration: dict):
+        if value := configuration.get("utc"):
+            instant = datetime.fromisoformat(value)
+            if instant.tzinfo is None:
+                raise ValueError("测试时钟需要时区")
+            app.dependency_overrides[booking_now] = lambda: instant.astimezone(timezone.utc)
+        else:
+            app.dependency_overrides.pop(booking_now, None)
+        return {"configured": bool(value)}
 
     @app.get("/api/test-fixture/state")
     async def state():

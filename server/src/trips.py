@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import math
 import re
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from supertravel_server.mcp_client import ToolError
 from supertravel_server.search_tools import search_payload
@@ -151,6 +151,14 @@ class TripMeta(StrictModel):
     summary: str = Field(min_length=1, max_length=800)
     generatedAt: str = Field(min_length=1, max_length=50)
     transportMode: TransportMode | None = None
+    departureDate: str | None = None
+
+    @field_validator("departureDate", mode="before")
+    @classmethod
+    def calendar_date(cls, value):
+        if value is not None and (not isinstance(value, str) or date.fromisoformat(value).isoformat() != value):
+            raise ValueError("出发日期应为 YYYY-MM-DD 格式的公历日期。")
+        return value
 
     @model_validator(mode="after")
     def timestamp(self):

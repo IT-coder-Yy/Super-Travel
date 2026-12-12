@@ -3,11 +3,12 @@ import { useEffect, useRef, useState } from 'react'
 type Props = {
   message?: string
   hasUnsaved: boolean
+  confirmation?: string
   onReload: (signal: AbortSignal) => Promise<void>
   onBack?: () => void
 }
 
-export function ConversationReload({ message, hasUnsaved, onReload, onBack }: Props) {
+export function ConversationReload({ message, hasUnsaved, confirmation, onReload, onBack }: Props) {
   const [phase, setPhase] = useState<'idle' | 'confirm' | 'loading'>('idle')
   const [error, setError] = useState('')
   const request = useRef<AbortController | null>(null)
@@ -37,7 +38,7 @@ export function ConversationReload({ message, hasUnsaved, onReload, onBack }: Pr
 
   return <div>
     <p className="inline-error" role="alert">{error || message || '会话已被更新，请重新读取后继续编辑。'}</p>
-    {phase === 'confirm' && <p role="status">重新读取会替换本地未保存的输入。取消可保留这些输入。</p>}
+    {phase === 'confirm' && <p role="status">{confirmation ?? '重新读取会替换本地未保存的输入。取消可保留这些输入。'}</p>}
     <div className="dialog-actions">
       {phase !== 'idle' ? <button type="button" className="text-button" onClick={cancel}>{phase === 'loading' ? '取消读取' : '保留本地输入'}</button>
         : onBack && <button type="button" className="text-button" onClick={onBack}>返回编辑</button>}

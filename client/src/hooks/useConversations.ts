@@ -1,9 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { createConversation, listConversations, listRecoveryOptions, readConversation, recoverConversation, saveConversation } from '../api'
+import { ApiError, createConversation, listConversations, listRecoveryOptions, readConversation, recoverConversation, saveConversation } from '../api'
 import { getBackendConnection } from '../desktop'
-import { createWorkspace, isWorkspaceData, type ConversationSummary, type RecoveryOption, type WorkspaceData } from '../types'
+import { createWorkspace, hasTripDraft, isWorkspaceData, type ConversationSummary, type RecoveryOption, type WorkspaceData } from '../types'
 
 const describeError = (error: unknown) => error instanceof Error ? error.message : '操作没有完成，请重试。'
+function workspaceJSON(data: WorkspaceData) {
+  // 放弃草稿时发送空列表，服务端落盘时省略这个字段。
+  if (!hasTripDraft(data) && data.draftBookingActions?.length === 0) data = { ...data, draftBookingActions: undefined }
+  return JSON.stringify(data, (_key, value) =>
+    value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
+}
 
 export function useConversations(notify: (message: string, error?: boolean) => void, onRecovered: () => void) {
   const [workspace, setWorkspace] = useState<WorkspaceData>(createWorkspace)
@@ -32,7 +38,24 @@ export function useConversations(notify: (message: string, error?: boolean) => v
   function setDocument(document: ConversationSummary | null) { currentRef.current = document; setCurrent(document) }
 
   async function writeWorkspace(next: WorkspaceData): Promise<void> {
-    const document = currentRef.current ? await saveConversation(currentRef.current, next) : await createConversation(next.trip ? `${next.trip.destination}之旅` : '我的新旅程', next)
+    const base = currentRef.current
+    let document
+    if (!base) document = await createConversation(next.trip ? `${next.trip.destination}之旅` : '我的新旅程', next)
+    else {
+      try { document = await saveConversation(base, next) }
+      catch (error) {
+        if (error instanceof ApiError && error.status < 500) throw error
+        const observed = await readConversation(base.id).catch(() => null)
+        if (!observed || observed.id !== base.id || observed.revision <= base.revision) throw error
+        // Only acknowledge the attempted write if the whole saved workspace matches.
+        if (observed.revision !== base.revision + 1 || observed.title !== base.title || workspaceJSON(observed.data) !== workspaceJSON(next)) {
+          throw new ApiError('保存应答中断，行程已有其他修改，请重新读取后核对。', 409, 'revision_conflict')
+        }
+        document = observed
+      }
+      if (document.id !== base.id || document.revision !== base.revision + 1) throw new Error('保存返回的行程版本有误，请重新读取。')
+    }
+    if (currentRef.current?.id !== base?.id || currentRef.current?.revision !== base?.revision) throw new Error('行程已变化，请重新核对保存结果。')
     setDocument(document)
     if (dataRef.current === next) { dirtyRef.current = false; setDirty(false) }
     setHistory(items => [document, ...items.filter(item => item.id !== document.id)])
