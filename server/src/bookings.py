@@ -295,6 +295,8 @@ def mark_booking(data, ticket_id, action, now, error_type):
         ticket["readDueMinute"] = str(due)
     elif action == "complete" and state not in ("completed", "ended"):
         ticket["completedAt"] = now.astimezone(timezone.utc).isoformat()
+    elif action == "reopen" and state == "completed":
+        del ticket["completedAt"]
     elif action in ("adopt", "rebook", "end") and state != "ended":
         visits = visits_by_activity(data["days"], data["trip"])
         change = booking_difference(ticket, visits, {item["id"] for item in data.get("candidates", [])})

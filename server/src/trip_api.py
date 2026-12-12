@@ -330,7 +330,7 @@ def trip_router(agents, store, error_type):
         return draft_booking_differences(document.data, visits, set(payload.candidates))
 
     @router.post("/{identifier}/trip/bookings/{ticket_id}/{action}")
-    def update_booking(identifier: UUID, ticket_id: UUID, action: Literal["read", "complete", "adopt", "rebook", "end"], payload: TripRevision,
+    def update_booking(identifier: UUID, ticket_id: UUID, action: Literal["read", "complete", "reopen", "adopt", "rebook", "end"], payload: TripRevision,
                        now: datetime = Depends(booking_now)):
         saved = store.mutate(identifier, lambda data: mark_booking(data, str(ticket_id), action, now, error_type),
                              expected_revision=payload.expected_revision)

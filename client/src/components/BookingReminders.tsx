@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, markBooking, readBookingReminders, readConversation } from '../api'
 import type { BookingAction, BookingReminder, BookingReminderList, Conversation, ConversationSummary } from '../types'
-import { BookingDifference, visitLabel } from './BookingDifference'
+import { BookingDifference, visitLabel, visitTimeLabel } from './BookingDifference'
 import { Dialog } from './Dialog'
 
 export const bookingLabels: Record<BookingReminder['state'], string> = {
@@ -33,11 +33,12 @@ type Props = { current: ConversationSummary; blocked: boolean; ticketId?: string
 
 function actionConfirmed(action: BookingAction, item: BookingReminder, observed: BookingReminder | undefined) {
   if (!observed || observed.activityId !== item.activityId) return false
-  if (action === 'end' || action === 'read' || action === 'complete') {
+  if (action === 'end' || action === 'read' || action === 'complete' || action === 'reopen') {
     if (observed.visit.placeId !== item.visit.placeId || observed.visit.day !== item.visit.day ||
       observed.visit.time !== item.visit.time || observed.visit.departureDate !== item.visit.departureDate) return false
     if (action === 'end') return observed.state === 'ended'
     if (action === 'complete') return observed.state === 'completed'
+    if (action === 'reopen') return observed.state !== 'completed' && observed.state !== 'ended'
     return observed.state === 'read' && observed.dueTime === item.dueTime
   }
   const target = item.change?.current
@@ -127,6 +128,8 @@ export function BookingReminders({ current, blocked, ticketId, onReturn, onSaved
   const completed = items.filter(item => !item.change && item.state === 'completed')
   const ended = items.filter(item => item.state === 'ended')
   const disabled = busy || blocked || !!readError
+  const undoCompletion = (item: BookingReminder) => <button type="button" className="text-button" data-reopen={item.id}
+    aria-label={`撤销完成标记 · ${item.name} · ${visitLabel(item.visit)}`} disabled={disabled} onClick={() => void mark(item, 'reopen')}>撤销完成标记</button>
   const attention = [conflicts.length && `${conflicts.length} 张待协调`, unread.length && `${unread.length} 张到期未读`].filter(Boolean).join(' · ')
   const archive = [completed.length && `已完成 ${completed.length} 张`, ended.length && `已结束 ${ended.length} 张`].filter(Boolean).join(' · ')
   return <>
@@ -139,8 +142,10 @@ export function BookingReminders({ current, blocked, ticketId, onReturn, onSaved
         {readError && <p role="alert">{readError} <button className="text-button" onClick={() => { setActionError(''); setRetry(value => value + 1) }}>重新读取提醒</button></p>}
         {actionError && <p className="inline-error" role="alert">{actionError}</p>}
         {conflicts.length > 0 && <p>预约和行程均按北京时间显示。</p>}
-        {pending.map(item => <section key={item.id} aria-label={item.placeName + ' · ' + item.name}>
-          <h3>{item.placeName} · {item.name}</h3><p>{item.change && '待协调 · '}{item.change && item.state === 'completed' ? '已订票' : bookingLabels[item.state]}{item.dueTime && ` · ${item.dueTime}（北京时间）`}</p>
+        {pending.map(item => <section key={item.id} aria-label={item.placeName + ' · ' + item.name + ' · ' + visitTimeLabel(item.visit)}>
+          <h3>{item.placeName} · {item.name}</h3>
+          {!item.change && <p>参观 {visitTimeLabel(item.visit)}</p>}
+          <p>{item.change && '待协调 · '}{item.change && item.state === 'completed' ? '已订票' : bookingLabels[item.state]}{item.dueTime && ` · ${item.dueTime}（北京时间）`}</p>
           {item.change && <>
             <BookingDifference visit={item.visit} change={item.change} />
             <details key={JSON.stringify([item.visit, item.change, item.state === 'completed'])}>
@@ -161,9 +166,11 @@ export function BookingReminders({ current, blocked, ticketId, onReturn, onSaved
             </details>
           </>}
           {item.state === 'due' && <button type="button" className="secondary-button" data-read={item.id} disabled={disabled} onClick={() => void mark(item, 'read')}>知道了</button>}
-          {item.state !== 'completed' && <button type="button" className="text-button" data-complete={item.id} disabled={disabled} onClick={() => void mark(item, 'complete')}>{item.change ? '已订好原预约的票' : '标记完成'}</button>}
+          {item.state === 'completed' ? undoCompletion(item) : <button type="button" className="text-button" data-complete={item.id} disabled={disabled} onClick={() => void mark(item, 'complete')}>{item.change ? '已订好原预约的票' : '标记完成'}</button>}
         </section>)}
-        {completed.length > 0 && <details open={ticketId ? true : undefined}><summary>已完成 {completed.length} 张</summary>{completed.map(item => <p key={item.id}>{item.placeName} · {item.name}</p>)}</details>}
+        {completed.length > 0 && <details open={ticketId ? true : undefined}><summary>已完成 {completed.length} 张</summary>{completed.map(item => <p key={item.id}>
+          <span>{item.placeName} · {item.name}</span> · 参观 {visitTimeLabel(item.visit)} {undoCompletion(item)}
+        </p>)}</details>}
         {ended.length > 0 && <details open={ticketId ? true : undefined}><summary>已结束 {ended.length} 张</summary>{ended.map(item => <p key={item.id}>{item.name} · {item.booked ? '原票已订' : '原票待订'} · {visitLabel(item.visit)}</p>)}</details>}
         {!snapshot && !readError && <p role="status">正在读取预约…</p>}
         {!items.length && snapshot && !readError && <p>{ticketId ? '这张票已不在当前正式行程中。' : '当前行程还没有正式订票待办。'}</p>}

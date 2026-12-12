@@ -123,6 +123,11 @@ def test_beijing_boundary_read_and_restart(app, tmp_path):
         completed = mark(client, acknowledged, evening, "complete").json()
         assert [row["state"] for row in completed["items"]] == ["due", "upcoming", "completed"]
         assert completed["conversation"]["data"]["bookingActions"][0]["completedAt"] == "2027-01-26T12:00:00+00:00"
+        assert mark(client, acknowledged, evening, "reopen").status_code == 409
+        undone = mark(client, completed["conversation"], evening, "reopen").json()
+        assert undone["items"] == first["items"]
+        assert undone["conversation"]["data"] == acknowledged["data"]
+        assert mark(client, undone["conversation"], evening, "reopen").status_code == 409
 
 
 def test_completion_survives_drafts_legacy_writes_and_restore(app):

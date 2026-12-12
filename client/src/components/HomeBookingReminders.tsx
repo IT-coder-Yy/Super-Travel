@@ -56,9 +56,9 @@ export function HomeBookingReminders({ refreshKey, disabled, onOpen, onRecovery 
           <h3>{headings[group]}</h3>
           {items.map(item => <button type="button" key={ticketButtonId(item)} id={ticketButtonId(item)} data-home-ticket
             disabled={disabled} onClick={() => onOpen(item)}>
-            <strong>{item.title} · {item.visit.placeName} · {item.name}</strong>
+            <strong>{item.title} · {item.visit.placeName} · {item.name} · {item.conflict ? '原预约' : '参观'} {visitTimeLabel(item.visit)}</strong>
             <span>{item.conflict && '待协调 · '}{item.conflict && item.state === 'completed' ? '已订票' : bookingLabels[item.state]}
-              {' · ' + (item.dueTime ?? '原预约 ' + visitTimeLabel(item.visit))}{item.departureDate && ` · ${item.departureDate} 出发`}</span>
+              {item.dueTime && ` · ${item.dueTime} 提醒`}{item.departureDate && ` · ${item.departureDate} 出发`}</span>
           </button>)}
         </section> : null
       })}

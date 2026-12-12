@@ -460,6 +460,46 @@ const homeTest = test.extend<{ seedHome: SeedHomeTrip }>({
   },
 })
 
+homeTest('同馆同名且同时提醒的票按参观日区分，短窗口仍能查看行程和恢复', async ({ page, localApp, seedHome }) => {
+  const title = '连续参观'
+  const read = await seedHome(data => {
+    existingTicket(data, '2027-02-01')
+    const first = data.days[0]!, ticket = data.bookingActions![0]!
+    data.days.push({ ...first, day: 2, activities: [{ ...first.activities[0]!, id: 'visit-2' }] })
+    ticket.reminder = { enabled: true, amount: 1, unit: 'days' }
+    data.bookingActions!.push({ ...ticket, id: randomUUID(), activityId: 'visit-2',
+      visit: { ...ticket.visit!, day: 2 }, reminder: { ...ticket.reminder, amount: 2 } })
+    data.previousTrip = { days: data.days, trip: data.trip! }
+  }, title)
+  await setClock(localApp, '2027-01-31T02:00:00Z')
+  await page.setViewportSize({ width: 960, height: 640 })
+  await page.goto('/')
+  const cards = homeBookings(page).getByRole('button', { name: /连续参观.*离线门票/ })
+  await expect(cards).toHaveCount(2)
+  await expect(overview(page)).toContainText('2 张到期未读')
+  await expect(page.locator('.startup-intro')).toHaveCount(0)
+  expect(await page.locator('.activities').evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(96)
+  await expect(page.locator('.restore-trip-button')).toBeInViewport({ ratio: 1 })
+  await page.locator('.restore-trip-button').click({ trial: true })
+  expect(await cards.allTextContents()).toEqual(expect.arrayContaining([
+    expect.stringContaining('2027-02-01 09:00'), expect.stringContaining('2027-02-02 09:00'),
+  ]))
+  await overview(page).press('Enter')
+  const sections = reminders(page).getByRole('region', { name: /博物馆 · 离线门票/ })
+  await expect(sections).toHaveCount(2)
+  await expect(sections.filter({ hasText: '2027-02-02 09:00' })).toHaveCount(1)
+  await sections.filter({ hasText: '2027-02-02 09:00' }).getByRole('button', { name: '标记完成' }).press('Enter')
+  await expect(sections).toHaveCount(1)
+  await expect(sections).toContainText('2027-02-01 09:00')
+  await reminders(page).getByText('已完成 1 张').press('Enter')
+  await expect(reminders(page).locator('details')).toContainText('2027-02-02 09:00')
+  expect((await read()).data.bookingActions!.map(item => !!item.completedAt)).toEqual([false, true])
+  await reminders(page).getByRole('button', { name: /撤销完成标记/ }).press('Enter')
+  await expect(sections).toHaveCount(2)
+  await expect(sections.filter({ hasText: '2027-02-02 09:00' }).getByRole('button', { name: '标记完成' })).toBeFocused()
+  expect((await read()).data.bookingActions!.map(item => !!item.completedAt)).toEqual([false, false])
+})
+
 homeTest('双窗口同时从首页完成同一张票，只有一个写入成功', async ({ page, context, localApp, seedHome }) => {
   const title = '双窗口办理'
   const read = await seedHome(data => existingTicket(data, '2081-02-02'), title)
