@@ -536,6 +536,30 @@ homeTest('空会话能打开另一窗口新生成的行程提醒并保留未发�
   await expect(composer).toHaveValue('还没发出去')
 })
 
+homeTest('放弃票务草稿已落盘却丢失回执时，不误报其他窗口修改', async ({ page, seedHome }) => {
+  const read = await seedHome(data => existingTicket(data, null), '放弃草稿核对')
+  await page.goto('/')
+  await openEditor(page)
+  await add(page, 0).press('Enter')
+  await ticketForm(page).getByLabel('票名').fill('准备放弃的票')
+  await ticketForm(page).getByRole('button', { name: '存入草稿' }).press('Enter')
+  await expect(ticketForm(page)).toHaveCount(0)
+  const before = await read()
+  await page.route('**/api/conversations/' + before.id, async route => {
+    expect(route.request().postDataJSON().data.draft).toBeNull()
+    expect((await route.fetch()).ok()).toBe(true)
+    await route.fulfill({ status: 503, body: '{}' })
+  }, { times: 1 })
+  await row(page, 0).getByLabel('备注', { exact: true }).fill('未保存的备注')
+  await page.getByRole('button', { name: '放弃修改' }).press('Enter')
+  await expect.poll(async () => (await read()).data.draft).toBeNull()
+  const saved = await read()
+  expect(saved.data.draftBookingActions).toBeUndefined()
+  expect(saved.data.bookingActions).toEqual(before.data.bookingActions)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText(/已放弃日程和候选草稿/)).toBeVisible()
+})
+
 homeTest('双窗口同时从首页完成同一张票，只有一个写入成功', async ({ page, context, localApp, seedHome }) => {
   const title = '双窗口办理'
   const read = await seedHome(data => existingTicket(data, '2081-02-02'), title)

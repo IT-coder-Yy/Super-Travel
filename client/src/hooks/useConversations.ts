@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, createConversation, listConversations, listRecoveryOptions, readConversation, recoverConversation, saveConversation } from '../api'
 import { getBackendConnection } from '../desktop'
-import { createWorkspace, isWorkspaceData, type ConversationSummary, type RecoveryOption, type WorkspaceData } from '../types'
+import { createWorkspace, hasTripDraft, isWorkspaceData, type ConversationSummary, type RecoveryOption, type WorkspaceData } from '../types'
 
 const describeError = (error: unknown) => error instanceof Error ? error.message : '操作没有完成，请重试。'
-const workspaceJSON = (data: WorkspaceData) => JSON.stringify(data, (_key, value) =>
-  value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
+function workspaceJSON(data: WorkspaceData) {
+  // 放弃草稿时发送空列表，服务端落盘时省略这个字段。
+  if (!hasTripDraft(data) && data.draftBookingActions?.length === 0) data = { ...data, draftBookingActions: undefined }
+  return JSON.stringify(data, (_key, value) =>
+    value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
+}
 
 export function useConversations(notify: (message: string, error?: boolean) => void, onRecovered: () => void) {
   const [workspace, setWorkspace] = useState<WorkspaceData>(createWorkspace)
