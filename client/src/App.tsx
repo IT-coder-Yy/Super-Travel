@@ -119,7 +119,9 @@ export default function App() {
   function resetMap() { setZoom(1); setMapReset(value => value + 1) }
   closeSaveRef.current = async () => {
     if (placeSaveRef.current) await placeSaveRef.current
-    await queueRef.current.catch(() => undefined)
+    // 门票保存失败后，尚未落盘的内容只在编辑表单里，不能用旧行程替它重试。
+    if (bookingEditor) await queueRef.current
+    else await queueRef.current.catch(() => undefined)
     if (dirtyRef.current) await persist(dataRef.current)
   }
 
@@ -249,6 +251,12 @@ export default function App() {
     if (next.draftTrip) change({ ...next, draftTrip: { ...next.draftTrip, departureDate: value || null } })
   }
   async function saveBooking(item: BookingEdit) {
+    if (placeSaveRef.current) throw new Error('正在保存其他修改，请稍后重试。')
+    const operation = saveBookingDraft(item)
+    placeSaveRef.current = operation
+    try { await operation } finally { placeSaveRef.current = null }
+  }
+  async function saveBookingDraft(item: BookingEdit) {
     const owner = currentRef.current?.id
     await queueRef.current.catch(() => undefined)
     const base = currentRef.current

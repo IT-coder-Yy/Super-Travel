@@ -12,6 +12,7 @@ import { promisify } from 'node:util';
 export type LocalApp = {
   url: string;
   dataDir: string;
+  connection: { baseUrl: string; token: string; dataDir: string };
   request: (path: string, method?: string, body?: unknown) => Promise<any>;
   restart: () => Promise<void>;
   reset: () => Promise<void>;
@@ -91,7 +92,7 @@ export const test = base.extend<{}, { localApp: LocalApp }>({
       }
       if (!available) throw new Error('Fixture Vite did not start');
       await use({
-        url, dataDir, request,
+        url, dataDir, request, connection: { baseUrl: apiBase, token, dataDir },
         restart: async () => { backend.kill('SIGKILL'); await exited(backend); await startBackend(); },
         reset: async () => {
           await request('/test-fixture/release', 'POST');

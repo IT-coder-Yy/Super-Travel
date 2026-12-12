@@ -146,6 +146,52 @@ test('两窗口写同一草稿，失败窗口保留票名和提前量', async ({
   expect((await read()).data.draftBookingActions?.map(item => item.name)).toEqual(['窗口乙的门票'])
 })
 
+test('存票途中关窗，失败保留表单，重试成功后才销毁窗口', async ({ page, localApp }) => {
+  type DesktopWindow = typeof window & { requestClose(): Promise<void> }
+  const read = await seed(localApp)
+  await page.addInitScript(connection => {
+    let destroyed = 0
+    Object.assign(window, {
+      isTauri: true, __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      __TAURI_INTERNALS__: {
+        metadata: { currentWindow: { label: 'main' } }, transformCallback: (fn: unknown) => fn,
+        async invoke(command: string, args: { event: string; handler: (event: object) => Promise<void> }) {
+          if (command === 'backend_connection') return connection
+          if (command === 'plugin:window|destroy') destroyed++
+          if (command === 'plugin:event|listen' && args.event === 'tauri://close-requested') {
+            Object.assign(window, { requestClose: async () => {
+              await args.handler({ event: args.event })
+              document.body.dataset.destroyed = String(destroyed)
+            } })
+          }
+        },
+      },
+    })
+  }, localApp.connection)
+  await page.goto('/')
+  await openEditor(page)
+  await expect.poll(async () => (await read()).data.draft != null).toBe(true)
+  let attempts = 0
+  await page.route('**/api/conversations/' + (await read()).id, async route => {
+    if (route.request().method() !== 'PUT') return route.continue()
+    await page.evaluate(() => { void (window as DesktopWindow).requestClose() })
+    if (++attempts === 1) return route.fulfill({ status: 503, body: '{}' })
+    return route.continue()
+  })
+  await add(page, 0).press('Enter')
+  const form = ticketForm(page), submit = form.getByRole('button', { name: '存入草稿' })
+  await form.getByLabel('票名').fill('关窗保留的门票')
+  await submit.press('Enter')
+  await expect(submit).toBeFocused()
+  await expect(form.getByLabel('票名')).toHaveValue('关窗保留的门票')
+  await expect(page.locator('body')).toHaveAttribute('data-destroyed', '0')
+  await page.evaluate(() => (window as DesktopWindow).requestClose())
+  await expect(page.locator('body')).toHaveAttribute('data-destroyed', '0')
+  await submit.press('Enter')
+  await expect(page.locator('body')).toHaveAttribute('data-destroyed', '1')
+  expect((await read()).data.draftBookingActions?.map(item => item.name)).toEqual(['关窗保留的门票'])
+})
+
 test('存入草稿失败可以原样重试，取消编辑会把焦点还给原票', async ({ page, localApp }) => {
   const read = await seed(localApp)
   await page.goto('/')
