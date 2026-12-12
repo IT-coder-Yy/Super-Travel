@@ -1,4 +1,5 @@
 import asyncio
+import json
 from copy import deepcopy
 from unittest.mock import AsyncMock
 from uuid import UUID
@@ -55,6 +56,28 @@ def test_legacy_file_date_validation_and_offline_apply(app, monkeypatch):
         saved = save(client, applied, mixed).json()
         assert post(client, saved, "apply").status_code == 200
         assert query.await_count == 1
+
+
+@pytest.mark.parametrize("snapshot", ["trip", "draftTrip", "previousTrip"])
+def test_bad_date_in_saved_snapshot_can_be_recovered(app, snapshot):
+    with TestClient(app) as client:
+        original = document(client)
+        applied = post(client, save(client, original, draft_with_date(original, "2028-02-29")).json(), "apply").json()
+        saved = save(client, applied, draft_with_date(applied, "2028-03-01")).json()
+        data = saved["data"]
+        meta = data[snapshot]["trip"] if snapshot == "previousTrip" else data[snapshot]
+        meta["departureDate"] = "2027-02-29"
+        store = app.state.store
+        path = store.conversations / (saved["id"] + ".json")
+        damaged = json.dumps(saved).encode()
+        path.write_bytes(damaged)
+        url = f"/api/conversations/{saved['id']}"
+        assert client.get(url, headers=AUTH).status_code == 503
+        option, = client.get("/api/conversations/recovery", headers=AUTH).json()
+        assert option["id"] == saved["id"] and option["token"]
+        restored = client.post(url + "/recover", headers=AUTH, json={"token": option["token"]})
+        assert restored.json()["data"] == applied["data"]
+        assert next((store.root / "recovered-originals").glob("*.json")).read_bytes() == damaged
 
 
 def test_legacy_put_keeps_each_snapshot_date_and_explicit_clear(app):

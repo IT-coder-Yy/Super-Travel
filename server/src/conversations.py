@@ -19,6 +19,7 @@ from supertravel_server.agent_service import AgentService
 from supertravel_server.bookings import validate_booking_list
 from supertravel_server.candidates import merge_candidate_fields, normalize_candidate_fields
 from supertravel_server.trip_api import guard_trip_write
+from supertravel_server.trips import TripMeta
 
 MAX_BYTES = 2 * 1024 * 1024
 
@@ -46,6 +47,10 @@ class Conversation(ConversationInput):
     @field_validator("data")
     @classmethod
     def workspace_fields(cls, value):
+        previous = value.get("previousTrip")
+        for meta in (value.get("trip"), value.get("draftTrip"), previous.get("trip") if isinstance(previous, dict) else None):
+            if isinstance(meta, dict):
+                TripMeta.calendar_date(meta.get("departureDate"))
         for key in ("bookingActions", "draftBookingActions"):
             if key in value:
                 validate_booking_list(value[key], stored=True, formal=key == "bookingActions")
