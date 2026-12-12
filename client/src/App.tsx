@@ -777,8 +777,9 @@ export default function App() {
     finally { if (openingTrip.current === request) { openingTrip.current = null; setOpeningHome(null) } }
   }
   function openHomeBooking(ticket: HomeBooking, choice?: 'keep' | 'discard') {
-    if (currentRef.current?.id === ticket.conversationId) { setHomeTicket(ticket); return }
-    if (!choice && (input || hasInvalidInput)) { setOpeningHome({ ticket, confirm: true }); return }
+    const sameConversation = currentRef.current?.id === ticket.conversationId
+    if (sameConversation && dataRef.current.trip) { setHomeTicket(ticket); return }
+    if (!sameConversation && !choice && (input || hasInvalidInput)) { setOpeningHome({ ticket, confirm: true }); return }
     setOpeningHome({ ticket, confirm: false })
     void openHistory(ticket.conversationId, ticket, choice === 'discard')
   }
