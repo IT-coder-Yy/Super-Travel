@@ -975,7 +975,9 @@ test('删除后逐票结束或补回原场馆，恢复后保留办理事实', as
   const read = await seed(localApp, data => {
     museumTickets(data)
     data.days[0]!.activities[0]!.place!.id = 'baidu:fixture-museum'
-    for (const ticket of data.bookingActions!) ticket.visit!.placeId = 'baidu:fixture-museum'
+    data.days[0]!.activities[0]!.time = '11:05'
+    data.days[0]!.activities[1]!.time = '14:00'
+    for (const ticket of data.bookingActions!) Object.assign(ticket.visit!, { placeId: 'baidu:fixture-museum', time: '11:05' })
   })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
@@ -997,11 +999,21 @@ test('删除后逐票结束或补回原场馆，恢复后保留办理事实', as
   await paid.getByRole('button', { name: '保留原预约，调整行程' }).press('Enter')
   await draftDifferences(page).getByRole('region', { name: '特展票' }).getByRole('button', { name: '补回原活动' }).press('Enter')
   await expect(page.getByLabel('搜索地点')).toHaveValue('博物馆')
+  const search = page.waitForRequest('**/trip/places/search')
   await page.getByLabel('搜索地点').press('Enter')
+  expect((await search).postDataJSON().restore_booking_id).toBe((await read()).data.bookingActions![1]!.id)
   await page.getByRole('radio', { name: /固定测试博物馆/ }).check()
+  await expect(page.getByLabel('开始时间')).toHaveValue('11:05')
   await page.getByRole('button', { name: '保存到草稿' }).press('Enter')
   await expect(row(page, 0).getByRole('button', { name: /特展票.*已完成/ })).toBeVisible()
   await expect(row(page, 0).getByRole('button', { name: /入馆票/ })).toHaveCount(0)
+  const time = row(page, 0).getByLabel('时间', { exact: true })
+  await time.fill('11:00')
+  await expect(row(page, 0).locator('.booking-tickets')).toContainText('已订票 · 待协调')
+  await time.fill('11:06')
+  await expect(time).toHaveAttribute('aria-invalid', 'true')
+  await time.fill('11:05')
+  await expect(row(page, 0).locator('.booking-tickets')).toContainText('特展票 · 已完成')
   await apply(page)
   await expect(overview(page)).not.toContainText('待协调')
   const restored = await read()

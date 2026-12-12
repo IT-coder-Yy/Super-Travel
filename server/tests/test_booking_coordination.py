@@ -11,9 +11,10 @@ from supertravel_server.candidates import active_candidates
 from .test_booking_actions import stage, ticket
 from .test_booking_reminders import instant, mark, read, seed
 from .test_candidates import fake_routes, insert, park, slots
-from .test_place_selection import SearchTools, select, token
+from .test_place_selection import SearchTools, search, select, token
 from .test_trip_api import AUTH, app, save
-from .test_trip_mutations import move, post
+from .test_trip_mutations import document, move, post
+from .test_trips import Maps
 
 
 def ok(response):
@@ -149,6 +150,42 @@ def test_candidate_reinsert_delete_and_rebuild_keep_the_original_activity_id(app
         assert any(a["id"] == "b" for a in back["data"]["draft"][0]["activities"])
         assert preview(client, back) == []
         assert read(client, back)["items"][0]["change"]["kind"] == "removed"
+        assert read(client, ok(post(client, back, "apply")))["items"][0]["change"] is None
+
+
+@pytest.mark.parametrize("provider", ["baidu", "amap"])
+def test_restore_original_provider_and_legacy_minutes(app, provider):
+    tools = app.state.agents.tools = Maps({"structuredContent": {
+        "results": [{"uid": "b", "name": "同名馆", "location": {"lng": 120.1, "lat": 30.2}}],
+        "pois": [{"id": "b", "name": "同名馆", "location": "120.1,30.2"}]}})
+
+    def original(data):
+        stop = data["days"][0]["activities"][1]
+        stop.pop("incomingRoute")
+        stop["place"].update(id=provider + ":b", provider=provider)
+        stop["time"] = "11:05"
+        data["days"][0]["activities"] = [stop]
+
+    with TestClient(app) as client:
+        item = ticket("b")
+        booked = ok(post(client, ok(stage(client, document(client, change=original), [item])), "apply"))
+        restore = {"restore_booking_id": item["id"]}
+        assert search(client, booked, **restore).status_code == 409
+        draft = ok(post(client, ok(stage(client, booked, [])), "activities/delete", activity_id="b"))
+        choice = token(client, draft)
+        assert select(client, draft, choice, time="11:05").status_code == 422
+        assert select(client, draft, choice, time="11:05", restore_booking_id=ticket("b")["id"]).status_code == 409
+        if provider == "amap":
+            assert select(client, draft, choice, **restore).status_code == 409
+            tools.names.remove("amap_maps_text_search")
+            assert search(client, draft, **restore).status_code == 502
+            tools.names.append("amap_maps_text_search")
+            choice = ok(search(client, draft, **restore))["results"][0]["selection_id"]
+            assert [name for name, _ in tools.calls] == ["baidu_map_search_places", "amap_maps_text_search"]
+        assert select(client, draft, choice, **restore, time="11:06").status_code == 422
+        assert select(client, draft, choice, **restore, time="11:05", duration_minutes=61).status_code == 422
+        back = ok(select(client, draft, choice, **restore, time="11:05"))
+        assert preview(client, back) == []
         assert read(client, ok(post(client, back, "apply")))["items"][0]["change"] is None
 
 

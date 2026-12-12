@@ -44,6 +44,7 @@ class ResolvePlace(TripRevision):
 class SearchPlaces(TripRevision):
     query: str = Field(min_length=2, max_length=100)
     category: Literal["景点", "餐饮", "购物"] | None = None
+    restore_booking_id: str | None = Field(default=None, min_length=36, max_length=36)
 
 
 class SelectPlace(TripRevision):
@@ -781,6 +782,14 @@ def trip_router(agents, store, error_type):
             if selection["expires_at"] <= monotonic() or selection["tools"] is not agents.tools:
                 selections.pop(key)
 
+    def restore_ticket(data, ticket_id):
+        if not ticket_id:
+            return None
+        ticket = next((item for item in merged_bookings(data) if item["id"] == ticket_id and not item.get("endedAt")), None)
+        if not ticket or any(item["id"] == ticket["activityId"] for item in _activities(_active_days(data), active_candidates(data))):
+            raise error_type(409, "booking_restore_invalid", "只能补回已移除的活动，候选活动可从候选池排回。")
+        return ticket
+
     @router.post("/{identifier}/trip/places/search")
     async def search_places(identifier: UUID, payload: SearchPlaces):
         async with agents.configuration_lock:
@@ -792,8 +801,10 @@ def trip_router(agents, store, error_type):
             expire_selections()
             if payload.category:
                 query = f"{query} {payload.category}"
+            ticket = restore_ticket(document.data, payload.restore_booking_id)
+            provider = ticket["visit"]["placeId"].partition(":")[0] if ticket else None
             try:
-                places = await TripResearch(agents.tools, meta["destination"]).search(query)
+                places = await TripResearch(agents.tools, meta["destination"]).search(query, provider)
             except ToolError as error:
                 raise error_type(502, error.code, error.message) from None
             # An autosave can finish while the external search is in flight.
@@ -826,22 +837,18 @@ def trip_router(agents, store, error_type):
                 raise error_type(422, "trip_day_full", "每天最多安排 8 个活动，请先调整当天安排。")
             if any(item is not activity and (item.get("place") or {}).get("id") == place["id"] for item in day["activities"]):
                 raise error_type(422, "place_duplicate", "当天已安排这个地点，请选择其他地点。")
+            ticket = restore_ticket(document.data, payload.restore_booking_id)
+            if ticket and (activity or ticket["visit"]["placeId"] != place["id"]):
+                raise error_type(409, "booking_restore_invalid", "请为已移除的活动选择原预约场馆。")
+            original = ticket["visit"] if ticket else activity
             duration = f"约 {payload.duration_minutes} 分钟"
-            if ((not activity or payload.time != activity["time"]) and int(payload.time[3:]) % 15
+            if ((not original or payload.time != original["time"]) and int(payload.time[3:]) % 15
                     or (not activity or duration != activity["duration"]) and payload.duration_minutes % 15):
                 raise error_type(422, "trip_time_step", "新设置的开始时间和停留时长请按 15 分钟填写。")
             if int(payload.time[:2]) * 60 + int(payload.time[3:]) + payload.duration_minutes > 1440:
                 raise error_type(422, "trip_time_invalid", "活动结束时间不能跨越当天，请调整时间或时长。")
-            restored_id = None
-            if payload.restore_booking_id is not None:
-                ticket = next((item for item in merged_bookings(document.data)
-                               if item["id"] == payload.restore_booking_id and not item.get("endedAt")), None)
-                if (not ticket or activity or ticket["visit"]["placeId"] != place["id"]
-                        or any(item["id"] == ticket["activityId"] for item in _activities(draft, active_candidates(document.data)))):
-                    raise error_type(409, "booking_restore_invalid", "请为已移除的活动选择原预约场馆，候选活动可从候选池排回。")
-                restored_id = ticket["activityId"]
             if activity is None:
-                activity = {"id": restored_id or str(uuid4()), "description": "用户安排"}
+                activity = {"id": ticket["activityId"] if ticket else str(uuid4()), "description": "用户安排"}
                 day["activities"].append(activity)
             previous_place = activity.get("place")
             activity.update(title=place["name"], place=place, time=payload.time, duration=duration, x=0, y=0)

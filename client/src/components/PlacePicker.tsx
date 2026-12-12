@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, LoaderCircle, MapPin, Search } from 'lucide-react'
 import { searchTripPlaces } from '../api'
-import type { Activity, ConversationSummary, PlaceCategory, PlaceSelection, PlaceSearchResult } from '../types'
+import type { Activity, BookingDraftChange, ConversationSummary, PlaceCategory, PlaceSelection, PlaceSearchResult } from '../types'
 
 type Props = {
   candidate?: boolean
@@ -9,14 +9,14 @@ type Props = {
   day: number
   destination: string
   activity?: Activity
-  originalPlace?: string
+  restore?: BookingDraftChange
   initialTime: string
   onSelect: (selection: PlaceSelection) => Promise<void>
   onCancel: () => void
 }
 
-export function PlacePicker({ candidate = false, conversation, day, destination, activity, originalPlace, initialTime, onSelect, onCancel }: Props) {
-  const [query, setQuery] = useState(originalPlace ?? activity?.title ?? '')
+export function PlacePicker({ candidate = false, conversation, day, destination, activity, restore, initialTime, onSelect, onCancel }: Props) {
+  const [query, setQuery] = useState(restore?.visit.placeName ?? activity?.title ?? '')
   const [category, setCategory] = useState<PlaceCategory | ''>('')
   const [results, setResults] = useState<PlaceSearchResult[]>([])
   const [selected, setSelected] = useState('')
@@ -50,7 +50,7 @@ export function PlacePicker({ candidate = false, conversation, day, destination,
     requestRef.current = controller
     setSearching(true); setError(''); setResults([]); setSelected(''); setSearched(false)
     try {
-      const response = await searchTripPlaces(conversation, query.trim(), category || null, controller.signal)
+      const response = await searchTripPlaces(conversation, query.trim(), category || null, controller.signal, restore?.id)
       if (!mounted.current || controller.signal.aborted || requestRef.current !== controller) return
       if (response.revision !== conversation.revision) throw new Error('草稿已变化，请返回编辑后重新搜索。')
       setResults(response.results); setSearched(true)
@@ -66,7 +66,7 @@ export function PlacePicker({ candidate = false, conversation, day, destination,
   async function save() {
     if (savingRef.current || searching || !results.some(result => result.selection_id === selected)) return
     const minutes = Number(duration)
-    if (!candidate && (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || (time !== activity?.time && Number(time.slice(3)) % 15 !== 0))) {
+    if (!candidate && (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || (time !== (restore?.visit.time ?? activity?.time) && Number(time.slice(3)) % 15 !== 0))) {
       setError('开始时间请按 15 分钟设置，例如 09:00、09:15。'); return
     }
     if (!Number.isInteger(minutes) || minutes < 15 || minutes > 720 || (duration !== originalDuration && minutes % 15 !== 0)) {
