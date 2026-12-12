@@ -675,6 +675,7 @@ for (const [width, height] of [[390, 844], [960, 640], [1440, 960]]) {
       await expect(group(attention).getByRole('button', { name: new RegExp(a + '.*已订的夜场票') })).toContainText('待协调 · 已订票')
       await expect(group('即将提醒').getByRole('button', { name: new RegExp(a + '.*当天开售票') })).toBeVisible()
       await expect(target('今天出发', `当日出发-${width}`)).toHaveCount(1)
+      if (width > 760) await expect(target('今天出发', `当日出发-${width}`)).toBeInViewport()
       await expect(target('待补日期', `日期未定-${width}`)).toContainText('待补出发日期')
       await expect(home.getByRole('button', { name: new RegExp(old) })).toHaveCount(0)
       await expect(home).toBeInViewport()

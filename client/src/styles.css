@@ -134,6 +134,20 @@
 .home-booking-groups h3{font-size:12px;color:#365678;margin-top:3px}
 .home-booking-groups button{display:grid;gap:2px;width:100%;text-align:left;overflow-wrap:anywhere;border-top:1px solid var(--line);padding:6px 3px;font-size:12px}
 .home-booking-groups button:hover,.home-booking-groups button:focus-visible{background:#e9f2ff}
+@media(min-width:761px) and (max-height:900px){
+  .home-bookings{max-height:116px;padding-block:4px}
+  .home-booking-groups section{display:grid;align-content:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));column-gap:16px}
+  .home-booking-groups h3{grid-column:1/-1}
+  .home-bookings ~ .workspace--real .intro{top:10px;padding-block:8px}
+  .home-bookings ~ .workspace--real .itinerary-card{top:120px}
+  .workspace--real .itinerary-card{min-height:0;overflow:auto;padding:8px;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(100px,1fr) auto auto auto}
+  .day-cover--real{min-height:0;padding:2px 8px}
+  .day-cover--real .day-cover-copy p{margin-top:2px}
+  .day-cover--real:first-child,.activities,.itinerary-summary,.trip-cost-summary,.edit-button:last-child{grid-column:1/-1}
+  .itinerary-summary{margin-block:3px}
+  .trip-cost-summary{margin-bottom:4px}
+  .restore-trip-button{padding:4px 6px}
+}
 .booking-reminders section,.booking-reminders details{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .booking-reminders h3{font-size:14px}
 .booking-reminders p,.booking-reminders summary{font-size:12px;line-height:1.7;margin:4px 0}
