@@ -1,9 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { bookingTime, type BookingEdit, type BookingRule } from '../types'
+import { bookingTime, type BookingEdit, type BookingRule, type TripDay } from '../types'
+import { visitDate } from './BookingDifference'
 import { Dialog } from './Dialog'
 
-export function reminderLabel(ticket: BookingEdit, departureDate?: string | null) {
-  if (ticket.completedAt) return '已完成'
+export function reminderLabel(ticket: BookingEdit, day: TripDay | undefined, departureDate?: string | null) {
+  if (ticket.completedAt) {
+    const original = ticket.visit
+    const activity = day?.activities.find(item => item.id === ticket.activityId)
+    const sameDay = original && day && (original.departureDate
+      ? visitDate(original.day, original.departureDate) === visitDate(day.day, departureDate)
+      : original.day === day.day)
+    return sameDay && original.time === activity?.time ? '已完成' : '已订票 · 待协调'
+  }
   const rule = ticket.reminder
   if (!rule.enabled) return '提醒已关闭'
   const lead = rule.unit === 'hours' ? `提前 ${rule.amount} 小时` : `提前 ${rule.amount} 天 · ${rule.time ?? '参观时刻'}`
@@ -13,6 +21,7 @@ export function reminderLabel(ticket: BookingEdit, departureDate?: string | null
 type Props = {
   id: string
   activity: { id: string; title: string }
+  day?: TripDay
   ticket?: BookingEdit
   departureDate?: string | null
   reviewedRevision?: number
@@ -21,7 +30,7 @@ type Props = {
   onClose: () => void
 }
 
-export function BookingEditor({ id, activity, ticket, departureDate, reviewedRevision, recovery, onSave, onClose }: Props) {
+export function BookingEditor({ id, activity, day, ticket, departureDate, reviewedRevision, recovery, onSave, onClose }: Props) {
   const [name, setName] = useState(ticket?.name ?? '')
   const [enabled, setEnabled] = useState(ticket?.reminder.enabled ?? true)
   const [amount, setAmount] = useState(String(ticket?.reminder.amount ?? 1))
@@ -64,11 +73,11 @@ export function BookingEditor({ id, activity, ticket, departureDate, reviewedRev
       } finally { submitting.current = false }
     }}>
       {recovery}
-      {reviewedRevision !== undefined && <p role="status">已读取最新行程。{ticket ? `当前保存的是「${ticket.name}」· ${reminderLabel(ticket, departureDate)}。` : '这张新票尚未存入草稿。'}核对下面的输入后可再次保存。</p>}
+      {reviewedRevision !== undefined && <p role="status">已读取最新行程。{ticket ? `当前保存的是「${ticket.name}」· ${reminderLabel(ticket, day, departureDate)}。` : '这张新票尚未存入草稿。'}核对下面的输入后可再次保存。</p>}
       <fieldset className="editor-form" disabled={saving}>
         <p>{activity.title}</p>
         <label className="field-label">票名<input value={name} maxLength={200} placeholder="例如入馆票或特展票" onChange={event => setName(event.target.value)} /></label>
-        {ticket?.completedAt ? <p>这张票已完成。</p> : <label className="preference-enabled"><input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} />开启这张票的提醒</label>}
+        {ticket?.completedAt ? <p>{reminderLabel(ticket, day, departureDate)}</p> : <label className="preference-enabled"><input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} />开启这张票的提醒</label>}
         <div className="place-timing-fields">
           <label className="field-label">提前量<input inputMode="numeric" list="booking-amounts" value={amount} onChange={event => setAmount(event.target.value)} aria-invalid={!validAmount || undefined} /></label>
           <datalist id="booking-amounts">{[1, 3, 7].map(value => <option key={value} value={value} />)}</datalist>

@@ -869,6 +869,7 @@ for (const [width, height] of [[390, 844], [960, 640], [1440, 960]]) {
     const time = row(page, 0).getByLabel('时间', { exact: true })
     await time.fill('10:00')
     await expect(preview.getByRole('region', { name: '特展票' })).toContainText('已订票')
+    await expect(row(page, 0).locator('.booking-tickets')).toContainText('特展票 · 已订票 · 待协调')
     await expect(preview).toContainText('2 张票待协调')
     expect((await read()).data.days[0]!.activities[0]!.time).toBe('09:00')
     await page.getByRole('button', { name: '放弃修改' }).press('Enter')
@@ -878,6 +879,7 @@ for (const [width, height] of [[390, 844], [960, 640], [1440, 960]]) {
     await expect(preview).toBeVisible()
     await apply(page)
     await expect(overview(page)).toContainText('2 张待协调')
+    await expect(page.locator('.activity-booking', { hasText: '特展票' })).toContainText('已订票 · 待协调')
     await overview(page).press('Enter')
     const general = reminders(page).getByRole('region', { name: '博物馆 · 入馆票' })
     const paid = reminders(page).getByRole('region', { name: '博物馆 · 特展票' })
@@ -910,6 +912,7 @@ for (const [width, height] of [[390, 844], [960, 640], [1440, 960]]) {
     await expect(preview).toContainText('1 张票待协调')
     await expect(preview.getByRole('region', { name: '入馆票' })).toBeVisible()
     await expect(preview.getByRole('region', { name: '特展票' })).toHaveCount(0)
+    await expect(row(page, 0).locator('.booking-tickets')).toContainText('特展票 · 已完成')
     await apply(page)
     await expect(page.getByRole('dialog', { name: '编辑当天行程' })).toHaveCount(0)
     await expect(overview(page)).toContainText('1 张待协调')
@@ -921,6 +924,7 @@ for (const [width, height] of [[390, 844], [960, 640], [1440, 960]]) {
     await choice.press('Enter')
     await paid.getByRole('button', { name: '我已办妥改签，确认新安排' }).press('Enter')
     await expect(reminders(page).locator('summary', { hasText: '已完成 1 张' })).toBeVisible()
+    await expect(page.locator('.activity-booking', { hasText: '特展票' })).toContainText('已完成')
     await page.keyboard.press('Escape')
     await expect(overview(page)).toBeFocused()
     await expect(overview(page)).not.toContainText('待协调')
@@ -929,6 +933,18 @@ for (const [width, height] of [[390, 844], [960, 640], [1440, 960]]) {
     expect(tickets[1]!.completedAt).toBe(beforeRestart.data.bookingActions![1]!.completedAt)
   })
 }
+
+homeTest('已订票按实际参观日期核对，出发日和第几天可以同时变化', async ({ page, seedHome }) => {
+  await seedHome(data => {
+    museumTickets(data)
+    Object.assign(data.bookingActions![1]!.visit!, { day: 2, departureDate: '2027-01-31' })
+  }, '同一参观日')
+  await page.goto('/')
+  await expect(page.locator('.activity-booking', { hasText: '特展票' })).toContainText('已完成')
+  await openEditor(page)
+  await page.getByLabel('出发日期（北京时间，选填）').fill('2027-02-02')
+  await expect(row(page, 0).locator('.booking-tickets')).toContainText('特展票 · 已订票 · 待协调')
+})
 
 test('规划和执行 Agent 的离线跨日改时先存草稿，应用后逐票提示', async ({ page, localApp }) => {
   test.setTimeout(70_000)

@@ -2,8 +2,12 @@ import { useEffect, useState } from 'react'
 import { previewBookingChanges } from '../api'
 import type { BookingChange, BookingDraftChange, BookingVisit, Candidate, ConversationSummary, TripDay } from '../types'
 
+export function visitDate(day: number, departureDate?: string | null) {
+  return departureDate && new Date(Date.parse(departureDate + 'T00:00:00Z') + (day - 1) * 86_400_000).toISOString().split('T')[0]
+}
+
 export function visitTimeLabel(visit: Pick<BookingVisit, 'departureDate' | 'day' | 'time'>) {
-  const date = visit.departureDate && new Date(Date.parse(visit.departureDate + 'T00:00:00Z') + (visit.day - 1) * 86_400_000).toISOString().split('T')[0]
+  const date = visitDate(visit.day, visit.departureDate)
   return `${date || `第 ${visit.day} 天（出发日待定）`} ${visit.time}`
 }
 
