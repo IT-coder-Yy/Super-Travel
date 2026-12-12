@@ -9,13 +9,14 @@ type Props = {
   day: number
   destination: string
   activity?: Activity
+  originalPlace?: string
   initialTime: string
   onSelect: (selection: PlaceSelection) => Promise<void>
   onCancel: () => void
 }
 
-export function PlacePicker({ candidate = false, conversation, day, destination, activity, initialTime, onSelect, onCancel }: Props) {
-  const [query, setQuery] = useState(activity?.title ?? '')
+export function PlacePicker({ candidate = false, conversation, day, destination, activity, originalPlace, initialTime, onSelect, onCancel }: Props) {
+  const [query, setQuery] = useState(originalPlace ?? activity?.title ?? '')
   const [category, setCategory] = useState<PlaceCategory | ''>('')
   const [results, setResults] = useState<PlaceSearchResult[]>([])
   const [selected, setSelected] = useState('')

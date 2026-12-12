@@ -1,5 +1,6 @@
 import { getBackendConnection } from './desktop'
 import { invoke, isTauri } from '@tauri-apps/api/core'
+import type { BookingAction, BookingDraftChange, BookingReminder, BookingReminderList, HomeBookingList } from './types'
 import type { ActivityDeletePreview, ActivityMove, CandidatePlaceSelection, CandidateSlots, Conversation, ConversationSummary, DayRoutePreview, PlaceCategory, PlaceSearchResult, PlaceSelection, RecoveryOption, TravelPreferences, TravelPreferencesResponse, TripExportFormat, TripExportSnapshot, TripRoute, TripRouteOptions, WorkspaceData } from './types'
 
 export class ApiError extends Error {
@@ -24,6 +25,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const listConversations = () => request<ConversationSummary[]>('/conversations')
+export const readBookingReminders = (id: string, signal?: AbortSignal) => request<BookingReminderList>(
+  `/conversations/${encodeURIComponent(id)}/trip/bookings`, { signal: signal && AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
+export const readHomeBookings = (signal: AbortSignal) => request<HomeBookingList>('/conversations/booking-reminders',
+  { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
+export const previewBookingChanges = (id: string, body: string, signal: AbortSignal) => request<BookingDraftChange[]>(
+  `/conversations/${encodeURIComponent(id)}/trip/bookings/preview`, { method: 'POST', body, signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
+export const markBooking = (id: string, ticketId: string, action: BookingAction, revision: number) =>
+  request<{ conversation: Conversation; items: BookingReminder[] }>(`/conversations/${encodeURIComponent(id)}/trip/bookings/${encodeURIComponent(ticketId)}/${action}`,
+    { method: 'POST', body: JSON.stringify({ expected_revision: revision }) })
 export const listRecoveryOptions = () => request<RecoveryOption[]>('/conversations/recovery')
 export const recoverConversation = (id: string, token: string) => request<Conversation>(`/conversations/${encodeURIComponent(id)}/recover`, { method: 'POST', body: JSON.stringify({ token }) })
 export const readConversation = (id: string, signal?: AbortSignal) => request<Conversation>(`/conversations/${encodeURIComponent(id)}`, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : undefined })
