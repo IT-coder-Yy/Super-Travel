@@ -7,7 +7,7 @@ const osm = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_b
 const options = { maxZoom: 19, noWrap: true, keepBuffer: 0, updateWhenIdle: true, updateWhenZooming: false }
 export type TileStatus = 'loading' | 'ready' | 'error'
 
-async function vectorLayer(signal: AbortSignal, fallback: () => void) {
+async function vectorLayer(map: L.Map, signal: AbortSignal, fallback: () => void) {
   // OpenFreeMap 定期更新数据版本，始终从 TileJSON 读当前地址，只允许使用同一地图服务。
   const response = await fetch(planet, { signal })
   if (!response.ok) throw new Error('地图服务不可用')
@@ -23,19 +23,23 @@ async function vectorLayer(signal: AbortSignal, fallback: () => void) {
   })
   // 大屏上同时可见的图块可能超过库默认的 16 块，避免边缘地名被反复淘汰和重绘。
   layer.labelers = new Labelers(layer.scratch, layer.labelRules, 64, layer.onTilesInvalidated)
-  // 绘图库会吞掉瓦片请求错误并画空白画布。在数据源处识别失败，忽略正常缩放产生的取消。
+  // 绘图库会吞掉请求错误。只有当前视窗仍需的图块失败，才切换备用底图。
   const view: View = layer.views.get('')
-  const source = view.tileCache.source
-  view.tileCache.source = { async get(coords, size) {
+  const getTile = view.getDisplayTile.bind(view)
+  view.getDisplayTile = async coords => {
     try {
-      const tile = await source.get(coords, size)
-      if (tile.size) return tile
+      const tile = await getTile(coords)
+      if (tile.data.size) return tile
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') throw error
     }
-    fallback()
-    return new Map()
-  } }
+    if (!signal.aborted && coords.z === map.getZoom()) {
+      const size = layer.getTileSize()
+      const corner = L.point(coords.x, coords.y).scaleBy(size)
+      if (map.getPixelBounds().overlaps(L.bounds(corner, corner.add(size)))) fallback()
+    }
+    throw new DOMException('图块已失效', 'AbortError')
+  }
   return layer as unknown as L.GridLayer
 }
 
@@ -73,13 +77,13 @@ export function mountMapTiles(map: L.Map, status: (next: TileStatus) => void) {
     if (controller.signal.aborted) return
     remove()
     mount(L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      ...options, attribution: osm, referrerPolicy: 'strict-origin-when-cross-origin',
+      ...options, attribution: osm, crossOrigin: 'anonymous', referrerPolicy: 'strict-origin-when-cross-origin',
     }))
   }
 
   status('loading')
   timer = window.setTimeout(fallback, 6500)
-  vectorLayer(controller.signal, fallback).then(next => {
+  vectorLayer(map, controller.signal, fallback).then(next => {
     if (!controller.signal.aborted) mount(next)
   }).catch(fallback)
   return remove
