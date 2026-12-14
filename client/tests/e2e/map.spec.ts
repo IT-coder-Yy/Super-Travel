@@ -27,11 +27,125 @@ test.beforeEach(async ({ page }) => {
   }))
 })
 
+const shanghai = { latitude: 31.230416, longitude: 121.473701 }
+
+test('空白首页拒绝定位后显示北京，允许后显示设备位置', async ({ page, context }) => {
+  await page.route('**/api/conversations', route => route.fulfill({ json: [] }))
+  await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({ contentType: 'image/png', body: transparentTile }))
+  await context.grantPermissions([])
+  await page.goto('/')
+  await expect(page.locator('.location-line')).toHaveText('北京 · 默认视角')
+  await expect(page.locator('.device-position')).toHaveCount(0)
+  await expect(page.locator('img.leaflet-tile-loaded[src$="/15/26978/12415.png"]')).toHaveCount(1)
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation(shanghai)
+  await page.reload()
+  await expect(page.locator('.location-line')).toHaveText('我的位置')
+  await expect(page.locator('.device-position')).toBeInViewport()
+  await expect(page.getByRole('button', { name: '查看行程', exact: true })).toHaveCount(0)
+})
+
+test('重开旧行程停留在设备位置，选日期后才切换，返回位置不会写入行程', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation(shanghai)
+  await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({ contentType: 'image/png', body: transparentTile }))
+  const writes: string[] = []
+  page.on('request', request => {
+    if (request.method() !== 'GET' && request.url().includes('/api/conversations')) writes.push(request.postData() ?? '')
+  })
+  await page.goto('/')
+  await expect(page.locator('.map-disclaimer')).toContainText('我的位置')
+  await expect(page.locator('.device-position')).toBeInViewport()
+  await expect(page.locator('.real-map-marker')).toHaveCount(0)
+  await page.getByRole('tab', { name: '第 1 天', exact: true }).click()
+  await expect(page.locator('.real-map-marker').last()).toBeInViewport()
+  await expect(page.locator('.device-position')).toHaveCount(0)
+  await page.getByRole('button', { name: '返回位置视角', exact: true }).click()
+  await expect(page.locator('.device-position')).toBeInViewport()
+  await expect(page.locator('.real-map-marker')).toHaveCount(0)
+  expect(writes.join('')).not.toMatch(/31\.230416|121\.473701/)
+})
+
+test('定位晚于用户操作时保留拖动和选中的地点', async ({ page }) => {
+  await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({ contentType: 'image/png', body: transparentTile }))
+  await page.addInitScript(coords => {
+    Object.defineProperty(navigator, 'geolocation', { value: {
+      getCurrentPosition(success: PositionCallback) {
+        window.addEventListener('location-ready', () => success({ coords } as GeolocationPosition), { once: true })
+      },
+    } })
+  }, shanghai)
+  await page.goto('/')
+  await expect(page.locator('.startup-intro')).toHaveCount(0)
+  await expect(page.locator('.map-switch')).toBeVisible()
+  await page.mouse.move(960, 410)
+  await page.mouse.down()
+  await page.mouse.move(1050, 440, { steps: 6 })
+  await page.mouse.up()
+  await page.evaluate(() => window.dispatchEvent(new Event('location-ready')))
+  await expect(page.locator('.map-disclaimer')).toContainText('我的位置')
+  await expect(page.locator('.device-position')).not.toBeInViewport()
+  await page.getByRole('button', { name: '放大地图', exact: true }).click()
+  await page.getByRole('button', { name: '缩小地图', exact: true }).click()
+  await expect(page.locator('.device-position')).not.toBeInViewport()
+  await page.getByRole('button', { name: '重置地图视角', exact: true }).click()
+  await expect(page.locator('.device-position')).toBeInViewport()
+  await page.reload()
+  await page.locator('.activity').last().click()
+  await expect(page.locator('.real-map-marker.is-selected')).toBeInViewport()
+  await page.evaluate(() => window.dispatchEvent(new Event('location-ready')))
+  await expect(page.locator('.real-map-marker.is-selected')).toBeInViewport()
+  await page.getByRole('button', { name: '返回位置视角', exact: true }).click()
+  await expect(page.locator('.device-position')).toBeInViewport()
+})
+
+test('首页和行程使用同一暖色矢量底图，断网回退保留视角与行程点', async ({ page }) => {
+  const planet = 'https://tiles.openfreemap.org/planet'
+  // 自制的最小 MVT，只有一个覆盖整块的 water 多边形。
+  const water = Buffer.from('1a2078020a05776174657212121803220e0900001a804000008040ff3f000f288020', 'hex')
+  let fail = false
+  await page.route(planet, route => route.fulfill({ json: { tiles: [planet + '/fixture/{z}/{x}/{y}.pbf'] } }))
+  await page.route(planet + '/fixture/**', route => fail ? route.abort() : route.fulfill({ contentType: 'application/vnd.mapbox-vector-tile', body: water }))
+  await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({ contentType: 'image/png', body: transparentTile }))
+  await page.goto('/')
+  const credit = page.locator('.leaflet-control-attribution')
+  const checkWater = async () => {
+    await expect(credit).toContainText('OpenFreeMap')
+    await expect(page.locator('.real-map-status')).toHaveCount(0)
+    const pixel = await page.locator('canvas.leaflet-tile-loaded').first().evaluate(canvas =>
+      Array.from((canvas as HTMLCanvasElement).getContext('2d')!.getImageData(60, 60, 1, 1).data))
+    expect(pixel).toEqual([154, 218, 214, 255])
+  }
+  await checkWater()
+  await page.getByRole('button', { name: '查看行程', exact: true }).click()
+  await expect(page.locator('.real-map-marker').first()).toBeInViewport()
+  await checkWater()
+  for (const [width, height] of [[960, 640], [390, 844], [1440, 960]]) {
+    await page.setViewportSize({ width, height })
+    await expect.poll(() => credit.evaluate(node => {
+      const { x, y, width, height } = node.getBoundingClientRect()
+      return node.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+    })).toBe(true)
+  }
+  // 重新打开，避免前面不同窗口尺寸的缓存让缩放跳过请求。
+  await page.reload()
+  await page.getByRole('button', { name: '查看行程', exact: true }).click()
+  await checkWater()
+  fail = true
+  await page.getByRole('button', { name: '缩小地图', exact: true }).click()
+  await expect(page.locator('img.leaflet-tile-loaded').first()).toBeVisible()
+  await expect(credit).not.toContainText('OpenFreeMap')
+  await expect(credit).toContainText('OpenStreetMap')
+  await expect(page.locator('.real-map-status')).toHaveCount(0)
+  await expect(page.locator('.real-map-marker').first()).toBeInViewport()
+})
+
 test('真实地图组件按坐标显示并支持选择、键盘、标注和缩放（固定测试数据）', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({ contentType: 'image/png', body: transparentTile }))
   await page.goto('/')
+  await page.getByRole('button', { name: '查看行程', exact: true }).click()
   const markers = page.locator('.real-map-marker')
   await expect(markers).toHaveCount(2)
   await expect(page.locator('.real-map-status')).toHaveCount(0)
@@ -58,6 +172,7 @@ test('真实地图组件按坐标显示并支持选择、键盘、标注和缩�
   await page.mouse.up()
   await expect(pane).not.toHaveAttribute('style', beforeDrag!)
   await page.reload()
+  await page.getByRole('button', { name: '查看行程', exact: true }).click()
   await expect(markers).toHaveCount(2)
   await page.setViewportSize({ width: 1024, height: 960 })
   const tools = await page.locator('.map-tools').boundingBox()
@@ -74,6 +189,7 @@ test('底图失败明确提示且保留已定位地点，允许重试（固定�
     ? route.fulfill({ status: 503, body: 'fixture tile unavailable' })
     : route.fulfill({ contentType: 'image/png', body: transparentTile }))
   await page.goto('/')
+  await page.getByRole('button', { name: '查看行程', exact: true }).click()
   await expect(page.locator('.real-map-status')).toContainText('底图暂时无法完整加载')
   await expect(page.locator('.real-map-marker')).toHaveCount(2)
   await expect(page.locator('.map-art')).toHaveCount(0)
@@ -92,6 +208,8 @@ test('从旧示例切入已保存真实行程时地图可首次带地点挂载�
   await page.route(`**/api/conversations/${example.id}`, route => route.fulfill({ json: example }))
   await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({ contentType: 'image/png', body: transparentTile }))
   await page.goto('/')
+  await expect(page.locator('.real-map')).toHaveCount(1)
+  await page.getByRole('button', { name: '查看行程', exact: true }).click()
   await expect(page.locator('.map-art')).toHaveCount(1)
   await page.getByRole('button', { name: '历史旅行', exact: true }).click()
   await page.getByRole('button', { name: /地图界面固定测试/ }).click()
