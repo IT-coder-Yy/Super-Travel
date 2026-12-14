@@ -475,7 +475,8 @@ for (const [width, height] of [[1440, 960], [960, 640], [390, 844]]) {
       }
       await pressButton(page, '预览正式行程')
       const preview = page.getByLabel(format === 'PDF' ? 'PDF 内容预览' : 'Markdown 预览', { exact: true })
-      await expect(preview).toBeFocused()
+      // A restarted backend loads the PDF fonts on its first export. Match the export request deadline.
+      await expect(preview).toBeFocused({ timeout: 15_000 })
       const text = (await preview.textContent())!.replaceAll('\\:', ':')
       expect(text).toContain('09:00 · ' + first.activities[2]!.title)
       expect(text).toContain('10:00 · ' + paid.title)
