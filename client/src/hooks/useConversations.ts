@@ -115,11 +115,11 @@ export function useConversations(notify: (message: string, error?: boolean) => v
         const document = await recoverConversation(option.id, option.token!)
         if (!isWorkspaceData(document.data)) throw new Error('备份已恢复，但内容与当前界面不兼容。损坏原件已另存保留。')
         setDocument(document); change(document.data, false)
+        onRecovered()
       })
       queueRef.current = operation
       await operation
       await scanRecovery()
-      onRecovered()
       notify('会话已从备份恢复。损坏原件保留在数据目录的 recovered-originals 文件夹。')
     } catch (error) { notify(describeError(error), true); await scanRecovery() }
     finally { setRecovering(null) }

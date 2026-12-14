@@ -49,7 +49,10 @@ export default function App() {
     current, history, setHistory, recoveryOptions, scanning, recovering,
     ready, loading, dirty, saving, dataDir, connectionError,
     change, setDocument, persist, connect, scanRecovery, restoreConversation
-  } = useConversations(notify, () => setPanel(null))
+  } = useConversations(notify, () => {
+    setPanel(null)
+    if (tripView) switchMap(false)
+  })
   const closeSaveRef = useRef<() => Promise<void>>(async () => undefined)
   const placeFlowRef = useRef(false)
   const placeFocusRef = useRef<string | null>(null)
