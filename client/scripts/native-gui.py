@@ -134,6 +134,11 @@ class WebView:
         self.log = (self.output / "native-app.log").open("a", encoding="utf-8")
         env = {**os.environ, "TAURI_WEBDRIVER_PORT": str(number)}
         self.process = subprocess.Popen([str(self.binary)], cwd=self.binary.parent, env=env, stdout=self.log, stderr=self.log)
+        if sys.platform == "linux":
+            # GTK 的弹窗在 WebView 之外。只操作本次启动的窗口，验证关闭弹窗后的北京视角。
+            run("xdotool", "search", "--all", "--sync", "--onlyvisible", "--pid", self.process.pid,
+                "--name", "^位置权限$", "windowfocus", "--sync", timeout=45)
+            run("xdotool", "key", "Escape", timeout=5)
         def driver_ready():
             self.driver_status = self.request("/status")
             return self.driver_status.get("ready") is True
@@ -210,10 +215,20 @@ class WebView:
 
     def loaded_tiles(self):
         return self.js("""
-            return [...document.querySelectorAll('.real-map .leaflet-tile-loaded')].filter(tile =>
-                tile instanceof HTMLCanvasElement
-                    ? tile.width > 0 && tile.getContext('2d').getImageData(0, 0, 1, 1).data[3] > 0
-                    : tile.complete && tile.naturalWidth > 0).length;
+            return [...document.querySelectorAll('.real-map .leaflet-tile-loaded')].filter(tile => {
+                let canvas = tile;
+                if (tile instanceof HTMLImageElement) {
+                    if (!tile.complete || !tile.naturalWidth) return false;
+                    canvas = document.createElement('canvas');
+                    canvas.width = tile.naturalWidth;
+                    canvas.height = tile.naturalHeight;
+                    canvas.getContext('2d').drawImage(tile, 0, 0);
+                }
+                if (!canvas.width || !canvas.height) return false;
+                // A solid background is drawn even when the renderer has no map features.
+                const rgba = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+                return new Uint32Array(rgba.buffer).some((pixel, _, pixels) => pixel !== pixels[0]);
+            }).length;
         """)
 
     def map_loaded(self):
@@ -261,6 +276,9 @@ def business(view, fixture, report):
     view.start()
     report["capabilities"] = view.capabilities
     report["url"] = view.command("/url")
+    if sys.platform == "linux":
+        view.contains(".location-line", "北京 · 默认视角")
+        checks.append("linux_dismiss_location_prompt_shows_beijing")
     view.button("设置与更新")
     data_dir = Path(view.text(".path-field span"))
     view.contains("body", "密钥保存在操作系统凭据库")

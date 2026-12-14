@@ -19,7 +19,8 @@ def test_session_requires_explicit_ready_status(monkeypatch, tmp_path, becomes_r
     clock = iter(range(0, 120, 10))
     monkeypatch.setattr(gui.time, "monotonic", lambda: next(clock))
     monkeypatch.setattr(gui.time, "sleep", lambda _: None)
-    monkeypatch.setattr(gui.subprocess, "Popen", lambda *args, **kwargs: SimpleNamespace(poll=lambda: None))
+    monkeypatch.setattr(gui.subprocess, "Popen", lambda *args, **kwargs: SimpleNamespace(pid=123, poll=lambda: None))
+    monkeypatch.setattr(gui, "run", lambda *args, **kwargs: None)
 
     def request(path, body=None, method=None):
         requests.append(path)
