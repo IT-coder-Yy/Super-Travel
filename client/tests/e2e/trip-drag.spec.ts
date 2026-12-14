@@ -72,11 +72,17 @@ test('拖拽首项到末尾：确认时间、保存一次、应用重启和上�
   await dragTo(page, 0, 2);
   await expect(page.getByLabel('插入位置', { exact: true })).toHaveValue('2');
   await expect(page.getByLabel('移动后开始时间')).toHaveValue('09:00');
+  await expect(page.locator('#move-time-hint')).toContainText('14:00–23:00');
+  await expect(page.locator('#move-time-hint')).toContainText('应用修改时核对接驳');
   const beforeMove = await trip.read();
   expect(beforeMove.data.days).toEqual(trip.formal.data.days);
   await page.getByRole('button', { name: '移动到草稿', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText(/时间|重叠|位置/);
   expect((await trip.read()).data.draft).toEqual(beforeMove.data.draft);
+  await page.getByRole('button', { name: '填入 14:30' }).press('Enter');
+  await expect(page.getByLabel('移动后开始时间')).toHaveValue('14:30');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(await trip.read()).toEqual(beforeMove);
   await page.getByLabel('移动后开始时间').fill('15:00');
   let calls = 0;
   await page.route('**/trip/activities/move', async route => { calls++; await new Promise(resolve => setTimeout(resolve, 150)); await route.continue(); });
@@ -353,15 +359,10 @@ async function hoverDate(page: Page, from: number, targetDay: number) {
   const start = await beginDrag(page, from);
   await page.mouse.move(start.x - 12, start.y, { steps: 2 });
   const tab = page.locator(`[data-drop-day="${targetDay}"]`);
-  // Edge scrolling can move the date while the pointer travels toward it.
-  // Track its current position, as a user does, instead of reusing stale coordinates.
-  await expect.poll(async () => {
-    // At narrow heights the sticky dialog heading can cover a tab at the viewport edge.
-    await tab.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
-    const box = (await tab.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 2 });
-    return tab.getAttribute('class');
-  }).toMatch(/editor-day-drop-target/);
+  await expect(tab).toBeInViewport({ ratio: 1 });
+  const box = (await tab.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 });
+  await expect(tab).toHaveClass(/editor-day-drop-target/);
   return tab;
 }
 
@@ -371,6 +372,62 @@ async function dragToDate(page: Page, from: number, targetDay: number) {
   await expect(page.getByRole('dialog', { name: '移动活动', exact: true })).toBeVisible();
   await expect(page.getByLabel('目标日期', { exact: true })).toHaveValue(String(targetDay));
 }
+
+test('七天行程在窄窗口能把末站拖到换行后的第七天', async ({ page, localApp }) => {
+  const trip = await setup(page, localApp, data => {
+    for (let day = 3; day <= 7; day++) data.days.push({ ...data.days[1], day, activities: [] });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dragToDate(page, 2, 7);
+  await page.getByRole('button', { name: '移动到草稿', exact: true }).click();
+  await expect(page.locator('#drag-trip-activity-drag-third')).toBeFocused();
+  expect((await trip.read()).data.draft[6].activities[0]).toMatchObject({ id: 'drag-third', time: '13:00' });
+});
+
+test('跨日切换插入位置，按 15 分钟取整推荐时间，填入后不改前后活动', async ({ page, localApp }) => {
+  const trip = await setup(page, localApp, data => {
+    data.days[1].activities[0].time = '09:07';
+    data.days[1].activities[1].time = '11:52';
+  });
+  await dragToDate(page, 2, 2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByLabel('移动后开始时间')).toHaveValue('13:00');
+  await expect(page.locator('#move-time-hint')).toContainText('13:00–23:00');
+  const position = page.getByLabel('插入位置');
+  await position.selectOption('0');
+  await expect(page.locator('#move-time-hint')).toContainText('00:00–08:00');
+  await position.selectOption('1');
+  await expect(page.locator('#move-time-hint')).toContainText('10:15–10:45');
+  await page.getByRole('button', { name: '填入 10:30' }).press('Space');
+  await expect(page.getByLabel('移动后开始时间')).toHaveValue('10:30');
+  expect(await page.getByRole('dialog').evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
+  await page.getByRole('button', { name: '移动到草稿' }).press('Enter');
+  await expect(page.locator('#drag-trip-activity-drag-third')).toBeFocused();
+  const saved = await trip.read();
+  expect(saved.data.draft[1].activities.map((item: { time: string }) => item.time)).toEqual(['09:07', '10:30', '11:52']);
+  expect(saved.data.days).toEqual(trip.formal.data.days);
+});
+
+test('保留非整刻的固定预约，放不下时提示换位置并禁止提交', async ({ page, localApp }) => {
+  const trip = await setup(page, localApp, data => {
+    Object.assign(data.days[0].activities[2], { time: '13:07', fixedStart: true });
+    data.days[1].activities[0].time = '12:07';
+    data.days[1].activities[1].time = '14:07';
+    data.days[0].activities[1].time = '10:45';
+  });
+  await page.locator('#drag-trip-activity-drag-third').press('Enter');
+  await page.getByLabel('插入位置').selectOption('1');
+  await expect(page.getByRole('alert')).toContainText('请换个位置或日期');
+  const move = page.getByRole('button', { name: '移动到草稿' });
+  await expect(move).toBeDisabled();
+  await page.getByLabel('目标日期').selectOption('2');
+  await page.getByLabel('插入位置').selectOption('1');
+  await expect(page.locator('#move-time-hint')).toContainText('只能保留原时间 13:07');
+  await expect(page.getByLabel('移动后开始时间')).toHaveValue('13:07');
+  await move.click();
+  await expect(page.locator('#drag-trip-activity-drag-third')).toBeFocused();
+  expect((await trip.read()).data.draft[1].activities[1]).toMatchObject({ id: 'drag-third', time: '13:07', fixedStart: true });
+});
 
 test('跨日拖拽只预填目标日：取消、迟到响应、应用重启与固定聊天续改保持身份', async ({ page, localApp }) => {
   test.setTimeout(120_000);

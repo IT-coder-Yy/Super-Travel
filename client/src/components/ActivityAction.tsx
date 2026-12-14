@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, BookmarkPlus, LoaderCircle, Trash2 } from 'lucide-react'
 import { previewTripActivityDeletion } from '../api'
+import { formatTime, minutes } from '../tripDetails'
 import type { Activity, ActivityDeletePreview, ActivityMove, ConversationSummary, TripDay } from '../types'
 
 type Props = {
@@ -13,6 +14,25 @@ type Props = {
   onSave: (move?: ActivityMove) => Promise<void>
   onPark: () => Promise<void>
   onCancel: () => void
+}
+
+function moveSlot(activity: Activity, others: Activity[], index: number) {
+  const before = others[index - 1], after = others[index]
+  const duration = (item: Activity) => Number(item.duration.match(/^约 (\d+) 分钟$/)?.[1])
+  const start = before ? minutes(before.time) + duration(before) : 0
+  const end = (after ? minutes(after.time) : 1440) - duration(activity)
+  const original = minutes(activity.time), fits = original >= start && original <= end
+  const first = Math.ceil(start / 15) * 15, last = Math.floor(end / 15) * 15
+  if (!Number.isFinite(first + last)) return null
+  if (first > last) return fits ? { hint: `只能保留原时间 ${activity.time}。`, suggestion: activity.time } : null
+
+  // Leave up to half an hour on each side when possible. Actual routes are checked on apply.
+  const buffer = Math.min(30, (last - first) / (before && after ? 2 : 1))
+  const preferred = Math.max(before ? first + buffer : first, Math.min(original, after ? last - buffer : last))
+  const keepOriginal = fits && (activity.fixedStart || original % 15 !== 0)
+  const suggestion = keepOriginal ? activity.time : formatTime(Math.round(preferred / 15) * 15)
+  const range = first === last ? formatTime(first) : `${formatTime(first)}–${formatTime(last)}，每 15 分钟一档`
+  return { hint: `新时间可选 ${range}。${fits && original % 15 ? '也可保留原时间。' : ''}`, suggestion }
 }
 
 export function ActivityAction({ kind, conversation, activity, days, initialTargetIndex, initialTargetDay, onSave, onPark, onCancel }: Props) {
@@ -28,6 +48,7 @@ export function ActivityAction({ kind, conversation, activity, days, initialTarg
   const savingRef = useRef(false)
   const mounted = useRef(true)
   const targetActivities = (days.find(day => day.day === targetDay)?.activities ?? []).filter(item => item.id !== activity.id)
+  const slot = kind === 'move' && targetActivities.length < 8 ? moveSlot(activity, targetActivities, targetIndex) : null
 
   useEffect(() => {
     mounted.current = true
@@ -48,7 +69,7 @@ export function ActivityAction({ kind, conversation, activity, days, initialTarg
   }, [kind, conversation.id, conversation.revision, activity.id, reload])
 
   async function save(park = false) {
-    if (savingRef.current || kind === 'delete' && (!preview || reading)) return
+    if (savingRef.current || (kind === 'delete' ? !preview || reading : !slot)) return
     if (kind === 'move' && (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || time !== activity.time && Number(time.slice(3)) % 15 !== 0)) {
       setError('新设置的开始时间请按 15 分钟填写，原有时间不改动时可以保留。'); return
     }
@@ -79,11 +100,15 @@ export function ActivityAction({ kind, conversation, activity, days, initialTarg
             {targetActivities.map((item, index) => <option key={item.id} value={index + 1}>{item.time} {item.title}之后</option>)}
           </select></div>
         </div>
-        <label className="field-label move-time">移动后开始时间<input type="time" step={900} value={time} onChange={event => { setTime(event.target.value); setError('') }} /></label>
-        <p className="muted-note">保留停留时长（{activity.duration}）、备注和费用。请让开始时间与插入位置一致；不会自动调整其他活动。</p>
-        {targetActivities.length >= 8 && <p className="inline-error" role="alert">目标日期已有 8 项活动，请选择其他日期。</p>}
+        <div className="place-search-row">
+          <label className="field-label move-time name-field">移动后开始时间<input type="time" step={900} aria-describedby="move-time-hint" value={time} onChange={event => { setTime(event.target.value); setError('') }} /></label>
+          {slot && <button type="button" className="secondary-button" disabled={time === slot.suggestion} onClick={() => { setTime(slot.suggestion); setError('') }}>填入 {slot.suggestion}</button>}
+        </div>
+        {slot ? <p id="move-time-hint" className="muted-note" role="status">{slot.hint}仅考虑活动时长，应用修改时核对接驳。</p>
+          : <p id="move-time-hint" className="inline-error" role="alert">{targetActivities.length >= 8 ? '目标日期已有 8 项活动，请选择其他日期。' : '这个位置没有足够时间，请换个位置或日期，或返回编辑缩短停留时长。'}</p>}
+        <p className="muted-note">{activity.fixedStart && `原固定时间为 ${activity.time}，移动前请核对预约。`}保留停留时长（{activity.duration}）、备注和费用，其他活动时间不变。</p>
         {error && <p className="inline-error" role="alert">{error}</p>}
-        <div className="dialog-actions"><button className="text-button" type="button" onClick={onCancel}>返回编辑</button><button className="primary-button" type="submit" disabled={targetActivities.length >= 8}>{saving ? <LoaderCircle size={17} className="spin" /> : <ArrowRight size={17} />}{saving ? '正在保存…' : '移动到草稿'}</button></div>
+        <div className="dialog-actions"><button className="text-button" type="button" onClick={onCancel}>返回编辑</button><button className="primary-button" type="submit" disabled={!slot}>{saving ? <LoaderCircle size={17} className="spin" /> : <ArrowRight size={17} />}{saving ? '正在保存…' : '移动到草稿'}</button></div>
       </fieldset>
     </form> : <div>
       {reading && <p className="activity-impact-status" role="status"><LoaderCircle size={17} className="spin" />正在读取删除影响…</p>}

@@ -6,7 +6,8 @@ export function tripOverview(days: TripDay[]) {
 }
 
 export const transportModes = { walking: '步行', driving: '驾车', transit: '公共交通' }
-const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
+export const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
+export const formatTime = (value: number) => String(Math.floor(value / 60)).padStart(2, '0') + ':' + String(value % 60).padStart(2, '0')
 export const formatCost = (amountFen: number) => `¥${(amountFen / 100).toFixed(2)}`
 
 export function legTransportMode(activity: Activity, defaultMode?: TripRoute['mode'] | null) {

@@ -32,6 +32,7 @@
 .place-picker-context{font-size:13px;line-height:1.8;color:var(--muted);margin-bottom:18px;overflow-wrap:anywhere}
 .place-picker-fields,.place-results{border:0;margin:0;padding:0;min-width:0}
 .place-search-row{display:flex;align-items:flex-end;gap:10px}
+.activity-action .place-search-row{margin-top:14px}
 .place-search-row>.field-label{margin-bottom:0}
 .place-query{flex:1;min-width:0}
 .place-search-row>.secondary-button{min-height:39px;margin-bottom:1px}
@@ -203,6 +204,12 @@
 .activity-drag-preview{position:fixed;z-index:4;pointer-events:none;display:flex;align-items:center;gap:8px;max-width:216px;padding:10px 12px;border-radius:8px;background:var(--ink);color:white;box-shadow:0 4px 14px #13264e30;font-size:12px;line-height:1.6}
 .activity-drag-preview span{min-width:0;overflow-wrap:anywhere}
 .activity-drag-preview small{display:block;font-size:11px}
+.dialog:has(.editor-form){scroll-padding:74px 0}
+.editor-form>.dialog-actions{position:sticky;bottom:0;z-index:2;padding:12px 0;background:#fbfdff}
+.activity-drag-preview + .editor-form>.dialog-actions{position:static}
+.editor-day-tabs{flex-wrap:wrap}
+.editor-day-tabs button{white-space:nowrap}
+.activity-drag-preview + .editor-form .editor-day-tabs{position:sticky;top:var(--drag-header);z-index:2;background:#fbfdff;box-shadow:0 4px 0 #fbfdff}
 .editor-day-tabs button.editor-day-drop-target{background:var(--blue-pale);color:var(--blue);outline:2px solid var(--blue);outline-offset:2px}
 
 .activity-entry { min-width: 0; }
