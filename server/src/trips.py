@@ -146,12 +146,19 @@ class TripInput(StrictModel):
     days: list[DayInput] = Field(min_length=1, max_length=7)
 
 
+class Lodging(StrictModel):
+    place: Place
+    nightlyCost: ActivityCost | None = None
+    routes: dict[Annotated[str, Field(pattern=r"^[1-7]$")], dict[Literal["departure", "return"], IncomingRoute]] | None = None
+
+
 class TripMeta(StrictModel):
     destination: str = Field(min_length=1, max_length=60)
     summary: str = Field(min_length=1, max_length=800)
     generatedAt: str = Field(min_length=1, max_length=50)
     transportMode: TransportMode | None = None
     departureDate: str | None = None
+    lodging: Lodging | None = None
 
     @field_validator("departureDate", mode="before")
     @classmethod
@@ -203,6 +210,8 @@ class TripResult(StrictModel):
     def consistent_days(self):
         if [day.day for day in self.days] != list(range(1, len(self.days) + 1)):
             raise ValueError("trip days must be consecutive")
+        if self.trip.lodging and len(self.days) < 2:
+            raise ValueError("多日行程才能安排住宿。")
         identifiers = set()
         for day in self.days:
             end, places = 0, set()
@@ -238,6 +247,43 @@ def validate_result(value: dict) -> dict:
 
 class TripTimingError(TripLegError):
     pass
+
+
+def lodging_stops(days):
+    """First activity after an overnight stay and last activity before the next stay."""
+    for day in days:
+        stops = day["activities"]
+        if stops and day["day"] > 1 and stops[0].get("place"):
+            yield str(day["day"]), "departure", stops[0]
+        if stops and day["day"] < len(days) and stops[-1].get("place"):
+            yield str(day["day"]), "return", stops[-1]
+
+
+def lodging_legs(days, place):
+    for day, key, stop in lodging_stops(days):
+        if stop["place"]["id"] != place["id"]:
+            origin, target = (place, stop["place"]) if key == "departure" else (stop["place"], place)
+            yield day, key, stop, origin, target
+
+
+def retain_lodging_routes(meta, days, formal_days):
+    # A POI can keep its ID after relocation. Check the complete saved location.
+    lodging = meta.get("lodging")
+    if not lodging or not lodging.get("routes"):
+        return meta
+    previous = {(day, key): stop["place"] for day, key, stop in lodging_stops(formal_days)}
+    routes = {}
+    for day, key, stop, origin, target in lodging_legs(days, lodging["place"]):
+        route = lodging["routes"].get(day, {}).get(key)
+        if previous.get((day, key)) == stop["place"] and route_matches(route, origin, target, meta.get("transportMode") or "walking"):
+            routes.setdefault(day, {})[key] = route
+    return {**meta, "lodging": {**lodging, "routes": routes}}
+
+
+def lodging_time(activity, direction, duration):
+    """Minutes since midnight when leaving or returning to the lodging."""
+    start = int(activity["time"][:2]) * 60 + int(activity["time"][3:])
+    return start - duration if direction == "departure" else start + int(activity["duration"].split()[1]) + duration
 
 
 def check_transfers(days, transport_mode=None):
