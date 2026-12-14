@@ -23,7 +23,48 @@ fn set_data_directory(app: tauri::AppHandle, path: String) -> Result<String, Str
 }
 
 pub fn run() {
+    let context = tauri::generate_context!();
+    #[cfg(target_os = "linux")]
+    gtk::glib::set_prgname(Some(context.config().identifier.as_str()));
     let builder = tauri::Builder::default();
+    #[cfg(target_os = "linux")]
+    let builder = builder.on_permission_request(|webview, kind| {
+        use gtk::prelude::*;
+        use tauri::webview::{PermissionKind, PermissionResponse};
+        if !matches!(kind, PermissionKind::Geolocation) {
+            return PermissionResponse::Default;
+        }
+        let local = webview.url().is_ok_and(|url| {
+            (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
+                || (tauri::is_dev() && webview.config().build.dev_url.as_ref() == Some(&url))
+        });
+        if webview.label() != "main" || !local {
+            return PermissionResponse::Deny;
+        }
+        let Ok(window) = webview.window().gtk_window() else {
+            return PermissionResponse::Deny;
+        };
+        let dialog = gtk::MessageDialog::new(
+            Some(&window),
+            gtk::DialogFlags::MODAL | gtk::DialogFlags::DESTROY_WITH_PARENT,
+            gtk::MessageType::Question,
+            gtk::ButtonsType::None,
+            "允许 SuperTravel 本次使用你的位置显示附近地图吗？拒绝后将显示北京。",
+        );
+        dialog.set_title("位置权限");
+        dialog.add_buttons(&[
+            ("不允许", gtk::ResponseType::Cancel),
+            ("仅本次允许", gtk::ResponseType::Accept),
+        ]);
+        dialog.set_default_response(gtk::ResponseType::Cancel);
+        let response = dialog.run();
+        dialog.close();
+        if response == gtk::ResponseType::Accept {
+            PermissionResponse::Allow
+        } else {
+            PermissionResponse::Deny
+        }
+    });
     #[cfg(feature = "native-gui-tests")]
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
     let app = builder
@@ -58,7 +99,7 @@ pub fn run() {
             updates::install_update,
             updates::cancel_update
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("无法创建 SuperTravel 桌面应用");
     app.run(|app, event| {
         if matches!(
