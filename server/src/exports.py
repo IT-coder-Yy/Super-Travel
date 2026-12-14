@@ -1,6 +1,6 @@
 """Read-only Markdown/PDF exports of one saved formal-trip snapshot."""
 from base64 import b64encode
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from html import escape
 import re
 from uuid import UUID
@@ -9,9 +9,10 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import ValidationError
 
+from supertravel_server.candidates import clock
 from supertravel_server.trip_api import TripRevision
 from supertravel_server.trip_routes import leg_transport_mode, route_fresh, route_matches
-from supertravel_server.trips import ActivityCost, IncomingRoute, TripResult, trip_overview
+from supertravel_server.trips import ActivityCost, IncomingRoute, TripResult, lodging_time, trip_overview
 
 
 MODES = {"walking": "步行", "driving": "驾车", "transit": "公共交通"}
@@ -60,7 +61,7 @@ def _transit(details, selected=False):
             lines.append(f"{_plain(segment.get('lineName') or '线路待确认')}：{_plain(segment.get('departureStop') or '上车站待确认')} 上车 → {_plain(segment.get('arrivalStop') or '下车站待确认')} 下车")
     if not details["segments"]:
         lines.append("公交分段详情待确认")
-    lines.append(("用户选用方案" if selected else "供应商首方案") + "，仅供出行参考；交通参考价不计入活动费用小计")
+    lines.append(("用户选用方案" if selected else "供应商首方案") + "，请按出行日期核对班次和站点；交通参考价不计入活动费用小计")
     return "；".join(lines) + "。"
 
 
@@ -75,10 +76,12 @@ def _taxi(estimates):
     return "\n".join(lines)
 
 
-def _route(previous, activity, mode):
+def _route(previous, activity, mode, record, *, direction=None):
     if previous is None:
         return "当日首项，无前序活动接驳。"
-    route = _optional(IncomingRoute, activity.get("incomingRoute"))
+    if direction and previous["place"]["id"] == activity["place"]["id"]:
+        return "同一地点，无需接驳。"
+    route = _optional(IncomingRoute, record)
     if route is None:
         return "未知 / 待确认；无完整路线记录，查询时间：未知；供应商：未知。"
     provider = PROVIDERS.get(route.get("provider"), "未知")
@@ -93,7 +96,15 @@ def _route(previous, activity, mode):
     if not route_fresh(route):
         choice = "用户选用的公交方案请重新比较并选择。" if route.get("selection") == "user" else ""
         return f"未知 / 待确认；路线记录已过期或查询时间无效。{choice}{evidence}"
-    return (f"已查询估算：{MODES[route['mode']]}约 {route['durationMinutes']} 分钟，"
+    timing = ""
+    if direction:
+        leaving = direction == "departure"
+        minute = lodging_time(activity if leaving else previous, direction, route["durationMinutes"])
+        if 0 <= minute <= 1440:
+            timing = f"预计 {clock(minute)} {'从住处出发' if leaving else '抵达住处'}。"
+        else:
+            timing = "接驳跨日，请调整活动时间。"
+    return (f"{timing}已查询估算：{MODES[route['mode']]}约 {route['durationMinutes']} 分钟，"
             f"{route['distanceMeters']} 米。{evidence}"
             + ("\n" + _transit(route.get("transit"), route.get("selection") == "user") if route["mode"] == "transit" else "")
             + ("\n" + _taxi(route.get("taxiEstimates")) if route["mode"] != "walking" else ""))
@@ -101,15 +112,40 @@ def _route(previous, activity, mode):
 
 def export_blocks(days, trip, revision):
     default_mode = trip.get("transportMode") or "walking"
+    start = trip.get("departureDate")
+    lodging = trip.get("lodging")
+    lodging_routes = (lodging or {}).get("routes") or {}
+
+    def day_date(number):
+        if start:
+            ordinal = date.fromisoformat(start).toordinal() + number - 1
+            if ordinal <= date.max.toordinal():
+                return date.fromordinal(ordinal).isoformat()
+        return ""
+
     blocks = [("title", f"{_plain(trip['destination'])}行程"), ("body", "已保存正式版"),
+              ("item", f"出发日期：{start or '待定'}"),
               ("item", f"整程默认交通方式：{MODES[default_mode]}"),
               ("item", f"快照会话版本：{revision}"),
               ("item", f"行程生成时间：{_plain(trip['generatedAt'])}"),
               ("item", f"导出生成时间：{datetime.now(timezone.utc).isoformat()}"),
               ("heading", "正式行程概览"), ("body", trip_overview(days))]
+    if lodging:
+        place, nights = lodging["place"], len(days) - 1
+        cost = _optional(ActivityCost, lodging.get("nightlyCost"))
+        price = (f"房费（用户填写）：每晚 {_money(cost['amountFen'])}，合计 {_money(nights * cost['amountFen'])}"
+                 if cost else "房费未知，请向住处确认。")
+        blocks += [("heading", "住宿安排"),
+                   ("item", f"{_plain(place['name'])}（{PROVIDERS[place['provider']]}）"),
+                   ("item", f"地址：{_plain(place['address']) or '待确认'}"),
+                   ("item", f"{start or '第 1 天'} 入住，{day_date(len(days)) or f'第 {len(days)} 天'} 离店，共 {nights} 晚"),
+                   ("item", price), ("body", "住宿仅用于规划，应用不会代为订房。")]
     total, unknown = 0, 0
     for day in days:
-        blocks += [("heading", f"第 {day['day']} 天")]
+        number = day["day"]
+        when = day_date(number)
+        blocks.append(("heading", f"第 {number} 天" + (f" · {when}" if when else "")))
+        routes = lodging_routes.get(str(number), {})
         if not day["activities"]:
             blocks.append(("body", "自由安排"))
         previous = None
@@ -122,7 +158,10 @@ def export_blocks(days, trip, revision):
                 total += cost["amountFen"]
                 cost_text = _money(cost["amountFen"]) + ("（免费，用户填写）" if cost["amountFen"] == 0 else "（用户填写）")
             mode = leg_transport_mode(activity, default_mode)
-            connection = _route(previous, activity, mode)
+            if lodging and number > 1 and not previous:
+                connection = "住处到首站。" + _route(lodging, activity, default_mode, routes.get("departure"), direction="departure")
+            else:
+                connection = _route(previous, activity, mode, activity.get("incomingRoute"))
             if previous:
                 source = f"本段指定{MODES[mode]}" if activity.get("incomingTransportOverride") else f"跟随整程（{MODES[mode]}）"
                 connection = f"{source}。{connection}"
@@ -133,6 +172,9 @@ def export_blocks(days, trip, revision):
                        ("item", f"费用（人民币）：{cost_text}"),
                        ("item", f"接驳：{connection}")]
             previous = activity
+        if lodging and previous and number < len(days):
+            connection = _route(previous, lodging, default_mode, routes.get("return"), direction="return")
+            blocks.append(("item", f"末站返回住处：{connection}"))
     blocks += [("heading", "费用汇总"), ("item", f"已知费用小计（人民币，用户填写）：{_money(total)}"),
                ("item", f"费用未知项：{unknown} 项"),
                ("body", "已知小计仅包含已填写的活动费用，未知项不按免费计算；不代表完整旅行总价或已核验票价。"),
@@ -144,8 +186,8 @@ def _markdown(blocks):
     prefixes = {"title": "# ", "heading": "## ", "activity": "### ", "body": "", "item": "- "}
     lines = []
     for index, (kind, text) in enumerate(blocks):
-        # Decimal points between digits need no Markdown escaping.
-        text = re.sub(r"(?<=\d)\\\.(?=\d)", ".", _text(text, multiline=True))
+        # Dates, times and prices are also read as raw Markdown in the preview.
+        text = re.sub(r"(?<=\d)\\([.+:-])(?=\d)", r"\1", _text(text, multiline=True))
         lines.append(prefixes[kind] + (text.replace("\n", "\n  ") if kind == "item" else text))
         if kind != "item" or index + 1 == len(blocks) or blocks[index + 1][0] != "item":
             lines.append("")
