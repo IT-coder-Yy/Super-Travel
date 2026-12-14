@@ -133,6 +133,11 @@ class FixtureTools:
             query = _arguments.get("query", "")
             if "测试额度不足" in query:
                 raise ToolError("tool_quota", False, "固定测试：地点服务额度不足，请稍后重试。")
+            if "湖畔酒店" in query:
+                return {"structuredContent": {"status": 0, "results": [
+                    {"uid": f"hotel-{key}", "name": "湖畔酒店", "address": f"{side}岸店", "city": "杭州市",
+                     "location": {"lat": 30.26, "lng": lng}} for key, side, lng in (("east", "东", 120.18), ("west", "西", 120.19))
+                ]}}
             if "没有可核验地点" in query or "同名茶馆" in query:
                 places = [] if "没有可核验地点" in query else [
                     {"uid": "fixture-tea-east", "name": "固定测试同名茶馆", "address": "固定测试东岸地址", "city": "杭州市", "location": {"lat": 30.26, "lng": 120.18}},

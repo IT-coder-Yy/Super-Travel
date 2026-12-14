@@ -196,3 +196,109 @@ test('旧草稿非整刻时间可保留，新的人工时间仍要求15分钟', 
   expect(saved.data.days[0].activities[0].time).toBe('09:05');
   expect(saved.data.days[0].activities[0].duration).toBe('约 55 分钟');
 });
+
+test('住宿搜索能重试，换店清空房费，其他窗口改价时保留输入并允许重读', async ({ page, localApp }) => {
+  const trip = await createTrip(page, localApp);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('编辑当天行程').click();
+  await button('选择住宿').click();
+  const query = page.getByLabel('搜索住宿');
+  const price = page.getByLabel('每晚房费（元）');
+  await query.fill('测试额度不足');
+  await query.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('额度不足');
+  await query.fill('湖畔酒店');
+  await query.press('Enter');
+  await page.getByRole('radio', { name: /西岸店/ }).check();
+  await price.fill('220');
+  await button('保存住宿到草稿').click();
+  await button('切换交通方式').click();
+  await page.getByLabel('整程接驳方式').selectOption('driving');
+  await expect(page.getByRole('dialog')).toContainText('往返住处也会改用驾车');
+  await button('返回编辑').click();
+  await button('修改住宿').click();
+  await expect(price).toHaveValue('220');
+  await query.fill('湖畔酒店');
+  await query.press('Enter');
+  await page.getByRole('radio', { name: /东岸店/ }).check();
+  await expect(price).toHaveValue('');
+  await expect(page.getByRole('dialog')).toContainText('房费合计 待确认');
+  await price.fill('0');
+  await expect(page.getByRole('dialog')).toContainText('房费合计 ¥0.00');
+  const draft = await trip.read();
+  const changed = await localApp.request('/conversations/' + trip.id + '/trip/lodging', 'POST',
+    { expected_revision: draft.revision, nightly_cost_fen: 22100 });
+  await button('保存住宿到草稿').click();
+  await button('重新读取会话').click();
+  await button('保留本地输入').click();
+  await expect(price).toHaveValue('0');
+  await expect(button('保存住宿到草稿')).toBeDisabled();
+  await button('重新读取会话').click();
+  await button('确认重新读取会话').click();
+  await button('修改住宿').click();
+  await expect(price).toHaveValue('221');
+  await expect(page.getByRole('dialog')).toContainText('西岸店');
+  expect(await trip.read()).toEqual(changed);
+});
+
+for (const [width, height] of [[390, 844], [960, 640], [1440, 960]]) {
+  test(`选择住宿、核对往返、重开与恢复 · ${width}`, async ({ page, localApp }) => {
+    test.setTimeout(90_000);
+    const trip = await createTrip(page, localApp);
+    await page.setViewportSize({ width, height });
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const formal = await trip.read();
+    await localApp.request('/test-fixture/routes', 'POST', { profile: 'verified' });
+    try {
+      await button('安排住宿').press('Enter');
+      await expect(button('选择住宿')).toBeFocused();
+      await page.locator('#departure-date').fill('2028-02-29');
+      await button('选择住宿').press('Enter');
+      const editor = page.getByRole('dialog', { name: '安排住宿' });
+      await expect(editor).toContainText('2028-03-01');
+      await page.getByLabel('搜索住宿').fill('湖畔酒店');
+      await page.getByLabel('搜索住宿').press('Enter');
+      await page.getByRole('radio', { name: /西岸店/ }).press('Space');
+      const price = page.getByLabel('每晚房费（元）');
+      await price.fill('100.123');
+      await expect(button('保存住宿到草稿')).toBeDisabled();
+      await price.fill('128.05');
+      await expect(editor).toContainText('¥128.05');
+      expect(await editor.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+      await button('保存住宿到草稿').press('Enter');
+      await expect(button('修改住宿')).toBeFocused();
+      const draft = await trip.read();
+      expect(draft.data.trip).toEqual(formal.data.trip);
+      expect(draft.data.draftTrip.lodging.place.address).toBe('西岸店');
+      const preview = await localApp.request('/conversations/' + trip.id + '/trip/export', 'POST', { expected_revision: draft.revision });
+      expect(preview.markdown).not.toContain('湖畔酒店');
+      await button('应用修改').click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      const saved = await trip.read();
+      expect(saved.data.trip.lodging.nightlyCost.amountFen).toBe(12805);
+      expect(saved.data.trip.lodging.routes['1'].return.toPlaceId).toBe('baidu:hotel-west');
+      expect(saved.data.trip.lodging.routes['2'].departure.fromPlaceId).toBe('baidu:hotel-west');
+      await expect(page.locator('.activities .lodging-leg')).toContainText('约 12:13 抵达住处');
+      await expect(page.locator('.trip-cost-summary')).toContainText('房费 ¥128.05');
+      await expect(button('查看住宿湖畔酒店')).toHaveCount(1);
+      await localApp.restart();
+      await page.reload();
+      await page.getByRole('tab', { name: '第 2 天' }).click();
+      await expect(page.locator('.day-cover-copy')).toContainText('2028-03-01');
+      await expect(page.locator('.activities .lodging-leg')).toContainText('约 08:47 从住宿出发');
+      await button('编辑当天行程').click();
+      await button('修改住宿').click();
+      await expect(price).toHaveValue('128.05');
+      await button('从草稿移除住宿').click();
+      await expect(button('选择住宿')).toBeFocused();
+      await button('放弃修改').click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.locator('.activities .lodging-leg')).toContainText('西岸店');
+      await button('恢复上一版行程').click();
+      await expect(page.locator('.activities .lodging-leg')).toHaveCount(0);
+      expect((await trip.read()).data.trip.lodging).toBeUndefined();
+    } finally {
+      await localApp.request('/test-fixture/routes', 'POST', { profile: null });
+    }
+  });
+}
