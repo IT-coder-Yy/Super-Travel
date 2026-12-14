@@ -165,6 +165,18 @@ def test_long_chinese_pdf_matches_one_snapshot_and_embeds_fonts(app, monkeypatch
         assert file_state(app.state.store.root) == before
 
 
+def test_pdf_keeps_short_stops_with_their_addresses_and_transfers():
+    markdown = ("# 杭州行程\n\n已保存正式版\n\n## 住宿安排\n\n- 湖畔旅店\n- 地址：湖边路 1 号\n- 共 2 晚\n- 每晚 300 元\n\n"
+                "住宿仅用于规划，应用不会代为订房。\n\n## 第 1 天\n\n") + "".join(
+        f"### 景点{i}站\n\n- 地址：中山路{i}号\n- 停留时长：约 60 分钟\n- 备注：提前预约\n- 费用：待确认\n- 接驳：公交{i}路\n\n"
+        for i in range(1, 9))
+    pdf = PdfReader(BytesIO(pdf_export.render_pdf(markdown)))
+    pages = [compact(page.extract_text()) for page in pdf.pages]
+    assert len(pages) > 1
+    for i in range(1, 9):
+        assert any(f"景点{i}站" in page and f"中山路{i}号" in page and f"公交{i}路" in page for page in pages)
+
+
 def test_pdf_escapes_xml_and_wraps_long_urls_as_inert_text(app, monkeypatch):
     with TestClient(app) as client:
         real = itinerary()
