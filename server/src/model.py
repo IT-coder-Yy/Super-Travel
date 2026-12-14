@@ -96,7 +96,8 @@ class ModelClient:
                 timeout=httpx.Timeout(self.config.timeout_seconds, connect=min(10.0, self.config.timeout_seconds)),
                 follow_redirects=False,
                 trust_env=False,
-                transport=self._transport,
+                # Only retry connection setup. Never replay a sent prompt on read timeout.
+                transport=self._transport or httpx.AsyncHTTPTransport(trust_env=False, retries=1),
             ) as client:
                 response = await client.post(
                     self.config.base_url.rstrip("/") + "/chat/completions",
