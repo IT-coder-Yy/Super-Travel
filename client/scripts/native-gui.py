@@ -208,11 +208,17 @@ class WebView:
             return rect.width > 0 && rect.height > 0 && style.visibility === 'visible' && style.display !== 'none';
         """), "opening animation ends and workspace is visible", 45)
 
+    def loaded_tiles(self):
+        return self.js("""
+            return [...document.querySelectorAll('.real-map .leaflet-tile-loaded')].filter(tile =>
+                tile instanceof HTMLCanvasElement
+                    ? tile.width > 0 && tile.getContext('2d').getImageData(0, 0, 1, 1).data[3] > 0
+                    : tile.complete && tile.naturalWidth > 0).length;
+        """)
+
     def map_loaded(self):
-        wait(lambda: self.js("""
-            return !document.querySelector('.real-map-status') &&
-                [...document.querySelectorAll('.real-map img.leaflet-tile-loaded')].some(tile => tile.complete && tile.naturalWidth > 0);
-        """), "real map tiles load without loading/error overlay", 45)
+        wait(lambda: self.js("return !document.querySelector('.real-map-status')") and self.loaded_tiles(),
+             "real map tiles load without loading/error overlay", 45)
 
     def screenshot(self, name):
         self.workspace_visible()
@@ -222,7 +228,7 @@ class WebView:
         assert width >= 900 and height >= 600, (width, height)
         path = self.output / name
         path.write_bytes(data)
-        tiles = self.js("return [...document.querySelectorAll('.real-map img.leaflet-tile-loaded')].filter(tile => tile.complete && tile.naturalWidth > 0).length")
+        tiles = self.loaded_tiles()
         return {"file": name, "sha256": sha(path), "width": width, "height": height, "workspaceVisible": True, "mapTilesLoaded": tiles}
 
 
@@ -306,6 +312,8 @@ def business(view, fixture, report):
     send("生成固定行程，杭州两天")
     view.contains(".activity-heading", "固定测试公园")
     view.contains('[aria-label="Agent 任务进度"]', "任务已完成")
+    assert not view.js("return !!document.querySelector('.real-map-marker')")
+    view.button("查看行程")
     wait(lambda: view.js("return document.querySelectorAll('.real-map-marker').length") == 2, "two native map markers")
     view.click('[role="tab"]', 2)
     view.click('[role="tab"]', 1)
@@ -360,6 +368,8 @@ def business(view, fixture, report):
     view.contains(".activity-heading", "固定测试花园")
     view.contains('[aria-label="行程费用"]', "¥12.50")
     assert saved()["data"] == before_restart["data"]
+    assert not view.js("return !!document.querySelector('.real-map-marker')")
+    view.button("查看行程")
     wait(lambda: view.js("return document.querySelectorAll('.real-map-marker').length") == 2, "map restored after native restart")
     view.map_loaded()
     screenshots.append(view.screenshot("05-restored.png"))
