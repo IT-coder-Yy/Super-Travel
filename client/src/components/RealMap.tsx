@@ -2,46 +2,71 @@ import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { Activity } from '../types'
+import { mountMapTiles, type TileStatus } from './mapTiles'
 import './RealMap.css'
 
-type Props = { activities: Activity[]; selected: string; zoom: number; layers: boolean; onSelect: (id: string) => void; fitKey?: string }
+const beijing: L.LatLngTuple = [39.916, 116.39]
 
-export function RealMap({ activities, selected, zoom, layers, onSelect, fitKey }: Props) {
+export function useMapLocation() {
+  const [position, setPosition] = useState<L.LatLngTuple>()
+  useEffect(() => {
+    // 只在本次启动读取一次。权限被拒绝或超时，地图保留北京视角。
+    const timer = window.setTimeout(() => {
+      navigator.geolocation?.getCurrentPosition(({ coords: { latitude, longitude } }) => {
+        if (Math.abs(latitude) <= 85 && Math.abs(longitude) <= 180) setPosition([latitude, longitude])
+      }, null, { enableHighAccuracy: true, timeout: 8000 })
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [])
+  return position
+}
+
+type Props = {
+  activities: Activity[]; selected: string; zoom: number; layers: boolean; onSelect: (id: string) => void
+  fitKey: string; showTrip: boolean; position?: L.LatLngTuple
+}
+
+export function RealMap({ activities, selected, zoom, layers, onSelect, fitKey, showTrip, position }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
-  const tiles = useRef<L.TileLayer | null>(null)
+  const [retry, setRetry] = useState(0)
   const markers = useRef<L.LayerGroup | null>(null)
   const select = useRef(onSelect)
   const previousZoom = useRef(zoom)
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const moved = useRef(false)
+  const [status, setStatus] = useState<TileStatus>('loading')
   select.current = onSelect
   const located = activities.filter(activity => activity.place?.coordinateSystem === 'wgs84' &&
     Number.isFinite(activity.place.latitude) && Math.abs(activity.place.latitude) <= 85 &&
     Number.isFinite(activity.place.longitude) && Math.abs(activity.place.longitude) <= 180)
-  const locations = useRef(located)
-  locations.current = located
-  const boundsKey = located.map(activity => `${activity.id}:${activity.place!.latitude}:${activity.place!.longitude}`).join('|')
+  const view = useRef({ located, position, showTrip })
+  view.current = { located, position, showTrip }
+  const boundsKey = showTrip ? located.map(activity => `${activity.id}:${activity.place!.latitude}:${activity.place!.longitude}`).join('|') : ''
 
   function padding() {
     const size = map.current!.getSize()
-    // Leave room for the existing itinerary, day tabs and conversation overlays.
-    return size.x < 700
-      ? { paddingTopLeft: L.point(30, 225), paddingBottomRight: L.point(175, 155) }
-      : { paddingTopLeft: L.point(Math.min(430, size.x * .39), 95), paddingBottomRight: L.point(290, Math.min(300, size.y * .35)) }
+    // 给日期栏、行程卡片、聊天框和水滴标记留出空间。
+    if (window.innerWidth <= 760) {
+      return { paddingTopLeft: L.point(34, 250), paddingBottomRight: L.point(Math.min(175, size.x / 2), 166) }
+    }
+    const compact = window.innerWidth <= 1060
+    return {
+      paddingTopLeft: L.point(compact ? 374 : Math.min(430, size.x * .39), 116),
+      paddingBottomRight: L.point(compact ? 224 : 290, Math.min(300, size.y * .35)),
+    }
   }
 
   function fit() {
     const instance = map.current
     if (!instance) return
-    const points = locations.current.map(activity => L.latLng(activity.place!.latitude, activity.place!.longitude))
-    if (points.length) {
+    const { located, position, showTrip } = view.current
+    if (showTrip && located.length) {
+      const points = located.map(activity => L.latLng(activity.place!.latitude, activity.place!.longitude))
       instance.fitBounds(L.latLngBounds(points), { ...padding(), maxZoom: 15, animate: false })
-      if (tiles.current && !instance.hasLayer(tiles.current)) tiles.current.addTo(instance)
     } else {
-      if (tiles.current && instance.hasLayer(tiles.current)) instance.removeLayer(tiles.current)
-      instance.setView([35, 105], 4, { animate: false })
-      setStatus('ready')
+      instance.setView(position ?? beijing, 15, { animate: false })
     }
+    moved.current = false
   }
 
   useEffect(() => {
@@ -50,39 +75,40 @@ export function RealMap({ activities, selected, zoom, layers, onSelect, fitKey }
       fadeAnimation: animate, zoomAnimation: animate, markerZoomAnimation: animate })
     map.current = instance
     instance.attributionControl.setPrefix(false)
-    const layer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
-      maxZoom: 19, noWrap: true, keepBuffer: 0, updateWhenIdle: true, updateWhenZooming: false,
-      referrerPolicy: 'strict-origin-when-cross-origin',
-    })
-    let failed = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-    layer.on('loading', () => {
-      failed = false
-      setStatus('loading')
-      clearTimeout(timer)
-      timer = setTimeout(() => { failed = true; setStatus('error') }, 15_000)
-    })
-    layer.on('tileerror', () => { failed = true; setStatus('error') })
-    layer.on('load', () => { clearTimeout(timer); setStatus(failed ? 'error' : 'ready') })
-    tiles.current = layer
-    markers.current = L.layerGroup().addTo(instance)
     fit()
-    const observer = new ResizeObserver(() => { instance.invalidateSize({ pan: false }); fit() })
+    markers.current = L.layerGroup().addTo(instance)
+    instance.on('movestart', () => { moved.current = true })
+    const observer = new ResizeObserver(() => {
+      instance.invalidateSize({ animate: false })
+      if (view.current.showTrip) fit()
+    })
     observer.observe(container.current!)
     return () => {
-      clearTimeout(timer)
       observer.disconnect()
-      layer.off()
       instance.remove()
-      map.current = null; tiles.current = null; markers.current = null
+      map.current = null; markers.current = null
     }
   }, [])
+
+  useEffect(() => mountMapTiles(map.current!, setStatus), [retry])
+
+  useEffect(() => {
+    const instance = map.current
+    if (!instance || showTrip || !position) return
+    // 迟到的定位不能把用户已经拖动或缩放的地图拉回去。
+    if (!moved.current) fit()
+    const dot = L.marker(position, {
+      icon: L.divIcon({ className: 'device-position', iconSize: [18, 18] }),
+      interactive: false, keyboard: false, title: '我的位置',
+    }).addTo(instance)
+    return () => { dot.remove() }
+  }, [position, showTrip])
 
   useEffect(() => {
     const group = markers.current
     if (!group) return
     group.clearLayers()
+    if (!showTrip) return
     located.forEach(activity => {
       const index = activities.findIndex(item => item.id === activity.id)
       const icon = document.createElement('div')
@@ -97,8 +123,8 @@ export function RealMap({ activities, selected, zoom, layers, onSelect, fitKey }
         icon.append(label)
       }
       const marker = L.marker([activity.place!.latitude, activity.place!.longitude], {
-        icon: L.divIcon({ html: icon, className: `real-map-marker ${activity.id === selected ? 'is-selected' : ''}`, iconSize: [34, 34], iconAnchor: [17, 17] }),
-        title: activity.title, keyboard: true, zIndexOffset: activity.id === selected ? 1000 : 0,
+        icon: L.divIcon({ html: icon, className: `real-map-marker ${activity.id === selected ? 'is-selected' : ''}`, iconSize: [34, 34], iconAnchor: [17, 42] }),
+        title: activity.title, zIndexOffset: activity.id === selected ? 1000 : 0,
       }).addTo(group).on('click', () => select.current(activity.id))
       const element = marker.getElement()!
       element.setAttribute('aria-label', `查看${activity.title}`)
@@ -106,26 +132,26 @@ export function RealMap({ activities, selected, zoom, layers, onSelect, fitKey }
         if (event.key === ' ') { event.preventDefault(); select.current(activity.id) }
       })
     })
-  }, [activities, selected, layers])
+  }, [activities, selected, layers, showTrip])
 
-  useEffect(() => { fit() }, [boundsKey, fitKey])
+  useEffect(() => { previousZoom.current = zoom; fit() }, [boundsKey, fitKey])
   useEffect(() => {
     const instance = map.current
     if (!instance || previousZoom.current === zoom) return
-    if (zoom === 1) fit()
-    else instance.setZoom(instance.getZoom() + Math.sign(zoom - previousZoom.current), { animate: false })
+    instance.setZoom(instance.getZoom() + Math.sign(zoom - previousZoom.current), { animate: false })
     previousZoom.current = zoom
   }, [zoom])
   useEffect(() => {
-    const point = locations.current.find(activity => activity.id === selected)?.place
+    if (!showTrip) return
+    const point = located.find(activity => activity.id === selected)?.place
     if (point && map.current) map.current.panInside([point.latitude, point.longitude], { ...padding(), animate: false })
-  }, [selected, boundsKey])
+  }, [selected, boundsKey, showTrip])
 
   return <div className="map-canvas real-map">
     <div ref={container} className="real-map-surface" role="region" aria-label="真实地理地图，可拖动缩放并选择行程地点" />
     {status !== 'ready' && <div className={`real-map-status ${status === 'error' ? 'is-error' : ''}`} role="status">
-      {status === 'error' ? <>底图暂时无法完整加载，已定位的行程地点仍可查看。<button onClick={() => tiles.current?.redraw()}>重试地图</button></> : '正在加载地图…'}
+      {status === 'error' ? <>底图暂时无法完整加载。<button onClick={() => setRetry(count => count + 1)}>重试地图</button></> : '正在加载地图…'}
     </div>}
-    {activities.length > located.length && <p className="real-map-unlocated" role="status">{activities.length - located.length} 个地点待定位，暂未显示在地图上。</p>}
+    {showTrip && activities.length > located.length && <p className="real-map-unlocated" role="status">{activities.length - located.length} 个地点待定位，暂未显示在地图上。</p>}
   </div>
 }
