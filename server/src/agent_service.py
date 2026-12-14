@@ -179,7 +179,13 @@ class AgentService:
         try:
             if persist:
                 for identifier in identifiers:
-                    if self._active(self.store.get(identifier).data):
+                    try:
+                        document = self.store.get(identifier)
+                    except self.error_type as error:
+                        if not self.closed or error.detail["code"] not in ("corrupt_conversation", "not_found"):
+                            raise
+                        continue  # Leave the file for recovery and finish closing the other trips.
+                    if self._active(document.data):
                         self._interrupt(identifier, status)
         finally:
             await asyncio.gather(*turns, *(session.aclose() for session in sessions), return_exceptions=True)
