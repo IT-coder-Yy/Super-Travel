@@ -31,7 +31,7 @@ async function setup(page: Page, localApp: LocalApp, provider: 'baidu' | 'amap' 
     second.cost = { amountFen: 1250, currency: 'CNY', source: 'user' };
     second.incomingRoute = { fromPlaceId: first.place.id, toPlaceId: second.place.id, mode: 'transit', status: 'verified', durationMinutes: 42, distanceMeters: 12248, provider, queriedAt: new Date().toISOString(),
       taxiEstimates: [{ amountFen: 3900, currency: 'CNY', kind: 'estimate', label: '白天', note: '计价备注，出发前确认。'.repeat(35) }, { amountFen: 4629, currency: 'CNY', kind: 'estimate', label: '夜间' }],
-      transit: { segments: [{ mode: 'walking' }, { mode: 'subway', lineName: '固定地铁1号线', departureStop: '火车东站(B口)', arrivalStop: '龙翔桥站' }, { mode: 'bus', lineName: '固定观光巴士', departureStop: '超长中文换乘站名'.repeat(12), arrivalStop: '净寺站' }], transferCount: 1, fare: { amountFen: 2900, currency: 'CNY' } } };
+      transit: { segments: [{ mode: 'walking' }, { mode: 'subway', lineName: '固定地铁1号线', departureStop: '火车东站(B口)', arrivalStop: '龙翔桥站' }, { mode: 'bus', lineName: '固定观光巴士[工作日走向]', departureStop: '超长中文换乘站名'.repeat(12), arrivalStop: '净寺站' }], transferCount: 1, fare: { amountFen: 2900, currency: 'CNY' } } };
   }
   await writeFile(path, JSON.stringify(result), 'utf8');
   await page.reload();
@@ -44,6 +44,7 @@ test('公交详情可键盘展开，费用独立，草稿应用、聊天续改�
   const trip = await setup(page, localApp);
   const details = page.locator('.activities .transit-details');
   await expect(details.locator('summary')).toContainText('参考总票价 ¥29.00');
+  await expect(page.locator('.activities .trip-leg')).toContainText('「固定观光巴士[工作日走向]」请按出行日期核对班次和站点。');
   await details.locator('summary').focus();
   await page.keyboard.press('Enter');
   await expect(details).toHaveAttribute('open', '');

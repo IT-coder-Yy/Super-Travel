@@ -1,4 +1,4 @@
-import type { Activity, TripDay, TripRoute, TransitDetails, TransitSegment } from './types'
+import type { Activity, Place, TripDay, TripRoute, TransitDetails, TransitSegment } from './types'
 
 export function tripOverview(days: TripDay[]) {
   const entries = days.map(day => day.activities.length ? `第 ${day.day} 天 ${day.activities.length} 项活动` : `第 ${day.day} 天自由安排`)
@@ -16,10 +16,14 @@ export function legTransportMode(activity: Activity, defaultMode?: TripRoute['mo
 
 export function routeDetails(previous: Activity | undefined, activity: Activity, defaultMode?: TripRoute['mode']) {
   if (!previous) return null
-  const route = activity.incomingRoute
-  if (!previous.place || !activity.place) return { text: '接驳耗时待查询', conflict: '', detail: '请先定位这段接驳的两个地点。' }
-  if (!route || route.fromPlaceId !== previous.place.id || route.toPlaceId !== activity.place.id || route.mode !== legTransportMode(activity, defaultMode)
-      || (route.provider && (route.provider !== previous.place.provider || route.provider !== activity.place.provider))) {
+  const gap = minutes(activity.time) - minutes(previous.time) - Number(previous.duration.match(/^约 (\d+) 分钟$/)?.[1])
+  return connectionDetails(previous.place, activity.place, activity.incomingRoute, legTransportMode(activity, defaultMode), gap)
+}
+
+export function connectionDetails(from: Place | undefined, to: Place | undefined, route: TripRoute | null | undefined, mode: TripRoute['mode'], gap = NaN) {
+  if (!from || !to) return { text: '接驳耗时待查询', conflict: '', detail: '请先定位这段接驳的两个地点。' }
+  if (!route || route.fromPlaceId !== from.id || route.toPlaceId !== to.id || route.mode !== mode
+      || (route.provider && (route.provider !== from.provider || route.provider !== to.provider))) {
     return { text: '接驳耗时待查询', conflict: '', detail: '应用修改时查询；也可请旅伴重新规划。' }
   }
   if (route.status !== 'verified' || route.durationMinutes == null) {
@@ -30,12 +34,11 @@ export function routeDetails(previous: Activity | undefined, activity: Activity,
     if (route.selection === 'user') return { text: '用户选用方案已过期', conflict: '请重新比较并选择公交方案。', detail: '旧方案保留在草稿中；重新选择后才能应用，不会自动换成首方案。' }
     return { text: '接驳耗时已过期，待重新查询', conflict: '', detail: '应用修改时重新查询，不用过期数据判断时间冲突。' }
   }
-  const gap = minutes(activity.time) - minutes(previous.time) - Number(previous.duration.match(/^约 (\d+) 分钟$/)?.[1])
   const conflict = Number.isFinite(gap) && gap < route.durationMinutes
     ? `接驳时间不足：仅留 ${Math.max(0, gap)} 分钟，${transportModes[route.mode]}需约 ${route.durationMinutes} 分钟。` : ''
   const queried = route.queriedAt ? new Date(route.queriedAt).toLocaleString('zh-CN') : ''
   return { text: `${transportModes[route.mode]}约 ${route.durationMinutes} 分钟${route.distanceMeters == null ? '' : ` · ${(route.distanceMeters / 1000).toFixed(1)} 公里`}`,
-    transit: route.mode === 'transit' ? route.transit ?? null : undefined,
+    duration: route.durationMinutes, transit: route.mode === 'transit' ? route.transit ?? null : undefined,
     taxiEstimates: route.mode !== 'walking' ? route.taxiEstimates ?? null : undefined,
     conflict, detail: `${route.provider === 'baidu' ? '百度地图' : route.provider === 'amap' ? '高德地图' : '地图查询'}${queried ? ` · ${queried}` : ''}；耗时为查询估计。` }
 }

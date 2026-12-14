@@ -8,6 +8,7 @@ export type TransportLeg = { day: number; previous: Activity; activity: Activity
 type Props = {
   days: TripDay[]
   currentMode: Mode
+  hasLodging?: boolean
   leg?: TransportLeg
   blocked: boolean
   onSave: (mode: Mode | null) => Promise<void>
@@ -17,7 +18,7 @@ type Props = {
 
 const legName = ({ day, previous, activity }: TransportLeg) => `第 ${day} 天 · ${previous.title} → ${activity.title}`
 
-export function TripTransport({ days, currentMode, leg, blocked, onSave, onConflict, onCancel }: Props) {
+export function TripTransport({ days, currentMode, leg, hasLodging, blocked, onSave, onConflict, onCancel }: Props) {
   const initial = leg ? leg.activity.incomingTransportOverride?.mode ?? 'follow' : currentMode
   const [choice, setChoice] = useState<Mode | 'follow'>(initial)
   const [error, setError] = useState('')
@@ -56,7 +57,8 @@ export function TripTransport({ days, currentMode, leg, blocked, onSave, onConfl
       </div>
       <p className="muted-note" id="transport-scope">{leg ? '选择具体方式会固定这一段。选择“跟随整程”后，它会随整程默认方式一起改变。' : '整程默认适用于各天跟随整程的路段。'}</p>
       {changed && <div className="transport-impact" aria-live="polite">
-        <strong>{leg ? (choice === 'follow' ? `本段将跟随整程（${transportModes[mode]}）` : `本段将指定${transportModes[mode]}`) : `将改为${transportModes[mode]}，影响 ${affected.length} 段接驳`}</strong>
+        <strong>{leg ? (choice === 'follow' ? `本段将跟随整程（${transportModes[mode]}）` : `本段将指定${transportModes[mode]}`) : `将改为${transportModes[mode]}，活动之间影响 ${affected.length} 段接驳`}</strong>
+        {!leg && hasLodging && <p>往返住处也会改用{transportModes[mode]}，应用修改时重新核对。</p>}
         {leg && !changesMode && <p>实际方式相同，保留本段已有路线{leg.activity.incomingRoute?.selection === 'user' ? '和已选公交方案' : ''}。</p>}
         {cleared.length > 0 && <><p>保存后会清除以下旧路线及其参考报价</p>
           <ul>{cleared.map(item => <li key={item.activity.id}>{legName(item)}{item.activity.incomingRoute?.selection === 'user' && '（会清除已选公交方案）'}</li>)}</ul></>}
