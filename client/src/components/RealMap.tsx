@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import type { Activity } from '../types'
+import type { Activity, Place } from '../types'
 import './RealMap.css'
 
-type Props = { activities: Activity[]; selected: string; zoom: number; layers: boolean; onSelect: (id: string) => void; fitKey?: string }
+type Props = { activities: Activity[]; lodging?: Place; selected: string; zoom: number; layers: boolean; onSelect: (id: string) => void; fitKey?: string }
 
-export function RealMap({ activities, selected, zoom, layers, onSelect, fitKey }: Props) {
+export function RealMap({ activities, lodging, selected, zoom, layers, onSelect, fitKey }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
   const tiles = useRef<L.TileLayer | null>(null)
@@ -15,7 +15,8 @@ export function RealMap({ activities, selected, zoom, layers, onSelect, fitKey }
   const previousZoom = useRef(zoom)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   select.current = onSelect
-  const located = activities.filter(activity => activity.place?.coordinateSystem === 'wgs84' &&
+  const points: { id: string | null; title: string; place?: Place }[] = lodging ? [...activities, { id: null, title: lodging.name, place: lodging }] : activities
+  const located = points.filter(activity => activity.place?.coordinateSystem === 'wgs84' &&
     Number.isFinite(activity.place.latitude) && Math.abs(activity.place.latitude) <= 85 &&
     Number.isFinite(activity.place.longitude) && Math.abs(activity.place.longitude) <= 180)
   const locations = useRef(located)
@@ -84,11 +85,11 @@ export function RealMap({ activities, selected, zoom, layers, onSelect, fitKey }
     if (!group) return
     group.clearLayers()
     located.forEach(activity => {
-      const index = activities.findIndex(item => item.id === activity.id)
+      const id = activity.id
       const icon = document.createElement('div')
       const number = document.createElement('span')
       number.className = 'real-map-marker-number'
-      number.textContent = String(index + 1)
+      number.textContent = id === null ? '住' : String(activities.findIndex(item => item.id === id) + 1)
       icon.append(number)
       if (layers) {
         const label = document.createElement('span')
@@ -97,16 +98,24 @@ export function RealMap({ activities, selected, zoom, layers, onSelect, fitKey }
         icon.append(label)
       }
       const marker = L.marker([activity.place!.latitude, activity.place!.longitude], {
-        icon: L.divIcon({ html: icon, className: `real-map-marker ${activity.id === selected ? 'is-selected' : ''}`, iconSize: [34, 34], iconAnchor: [17, 17] }),
+        icon: L.divIcon({ html: icon, className: `real-map-marker ${id === null ? 'is-lodging' : id === selected ? 'is-selected' : ''}`, iconSize: [34, 34], iconAnchor: [17, 17] }),
         title: activity.title, keyboard: true, zIndexOffset: activity.id === selected ? 1000 : 0,
-      }).addTo(group).on('click', () => select.current(activity.id))
+      }).addTo(group)
       const element = marker.getElement()!
+      if (id === null) {
+        const info = document.createElement('div')
+        info.textContent = [activity.title, activity.place?.address].filter(Boolean).join(' · ')
+        element.setAttribute('aria-label', '查看住宿' + activity.title)
+        marker.bindPopup(info)
+        return
+      }
+      marker.on('click', () => select.current(id))
       element.setAttribute('aria-label', `查看${activity.title}`)
       element.addEventListener('keydown', event => {
-        if (event.key === ' ') { event.preventDefault(); select.current(activity.id) }
+        if (event.key === ' ') { event.preventDefault(); select.current(id) }
       })
     })
-  }, [activities, selected, layers])
+  }, [activities, lodging, selected, layers])
 
   useEffect(() => { fit() }, [boundsKey, fitKey])
   useEffect(() => {
@@ -126,6 +135,6 @@ export function RealMap({ activities, selected, zoom, layers, onSelect, fitKey }
     {status !== 'ready' && <div className={`real-map-status ${status === 'error' ? 'is-error' : ''}`} role="status">
       {status === 'error' ? <>底图暂时无法完整加载，已定位的行程地点仍可查看。<button onClick={() => tiles.current?.redraw()}>重试地图</button></> : '正在加载地图…'}
     </div>}
-    {activities.length > located.length && <p className="real-map-unlocated" role="status">{activities.length - located.length} 个地点待定位，暂未显示在地图上。</p>}
+    {points.length > located.length && <p className="real-map-unlocated" role="status">{points.length - located.length} 个地点待定位，暂未显示在地图上。</p>}
   </div>
 }

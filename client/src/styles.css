@@ -228,6 +228,14 @@
 .editor-transport{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:18px;padding-bottom:16px;border-bottom:1px solid var(--line);font-size:12px}
 .editor-transport p{margin-top:5px;color:var(--muted);font-size:11px}
 .editor-transport .secondary-button{flex-shrink:0}
+.editor-lodging{overflow-wrap:anywhere;line-height:1.6}
+.stay-link{color:var(--blue);font-weight:600;margin-left:auto;padding:3px 5px}
+.lodging-leg{display:flex;flex-direction:column;gap:4px;margin:9px 0;padding:10px 12px;border-radius:10px;background:#edf5ff;font-size:11px;color:#49627e;line-height:1.6;overflow-wrap:anywhere}
+.lodging-leg strong{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink)}
+.lodging-leg svg{flex-shrink:0;color:var(--blue)}
+.lodging-leg .trip-leg{margin:0;padding:0}
+.lodging-actions{flex-wrap:wrap;gap:6px}
+.real-map-marker.is-lodging .real-map-marker-number{border-radius:10px;background:#8d491d}
 .transport-action .field-label{font-size:12px}
 .transport-impact{margin-top:22px;padding-top:18px;border-top:1px solid var(--line);font-size:12px;line-height:1.8;overflow-wrap:anywhere}
 .transport-impact p{margin-top:8px;color:var(--muted)}
