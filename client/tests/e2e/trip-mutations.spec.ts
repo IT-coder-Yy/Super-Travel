@@ -127,6 +127,8 @@ test('删除先读影响且可取消，删空一天后地图不残留，应用�
   const trip = await createTrip(page, localApp);
   const formal = await trip.read();
   const deletedIds = formal.data.days[0].activities.map((activity: { id: string }) => activity.id);
+  await page.getByRole('button', { name: '查看行程', exact: true }).click();
+  await expect(page.locator('.real-map-marker')).toHaveCount(2);
   await openEditor(page);
   await previewDeletion(page);
   await expect(page.getByRole('button', { name: '取消删除', exact: true })).toBeFocused();
@@ -138,6 +140,7 @@ test('删除先读影响且可取消，删空一天后地图不残留，应用�
   await previewDeletion(page);
   await page.getByRole('button', { name: '确认从草稿删除', exact: true }).click();
   await expect(page.getByLabel('地点', { exact: true })).toHaveCount(1);
+  await expect(page.locator('.real-map-marker')).toHaveCount(1);
   expect((await trip.read()).data.favorites).toEqual(deletedIds);
   await previewDeletion(page);
   await page.screenshot({ path: 'artifacts/b2-delete-1440.png', fullPage: true });
@@ -163,12 +166,12 @@ test('删除先读影响且可取消，删空一天后地图不残留，应用�
   expect(saved.data.previousTrip.removedFavorites.sort()).toEqual([...deletedIds].sort());
   await localApp.restart();
   await page.reload();
+  await page.getByRole('button', { name: '查看行程', exact: true }).click();
   await expect(page.getByRole('heading', { name: '自由安排', exact: true })).toBeVisible();
   await expect(page.locator('.real-map-marker')).toHaveCount(0);
   await expect(page.locator('.place-card')).toHaveCount(0);
   await page.getByRole('button', { name: '恢复上一版行程', exact: true }).click();
   await expect(page.locator('.activity-heading')).toHaveCount(2);
-  await page.getByRole('button', { name: '查看行程', exact: true }).click();
   await expect(page.locator('.real-map-marker')).toHaveCount(2);
   saved = await trip.read();
   expect(saved.data.days).toEqual(formal.data.days);
