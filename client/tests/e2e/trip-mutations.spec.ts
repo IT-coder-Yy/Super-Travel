@@ -168,6 +168,7 @@ test('删除先读影响且可取消，删空一天后地图不残留，应用�
   await expect(page.locator('.place-card')).toHaveCount(0);
   await page.getByRole('button', { name: '恢复上一版行程', exact: true }).click();
   await expect(page.locator('.activity-heading')).toHaveCount(2);
+  await page.getByRole('button', { name: '查看行程', exact: true }).click();
   await expect(page.locator('.real-map-marker')).toHaveCount(2);
   saved = await trip.read();
   expect(saved.data.days).toEqual(formal.data.days);
