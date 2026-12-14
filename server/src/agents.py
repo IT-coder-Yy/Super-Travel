@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from copy import deepcopy
+from datetime import date
 from decimal import Decimal
 import json
 import re
@@ -17,8 +18,8 @@ from referencing import Registry
 from supertravel_server.mcp_client import ToolError
 from supertravel_server.model import ModelClient, ModelError
 from supertravel_server.search_tools import search_payload, search_result_rows
-from supertravel_server.trip_routes import RouteSelectionExpired, check_selected_routes_fresh
-from supertravel_server.trips import ROUTE_TOOL as TRIP_ROUTE_TOOL, SEARCH_TOOL, SUBMIT_TOOL, TripRequest, TripResearch, trip_overview
+from supertravel_server.trip_routes import MAX_ROUTE_CHECKS, ROUTE_BUDGET_SECONDS, RouteSelectionExpired, check_selected_routes_fresh, route_cache_key
+from supertravel_server.trips import ROUTE_TOOL as TRIP_ROUTE_TOOL, SEARCH_TOOL, SUBMIT_TOOL, TripRequest, TripResearch, TripTimingError, check_transfers, trip_overview
 
 
 PreferenceValue = TypeVar("PreferenceValue")
@@ -94,7 +95,9 @@ trip.stops_per_day 只表达用户明确要求的准确站数。单日三个景�
 普通单城1～7天行程生成的基础必需信息只有目的地和天数；先从当前真实行程与对话沿用已知项，只追问仍缺的项，不重复确认。预算、节奏、饮食、同行人数/方式、出行日期、活动间交通方式、每天地点数量、地图供应商限制均为可选，未填写不能一律阻塞生成；未核验的营业、预约、费用和交通等诚实标记待确认。用户明确限制有冲突或超出支持范围时，只针对具体问题澄清。
 “本次不用默认偏好”仅表示忽略常用偏好，不要求重新收集全部可选条件。
 用户明确要求先澄清时，先简述已知的目的地和天数，只问真正必需缺项；没有必需缺项时用 answer 说明信息已足够，可询问是否直接规划，本轮不得擅自开始任务，也不要附加可选条件问卷。仅聊天、天气查询等 trip=null。
-短行程优先用 2～3 步：查真实地点与相邻交通、整理合理时间安排、提交。超过3天时按每1～2天分组查询和安排，最后一步整合提交，最多8步；不要把7天全部查询塞入一个执行步骤。已有地点可复用；用户只改时间时无需再查地点。已有空日属于自由安排，未要求增加活动时保留；首次生成每天必须有活动，整程至少保留一项。
+普通 1～3 天行程用 2～3 步：按片区查真实地点、查相邻交通、排时间并提交。不要为每天单列整理步骤。超过3天时按每1～2天分组查询和安排，最后一步整合提交，最多8步。已有地点可复用；用户只改时间时无需再查地点。已有空日属于自由安排，未要求增加活动时保留；首次生成每天必须有活动，整程至少保留一项。
+一般行程先用地图查地点和路线。用户要求查攻略、来源、营业、门票等额外资料时才安排网页查询。
+新行程未指定数量时，优先每天 2～3 个就近的不同地点，留出用餐、接驳和休息时间。除非用户要求重访，避免跨天重复安排同一家餐馆或景点。
 已有行程的 transport_mode 只表示整程默认。普通时间、备注和顺序修改沿用 current_trip.trip.transportMode，可省略 transport_mode。新行程未指定才默认 walking。
 用户只改一段交通时填 transport_scope=leg，使用 answer 指向这段的接驳编辑，不执行或许诺整程切换。只有本次明确改变整程默认才设 transport_scope=whole_trip，整程变更保留其余已明确指定的单段方式。
 current_candidates 是未排期候选池，独立于 current_trip。普通聊天和行程调整保留候选；只有用户明确要求把某候选排入日程时才在计划中指定该候选 id。候选 destination 必须与本次目的地同城，换城时仍保留原候选，不能擅自安排跨城候选。
@@ -117,16 +120,18 @@ EXECUTOR_PROMPT = """你是旅行执行 Agent，只完成规划 Agent 指定的�
 这是内层执行循环：调用工具后检查返回结果，再决定下一次行动。计划缺信息、冲突或无法实施时，单独调用 report_plan_issue，由规划 Agent 修订或追问；不要用普通文字宣称失败步骤已完成，不输出内部推理过程。
 生成行程时用 search_trip_places 查询真实地点。available_places 是本次查获或已有正式行程的地点，只能从中选择 place_id。
 current_candidates 是未排期候选，不属于 available_places。只有用户明确要求安排某候选时，才可在 submit_trip 使用其 id 作为 activity_id，并使用其原 place.id；不得凭相同 place_id 自动选中候选。候选只可引用一次，destination 必须与 trip_request.destination 同城。默认保留候选备注和时长，只有用户明确修改时才分别设置 replace_description=true 或 replace_duration=true。其可信地点可直接用于 query_trip_route，无需再次检索，不编造坐标或费用。
-每个步骤聚焦计划指定的日期或分组，已有足够地点后停止扩展查询，完成本步就简短汇报；不要在单步重复调查整个多日行程。
+每个步骤聚焦计划指定的日期或分组，已有足够地点后停止扩展查询。普通行程用地图即可，用户明确要求额外资料再查网页。非最终步骤只简述所选地点、顺序和待确认事项，已有的地点表和路线表无需抄写。
+remaining_tool_calls 是本步开始时整项任务剩余的查询次数。新行程按片区安排，避免跨天重访同一地点。先确定顺序，为每天相邻地点各留一次路线查询；提交前按最终顺序对照 available_routes，只补查漏掉的路段。
 每次查询优先百度，查询词明确、目的地已由服务端固定。一次查询可返回多个候选，无需逐个重复查询。
 trip_request.map_provider 非空时仅使用其指定地图，额度不足也不能换服务。stops_per_day 是整数时所有日期均须恰好该数量；是数组时逐日遵守对应值，null 表示该日没有指定数量。不能用额外餐饮凑数。
 确定顺序后，先检查 current_trip 中对应日期和相邻活动 ID。未变的路段沿用 incomingTransportOverride.mode 或整程默认，复用当前有效记录（包括用户选用公交）。有需要才查 query_trip_route，传 day、两端 place_id 及可用的 from_activity_id、to_activity_id；新接驳使用 trip_request.transport_mode。不可为每段试查所有方式、替换手选方案、传坐标，或在 submit_trip 中提交方式、路线、选用标记。
 current_trip 中 incomingRoute.selection=user 是用户选用的公交方案：日期、相邻活动 ID、完整地点和交通方式不变且新鲜时原样保留，无需重新查询，不用默认首方案替换。同一对地点在不同天的选择各自独立；只改时间或备注不改变选择。用户选用方案过期时请反馈需要在编辑中重新比较并选择，不能自动选回首方案。
-路线status=unknown代表未核实，须在行程中保留未知项，不编造耗时或反复请求同一失败路线。已知耗时要留足接驳时间；不足时修订时间或用report_plan_issue反馈冲突。
+路线status=unknown代表未核实，须在行程中保留未知项，不编造耗时或反复请求同一失败路线。下一站开始时间必须晚于或等于上一站开始时间加停留时长再加接驳耗时。未指定时间时向上取整到 15 分钟，并为换乘、排队和休息留余量。
 修改行程时保留未要求改变的安排。提交已有活动必须把 current_trip 中的 id 填入 activity_id，跨日移动也不变；同一 POI 不同天的活动各自有独立 id，不能混用，不能重复引用或把旧 id 绑定到另一个 place_id。新增活动不填 activity_id。
 当前活动仅以 current_trip.days[].activities 为准；旧标题、副标题、摘要、历史消息或 available_places 中出现的地点都不代表当前日程含有该活动，不得据此恢复已移动或删除的活动。
 已有活动和候选的 cost 是用户填写的费用，由服务端按 activity_id 原样保留；submit_trip 不接收 cost，不要添加该字段或因 schema 没有它而反馈阻塞，也不把交通参考价写成活动费用。
 既有 description 可能是用户备注，普通时间/时长/日期/顺序调整保持 replace_description=false；只有用户明确要求修改该活动备注才设为 true，并在 description 提交新内容。不要将自己的润色当作用户改备注要求。
+新活动的 description 简述当地体验和需确认的事项。界面会按最新安排展示时间和交通，备注中不重复日期、到离时刻、上一站、公交线路、接驳耗时或后续安排，以免拖动后失效。住宿通过编辑器单独选择，不将住宿当成每天重复的景点。
 首次生成每天至少一个活动；修改已有行程可保留 activities=[] 的自由安排日，但整程至少保留一个活动。时间与停留时长是建议，未核实的费用/营业/预约须注明待确认。
 is_final_step=false 表示非最终步骤：有足够资料时整理当前结果并返回文字即可；submit_trip 按计划暂不提供，不能仅因缺少它就报告计划缺陷或提前提交。真实资料不足、时间冲突或其他执行问题仍应使用 report_plan_issue 反馈。
 is_final_step=true 才是最终步骤，必须按本轮提供的 submit_trip 完整 schema 提交，不凭记忆猜顶层字段或时间字段；按指定天数提交，每天活动按时间升序且不重叠，不能用文字宣称替代提交。不要宣称数据已保存，保存由本地服务负责。"""
@@ -278,6 +283,24 @@ def _initial_stop_counts(text: str, trip: TripRequest) -> int | list[int | None]
     for day, count in declared.items():
         counts[day - 1] = count
     return counts
+
+
+def _explicit_departure(request: str) -> str | None:
+    """Only carry a single, explicit calendar departure into a new itinerary."""
+    dates = list(re.finditer(r"(?<!\d)(\d{4})(?:年(\d{1,2})月(\d{1,2})[日号]|-(\d{1,2})-(\d{1,2}))(?!\d)", request))
+    if len(dates) != 1:
+        return None
+    match = dates[0]
+    split = r"[，,。；;！!\n]"
+    before = re.split(split, request[:match.start()])[-1].strip()
+    after = re.split(split, request[match.end():], maxsplit=1)[0].strip()
+    if not (re.fullmatch(r"出发(?:日[期子]?|时间)?\s*(?:是|为|定在|[:：])?", before) and not after
+            or re.fullmatch(r"(?:我(?:们)?)?(?:计划|准备|打算|定于|将于|想在|于)?", before) and after == "出发"):
+        return None
+    try:
+        return date(int(match[1]), int(match[2] or match[4]), int(match[3] or match[5])).isoformat()
+    except ValueError:
+        return None
 
 
 def _requested_search_links(request: str) -> bool:
@@ -673,6 +696,10 @@ class AgentSession:
         self._check(run_id)
         if trip_result:
             status = "修改草稿已生成，尚未应用。请核对行程详情后应用。" if is_draft else "行程已生成，请查看行程详情。"
+            pending = sum(a.get("incomingRoute", {}).get("status") == "unknown"
+                          for day in trip_result["days"] for a in day["activities"][1:])
+            if pending:
+                status += f"还有 {pending} 段接驳耗时待确认。可在「编辑当天行程」中点「应用修改」重新核对。"
             return f"{trip_result['trip']['destination']}：{trip_overview(trip_result['days'])}\n\n{status}"
         context = {"request": request, "completed_steps": results, "trip_result": None, "is_draft": is_draft}
         if travel_preferences is not None:
@@ -730,6 +757,8 @@ class AgentSession:
                         await self._publish(run_id, results=deepcopy(results))
                     if trip and trip_result is None:
                         raise StepFailure("尚未提交有效行程，请调用 submit_trip 提交完整安排。")
+                    if trip_result and not metadata and (departure := _explicit_departure(request)):
+                        trip_result["trip"]["departureDate"] = departure
                     changes = {"trip_result": trip_result, "candidate_snapshot": candidate_snapshot,
                                "submitted_candidate_ids": list(research.submitted_candidate_ids)} if trip_result else {}
                     content = await self._summarize(run_id, request, results, trip_result, is_draft=bool(metadata), travel_preferences=travel_preferences, history=history, preference_application=preference_application)
@@ -774,6 +803,28 @@ class AgentSession:
             except (Exception, asyncio.CancelledError):
                 pass
 
+    async def _complete_transfers(self, run_id, research, days):
+        # Only finish an existing route search for a new trip. Never retry failed legs here.
+        if research.editing or not research.routes:
+            return
+        limit = min(self._tool_limit, self._state["tool_calls"] + MAX_ROUTE_CHECKS)
+        try:
+            async with asyncio.timeout(ROUTE_BUDGET_SECONDS):
+                for day in days:
+                    for previous, activity in zip(day["activities"], day["activities"][1:]):
+                        route = activity["incomingRoute"]
+                        if route.get("queriedAt"):
+                            continue
+                        key = route_cache_key(previous["place"], activity["place"], route["mode"])
+                        if key not in research.routes and self._state["tool_calls"] < limit:
+                            await self._call_tool(run_id, "query_trip_route", {"from_place_id": route["fromPlaceId"],
+                                                  "to_place_id": route["toPlaceId"], "mode": route["mode"]}, research=research)
+                        if key in research.routes:
+                            activity["incomingRoute"] = deepcopy(research.routes[key])
+        except TimeoutError:
+            pass  # Remaining legs keep their explicit unknown status.
+        check_transfers(days, research.default_mode)
+
     async def _execute_step(self, run_id: str, request: str, step: str, results: list[dict[str, Any]], definitions: dict[str, Any], *, step_sources=None, research=None, trip=None, final=False, trip_context=None, history=None, travel_preferences=None, preference_application=None) -> tuple[str, dict | None]:
         definitions = dict(definitions)
         definitions[PLAN_ISSUE_TOOL["name"]] = PLAN_ISSUE_TOOL
@@ -782,7 +833,10 @@ class AgentSession:
         tools = [{"type": "function", "function": {"name": name, "description": item.get("description", ""), "parameters": item["inputSchema"]}} for name, item in definitions.items()]
         context = {"request": request, "step": step, "completed_steps": results}
         if research:
-            context.update(is_final_step=final, trip_request=trip.model_dump(), available_places=_place_options(research.places.values()), available_routes=list(research.routes.values()), current_trip={key: value for key, value in trip_context.items() if key != "candidates"} if trip_context else None,
+            # Keep full search evidence for the final receipt without resending it on every scheduling turn.
+            context["completed_steps"] = [{"step": r["step"], "content": r["content"]} for r in results]
+            context.update(is_final_step=final, remaining_tool_calls=self._tool_limit - self._state["tool_calls"],
+                           trip_request=trip.model_dump(), available_places=_place_options(research.places.values()), available_routes=list(research.routes.values()), current_trip={key: value for key, value in trip_context.items() if key != "candidates"} if trip_context else None,
                            current_candidates=[{**{key: item[key] for key in ("id", "destination", "title", "duration", "description")},
                                                 "place": _place_options([item["place"]])[0], **({"cost": item["cost"]} if "cost" in item else {})}
                                                for item in (trip_context or {}).get("candidates", [])], conversation=(history or [])[-8:])
@@ -795,8 +849,11 @@ class AgentSession:
         messages = [{"role": "system", "content": EXECUTOR_PROMPT + (PREFERENCE_RULES if travel_preferences is not None else "") + phase}, {"role": "user", "content": json.dumps(context, ensure_ascii=False)}]
         # Completed steps only enter results after a successful tool response exists.
         has_tool_result = bool(results) or bool(research and (research.places or research.candidates))
+        correcting_time = False
         while True:
             self._check(run_id)
+            if research and (correcting_time or self._state["tool_calls"] >= self._tool_limit):
+                tools = [tool for tool in tools if tool["function"]["name"] in ("submit_trip", "report_plan_issue")]
             reply = await self.model.chat(messages, tools, max_completion_tokens=8192 if research and final else 2048, enable_thinking=False)
             self._check(run_id)
             if reply.finish_reason == "length":
@@ -811,7 +868,7 @@ class AgentSession:
             messages.append(reply.message.model_dump(exclude_none=True))
             for call in calls:
                 name = call.function.name
-                if name not in definitions:
+                if name not in definitions or correcting_time and name not in ("submit_trip", "report_plan_issue"):
                     raise StepFailure("执行 Agent 请求了未提供的工具，需要调整计划。")
                 try:
                     arguments = json.loads(call.function.arguments)
@@ -830,8 +887,16 @@ class AgentSession:
                         raise StepFailure("提交行程时不要同时调用其他工具。")
                     try:
                         submitted = research.submit(arguments, trip)
+                        await self._complete_transfers(run_id, research, submitted["days"])
                     except RouteSelectionExpired:
                         raise
+                    except TripTimingError as error:
+                        if research.editing or correcting_time:
+                            raise StepFailure(str(error)) from None
+                        correcting_time = True
+                        messages.append({"role": "tool", "tool_call_id": call.id, "content":
+                            f"提交未通过：{error} 请保留用户要求和所选地点，留足每段接驳时间，仅调整排期后重新提交完整行程。无法满足时反馈冲突。"})
+                        continue
                     except ValueError as error:
                         raise StepFailure(str(error)) from None
                     self._check(run_id)
