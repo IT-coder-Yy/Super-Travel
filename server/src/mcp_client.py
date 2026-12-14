@@ -66,6 +66,9 @@ class _CredentialFilter(logging.Filter):
 
 
 class McpClient:
+    # Providers are discovered together. Leave time for the route request within its 12 s budget.
+    catalog_timeout = 6.0
+
     def __init__(self, url: str, *, timeout: float = 30.0,
                  headers: dict[str, str] | None = None, auth_query: dict[str, str] | None = None):
         try:
@@ -107,10 +110,10 @@ class McpClient:
             raise ToolError("tool_redirect", False, "工具服务返回重定向，请检查服务地址。")
 
     @asynccontextmanager
-    async def _connect(self):
+    async def _connect(self, *, catalog=False):
         try:
             with _CredentialFilter(self._secrets).logs():
-                async with asyncio.timeout(self.timeout), httpx2.AsyncClient(
+                async with asyncio.timeout(min(self.timeout, self.catalog_timeout) if catalog else self.timeout), httpx2.AsyncClient(
                     timeout=self.timeout, trust_env=False, follow_redirects=False,
                     headers=self._headers, params=self._auth_query,
                     event_hooks={"response": [self._reject_redirect]},
@@ -138,7 +141,7 @@ class McpClient:
 
     async def list_tools(self) -> list[dict]:
         redact = _CredentialFilter(self._secrets).redact
-        async with self._connect() as client:
+        async with self._connect(catalog=True) as client:
             tools, cursor = [], None
             while True:
                 page = await client.list_tools(cursor=cursor)

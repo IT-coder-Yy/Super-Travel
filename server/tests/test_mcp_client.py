@@ -62,7 +62,8 @@ def test_errors_hide_provider_details(monkeypatch, error, code, retryable):
     assert "secret-key" not in "".join(traceback.format_exception(caught.value))
 
 
-def test_cancel_closes_connection_and_never_returns_late_result(monkeypatch):
+@pytest.mark.parametrize("timeout", [False, True])
+def test_catalog_timeout_or_cancel_closes_connection(monkeypatch, timeout):
     closed = []
 
     class WaitingClient:
@@ -79,11 +80,18 @@ def test_cancel_closes_connection_and_never_returns_late_result(monkeypatch):
     monkeypatch.setattr(mcp_client, "Client", waiting_client)
 
     async def run():
-        request = asyncio.create_task(mcp_client.McpClient("http://localhost:8766/mcp").list_tools())
-        await asyncio.sleep(0.03)
-        request.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await request
+        client = mcp_client.McpClient("http://localhost:8766/mcp")
+        if timeout:
+            client.catalog_timeout = 0.03
+            with pytest.raises(mcp_client.ToolError) as caught:
+                await client.list_tools()
+            assert caught.value.code == "tool_timeout"
+        else:
+            request = asyncio.create_task(client.list_tools())
+            await asyncio.sleep(0.03)
+            request.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await request
         assert closed == [True]
 
     asyncio.run(run())
