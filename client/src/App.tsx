@@ -121,8 +121,8 @@ export default function App() {
   })
 
   function resetMap() { setZoom(1); setMapReset(value => value + 1) }
-  function switchMap(toTrip: boolean) { setTripView(toTrip); resetMap() }
-  function selectPlace(id: string) { if (!showTrip) switchMap(true); setSelected(id) }
+  function switchMap(toTrip: boolean) { setChatOpen(false); setTripView(toTrip); resetMap() }
+  function selectPlace(id: string) { if (!showTrip || chatOpen) switchMap(true); setSelected(id) }
   closeSaveRef.current = async () => {
     if (placeSaveRef.current) await placeSaveRef.current
     // 门票保存失败后，尚未落盘的内容只在编辑表单里，不能用旧行程替它重试。
@@ -887,7 +887,7 @@ export default function App() {
       </Dialog>}
       <main className={`workspace ${isExample ? '' : 'workspace--real'} ${day ? '' : 'workspace--empty'}`}>
         {exampleMap ? <MapCanvas activities={visibleActivities} selected={selectedActivity?.id ?? ''} zoom={zoom} layers={layers} onSelect={setSelected} />
-          : <RealMap activities={visibleActivities} selected={selectedActivity?.id ?? ''} zoom={zoom} layers={layers} onSelect={selectPlace}
+          : <RealMap days={days} activities={visibleActivities} selected={selectedActivity?.id ?? ''} zoom={zoom} layers={layers} onSelect={selectPlace}
             position={position} showTrip={showTrip} fitKey={showTrip ? `${current?.id}-${workspace.selectedDay}-${mapReset}` : `home-${mapReset}`} />}
         {(days.length > 0 || !chatOpen && !workspace.agentPending && (!workspace.agent || workspace.agent.status === 'idle')) && <section className="intro" aria-label="旅行概览">{isExample ? <><p className="location-line">HANGZHOU <span>· 杭州</span></p><h1>在湖山之间，<br />留一点空白。</h1><p className="intro-description">三天两晚，把日子过慢一些。</p></> : <>{!day && <p className="location-line"><MapPin size={15} />{position ? '我的位置' : '北京 · 默认视角'}</p>}<h1>{trip ? `${trip.destination}，慢慢走。` : '下一站，想去哪里？'}</h1><p className="intro-description">{trip ? <>{hasDraft ? '草稿概览' : '正式概览'}：{tripOverview(days)}{trip.departureDate && ` · ${trip.departureDate} 出发`}</> : '告诉旅伴目的地、天数和偏好，开始一段自己的旅程。'}</p></>}</section>}
         {days.length > 0 && <div className="day-tabs" role="tablist" aria-label="行程日期">{[0, ...days.map(item => item.day)].map(value => <button key={value} role="tab" aria-selected={workspace.selectedDay === value} className={workspace.selectedDay === value ? 'selected' : ''} onClick={() => selectDay(value)}>{value === 0 ? '全部' : `第 ${value} 天`}</button>)}</div>}
@@ -917,7 +917,7 @@ export default function App() {
           <div className="companion-actions"><button onClick={() => { setChatOpen(!chatOpen) }}><MessageCircle size={15} />{chatOpen ? '收起对话' : `旅伴对话${workspace.messages.length ? ` · ${workspace.messages.filter(message => message.role === 'user').length}` : ''}`}</button>{day && <button onClick={startEdit} disabled={agentWorking || applying || !!locating}><Pencil size={15} />调整行程</button>}</div>
         </section>
         {selectedActivity && <section className={`place-card ${isExample ? '' : 'place-card--real'}`} aria-label="选中地点"><div className="place-photo">{isExample && <Photo />}<button className={`favorite-button ${workspace.favorites.includes(selectedActivity.id) ? 'is-favorite' : ''}`} aria-label={workspace.favorites.includes(selectedActivity.id) ? '取消收藏地点' : '收藏地点'} aria-pressed={workspace.favorites.includes(selectedActivity.id)} onClick={() => favorite(selectedActivity.id)}><Heart size={24} /></button></div><div className="place-content"><h2>{selectedActivity.title}</h2><p>{selectedActivity.place?.address || selectedActivity.description}</p><div className="place-footer"><span className="place-chip"><MapPin size={12} />第 {Math.max(selectedIndex + 1, 1)} 站</span><button onClick={() => setPanel('detail')}>查看详情 <ArrowRight size={15} /></button></div></div></section>}
-        <div className="map-footer"><span className="storage-indicator" title={connectionError || dataDir}><span className={`connection-dot ${ready ? 'online' : ''}`} />{loading ? '正在连接本地服务' : ready ? saving ? '正在保存到本机' : dirty ? '有未保存修改' : workspace.agent?.persisted === false ? '部分任务进度未保存' : current ? '已保存到本机' : '本地服务已连接' : '本地服务未连接'}{!ready && !loading && <button onClick={() => setPanel('settings')}>查看</button>}</span><span className="map-disclaimer" aria-live="polite"><Navigation size={11} />{exampleMap ? '概念预览 · 示意地图与示例行程，非实时数据' : showTrip ? '地点已查询 · 时间为建议，开放与预约请另行确认' : !day ? '选择行程后，在地图上查看地点' : position ? '我的位置' : '北京 · 默认视角'}</span></div>
+        <div className="map-footer"><span className="storage-indicator" title={connectionError || dataDir}><span className={`connection-dot ${ready ? 'online' : ''}`} />{loading ? '正在连接本地服务' : ready ? saving ? '正在保存到本机' : dirty ? '有未保存修改' : workspace.agent?.persisted === false ? '部分任务进度未保存' : current ? '已保存到本机' : '本地服务已连接' : '本地服务未连接'}{!ready && !loading && <button onClick={() => setPanel('settings')}>查看</button>}</span><span className="map-disclaimer" aria-live="polite"><Navigation size={11} />{exampleMap ? '概念预览 · 示意地图与示例行程，非实时数据' : showTrip ? visibleActivities.length ? '地点已查询 · 时间为建议，开放与预约请另行确认' : '当天自由安排' : !day ? '选择行程后，在地图上查看地点' : position ? '我的位置' : '北京 · 默认视角'}</span></div>
       </main>
     </div>
     {toast && <div className={`toast ${toast.error ? 'toast--error' : ''}`} role={toast.error ? 'alert' : 'status'}>{toast.error ? <ShieldCheck size={18} /> : <Check size={18} />}<span>{toast.message}</span><button className="icon-button" aria-label="关闭提示" onClick={() => setToast(null)}><X size={16} /></button></div>}

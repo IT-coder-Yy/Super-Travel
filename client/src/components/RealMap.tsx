@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import type { Activity } from '../types'
+import type { Activity, TripDay } from '../types'
 import { mountMapTiles, type TileStatus } from './mapTiles'
 import './RealMap.css'
 
@@ -21,12 +21,19 @@ export function useMapLocation() {
   return position
 }
 
+function isLocated(activity: Activity) {
+  return activity.place?.coordinateSystem === 'wgs84' &&
+    Number.isFinite(activity.place.latitude) && Math.abs(activity.place.latitude) <= 85 &&
+    Number.isFinite(activity.place.longitude) && Math.abs(activity.place.longitude) <= 180
+}
+
 type Props = {
+  days: TripDay[]
   activities: Activity[]; selected: string; zoom: number; layers: boolean; onSelect: (id: string) => void
   fitKey: string; showTrip: boolean; position?: L.LatLngTuple
 }
 
-export function RealMap({ activities, selected, zoom, layers, onSelect, fitKey, showTrip, position }: Props) {
+export function RealMap({ days, activities, selected, zoom, layers, onSelect, fitKey, showTrip, position }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
   const [retry, setRetry] = useState(0)
@@ -36,12 +43,12 @@ export function RealMap({ activities, selected, zoom, layers, onSelect, fitKey, 
   const moved = useRef(false)
   const [status, setStatus] = useState<TileStatus>('loading')
   select.current = onSelect
-  const located = activities.filter(activity => activity.place?.coordinateSystem === 'wgs84' &&
-    Number.isFinite(activity.place.latitude) && Math.abs(activity.place.latitude) <= 85 &&
-    Number.isFinite(activity.place.longitude) && Math.abs(activity.place.longitude) <= 180)
-  const view = useRef({ located, position, showTrip })
-  view.current = { located, position, showTrip }
-  const boundsKey = showTrip ? located.map(activity => `${activity.id}:${activity.place!.latitude}:${activity.place!.longitude}`).join('|') : ''
+  const located = activities.filter(isLocated)
+  // 空白日只借用整趟行程的范围，不显示其他日期的标记。
+  const area = showTrip && !located.length ? days.flatMap(day => day.activities).filter(isLocated) : located
+  const view = useRef({ area, position, showTrip })
+  view.current = { area, position, showTrip }
+  const boundsKey = showTrip ? area.map(activity => `${activity.id}:${activity.place!.latitude}:${activity.place!.longitude}`).join('|') : ''
 
   function padding() {
     const size = map.current!.getSize()
@@ -50,20 +57,22 @@ export function RealMap({ activities, selected, zoom, layers, onSelect, fitKey, 
       return { paddingTopLeft: L.point(34, 250), paddingBottomRight: L.point(Math.min(175, size.x / 2), 166) }
     }
     const compact = window.innerWidth <= 1060
+    const chatTop = document.querySelector('.companion-area')!.getBoundingClientRect().top
+    const bottom = container.current!.getBoundingClientRect().bottom - chatTop
     return {
       paddingTopLeft: L.point(compact ? 374 : Math.min(430, size.x * .39), 116),
-      paddingBottomRight: L.point(compact ? 224 : 290, Math.min(300, size.y * .35)),
+      paddingBottomRight: L.point(compact ? 224 : 290, Math.min(bottom + 8, size.y * .65)),
     }
   }
 
   function fit() {
     const instance = map.current
     if (!instance) return
-    const { located, position, showTrip } = view.current
-    if (showTrip && located.length) {
-      const points = located.map(activity => L.latLng(activity.place!.latitude, activity.place!.longitude))
+    const { area, position, showTrip } = view.current
+    if (showTrip && area.length) {
+      const points = area.map(activity => L.latLng(activity.place!.latitude, activity.place!.longitude))
       instance.fitBounds(L.latLngBounds(points), { ...padding(), maxZoom: 15, animate: false })
-    } else {
+    } else if (!showTrip || instance.getZoom() === undefined) {
       instance.setView(position ?? beijing, 15, { animate: false })
     }
     moved.current = false
