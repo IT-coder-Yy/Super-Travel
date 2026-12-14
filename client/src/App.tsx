@@ -653,8 +653,9 @@ export default function App() {
     try {
       if (trip) {
         if (draft.some(item => item.activities.some(activity => !activity.place))) throw new Error('有地点尚未定位，请先点击“重新定位”，再应用修改。')
+        // A click during autosave applies the latest draft once the outstanding write succeeds.
+        if (saving || !dirtyRef.current) await queueRef.current
         if (dirtyRef.current) await persist()
-        await queueRef.current
         const document = await applyTripDraft(currentRef.current!)
         setDocument(document); change(document.data, false)
       } else {
@@ -985,7 +986,7 @@ export default function App() {
         {conflictNotice}
         {current && trip && bookings.some(item => !item.endedAt) && <BookingDraftPreview current={current} days={days} candidates={candidates} departureDate={trip.departureDate}
           canRestore={!hasInvalidInput} onRestore={item => void openPlacePicker({ restore: item })} />}
-        <div className="dialog-actions"><button className="text-button" onClick={() => void discardDraft()}>放弃修改</button><button className="primary-button" disabled={!ready || saving || !!recovering || !!routeConflict || hasInvalidInput} onClick={() => void applyDraft()}><Check size={17} />{applying ? '正在核查并应用…' : '应用修改'}</button></div>
+        <div className="dialog-actions"><button className="text-button" onClick={() => void discardDraft()}>放弃修改</button><button className="primary-button" disabled={!ready || !!recovering || !!routeConflict || hasInvalidInput} onClick={() => void applyDraft()}><Check size={17} />{applying ? '正在核查并应用…' : '应用修改'}</button></div>
       </fieldset></>}
     </div></Dialog>}
     {panel === 'edit' && bookingEditor && <BookingEditor {...bookingEditor} day={days.find(d => d.activities.some(a => a.id === bookingEditor.activity.id))} recovery={editorRecovery} departureDate={trip?.departureDate} onSave={saveBooking} onClose={() => setBookingEditor(null)} />}
@@ -1001,7 +1002,7 @@ export default function App() {
         {hasInvalidInput && <p className="inline-error" role="alert">日程中还有未保存的输入，请返回编辑修正后再操作候选。</p>}
         {preparingPlace && <p className="activity-impact-status" role="status"><LoaderCircle size={17} className="spin" />正在保存当前修改…</p>}
         {placeError && <p className="inline-error" role="alert">{placeError}</p>}
-        {hasDraft && <><p className="muted-note">应用或放弃会同时处理日程与候选草稿。</p>{conflictNotice}<div className="dialog-actions"><button className="text-button" disabled={applying || preparingPlace || agentWorking || sending} onClick={() => void discardDraft()}>放弃修改</button><button className="primary-button" disabled={!ready || saving || applying || preparingPlace || agentWorking || sending || !!routeConflict || hasInvalidInput} onClick={() => void applyDraft()}><Check size={17} />{applying ? '正在核查并应用…' : '应用修改'}</button></div></>}
+        {hasDraft && <><p className="muted-note">应用或放弃会同时处理日程与候选草稿。</p>{conflictNotice}<div className="dialog-actions"><button className="text-button" disabled={applying || preparingPlace || agentWorking || sending} onClick={() => void discardDraft()}>放弃修改</button><button className="primary-button" disabled={!ready || applying || preparingPlace || agentWorking || sending || !!routeConflict || hasInvalidInput} onClick={() => void applyDraft()}><Check size={17} />{applying ? '正在核查并应用…' : '应用修改'}</button></div></>}
       </>}
     </div></Dialog>}
     {panel === 'photos' && <Dialog title="旅行中的片刻" onClose={() => setPanel(null)} wide><div className="photo-gallery"><figure><Photo /><figcaption>西湖桥畔的日落 · DXR</figcaption></figure><figure><Photo src={PHOTO_TWO} /><figcaption>西湖暮色 · Tyler Valentine</figcaption></figure><p>西湖风景参考，不代表当前行程的地点或实时实拍。授权及来源见“设置与更新”。</p></div></Dialog>}
