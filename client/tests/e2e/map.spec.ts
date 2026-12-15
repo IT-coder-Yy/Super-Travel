@@ -104,6 +104,47 @@ test('小窗查看行程时收起旅伴对话，保留输入且每个地点都�
   for (const marker of await markers.all()) await marker.click({ trial: true })
 })
 
+for (const reminder of [false, true]) test(`小窗${reminder ? '有' : '无'}预约提醒时展开长计划，地点能点击且返回位置可见蓝点`, async ({ page, context }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation(shanghai)
+  const agent = {
+    status: 'completed', preference_summary: '每天步行两公里以内，下午留出休息时间。',
+    plan: ['了解目的地', '核对偏好', '查询地点', '查询图片', '安排交通', '估算预算', '整理行程'],
+  }
+  await page.route(`**/api/conversations/${fixture.id}`, route => route.fulfill({ json: { ...fixture, data: { ...fixture.data, agent } } }))
+  if (reminder) await page.route('**/api/conversations/booking-reminders', route => route.fulfill({
+    json: { groups: { attention: [], today: [], upcoming: [], undated: [] }, unavailable: 1 },
+  }))
+  await page.goto('/')
+  await expect(page.locator('.home-bookings')).toHaveCount(reminder ? 1 : 0)
+  const plan = page.getByText(/查看计划/)
+  const markers = page.locator('.real-map-marker')
+  // 直接点中心，避免定位器自动滚动把被遮挡的标记挪到面板外。
+  async function selectSecond() {
+    await expect(markers).toHaveCount(2)
+    const { x, y, width, height } = (await markers.last().boundingBox())!
+    await page.mouse.click(x + width / 2, y + height / 2)
+    await expect(markers.last()).toHaveClass(/is-selected/)
+  }
+  await plan.click()
+  await page.getByRole('button', { name: '查看行程', exact: true }).click()
+  await selectSecond()
+  await plan.click()
+  await markers.first().click()
+  await expect(markers.first()).toHaveClass(/is-selected/)
+  await plan.click()
+  const lastStep = page.getByText('整理行程')
+  await lastStep.scrollIntoViewIfNeeded()
+  await expect(lastStep).toBeInViewport()
+  await selectSecond()
+  await page.getByRole('button', { name: '返回位置视角' }).click()
+  const dot = page.locator('.device-position')
+  await expect(dot).toBeInViewport()
+  await expect.poll(() => dot.evaluate(node => node.getBoundingClientRect().bottom <=
+    document.querySelector('.companion-area')!.getBoundingClientRect().top)).toBe(true)
+})
+
 test('杭州行程的空白日期不显示别日标记，也不跳回上海', async ({ page, context }) => {
   await context.grantPermissions(['geolocation'])
   await context.setGeolocation(shanghai)
