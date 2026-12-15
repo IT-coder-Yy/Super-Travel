@@ -863,6 +863,7 @@ class AgentSession:
             self._check(run_id)
             if research and (correcting_time or self._state["tool_calls"] >= self._tool_limit):
                 tools = [tool for tool in tools if tool["function"]["name"] in ("submit_trip", "report_plan_issue")]
+            allowed = {tool["function"]["name"] for tool in tools}
             reply = await self.model.chat(messages, tools, max_completion_tokens=8192 if research and final else 2048, enable_thinking=False)
             self._check(run_id)
             if reply.finish_reason == "length":
@@ -877,7 +878,7 @@ class AgentSession:
             messages.append(reply.message.model_dump(exclude_none=True))
             for call in calls:
                 name = call.function.name
-                if name not in definitions or correcting_time and name not in ("submit_trip", "report_plan_issue"):
+                if name not in allowed:
                     raise StepFailure("执行 Agent 请求了未提供的工具，需要调整计划。")
                 try:
                     arguments = json.loads(call.function.arguments)

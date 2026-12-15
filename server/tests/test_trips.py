@@ -237,6 +237,20 @@ def test_trip_execution_publishes_only_verified_structured_result(request_text, 
     asyncio.run(run())
 
 
+def test_trip_rejects_hidden_tool_before_validating_its_arguments_when_budget_is_spent():
+    async def run():
+        def execute(messages):
+            args = {} if messages[-1]["role"] == "tool" else {"query": "断桥"}
+            return reply(name="search_trip_places", arguments=args)
+
+        tools = Maps()
+        session, _ = session_for(FakeModel([trip_route()], execute), tools, max_tool_calls=1)
+        await session.chat("杭州一天")
+        state = await finish(session)
+        assert "未提供的工具" in state["error"] and len(tools.calls) == 1
+    asyncio.run(run())
+
+
 def test_existing_trip_can_change_time_without_new_queries_and_preserves_original():
     original = known_trip()
     async def run():
