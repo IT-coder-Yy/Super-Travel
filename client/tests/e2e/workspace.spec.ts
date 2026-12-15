@@ -62,6 +62,7 @@ test.describe('本地业务回归（固定图片）', () => {
     await localApp.request(`/conversations/${document.id}`, 'PUT', { title: name, expected_revision: document.revision, data: createExample() });
     await page.reload();
     await expect(page.locator('.example-badge')).toHaveText('示例行程');
+    await page.getByRole('button', { name: '查看行程', exact: true }).click();
   });
 
 
@@ -119,8 +120,22 @@ test.describe('本地业务回归（固定图片）', () => {
     await page.getByRole('button', { name: '检查更新', exact: true }).click();
     await expect(page.getByText(/更新源尚未配置/)).toBeVisible();
     await page.getByRole('button', { name: '关闭窗口', exact: true }).click();
+    await page.getByRole('button', { name: '查看行程', exact: true }).click();
     await expect(page.getByText(/示意地图与示例行程/)).toBeVisible();
     expect(errors).toEqual([]);
+  });
+
+  test('离线加载悠哉字体，中英文标题、地图和表单使用同一字体', async ({ page }) => {
+    const loaded = await page.evaluate(async () => {
+      await document.fonts.ready;
+      return Array.from(document.fonts).some(face => face.family.includes('Yozai Regular') && face.status === 'loaded');
+    });
+    expect(loaded).toBe(true);
+    for (const selector of ['.wordmark', '.intro h1', '.lake-label', '.day-cover-copy h2', '.edit-button', '.chat-composer input']) {
+      await expect(page.locator(selector)).toHaveCSS('font-family', /^["']?Yozai Regular/);
+    }
+    await page.getByRole('button', { name: '编辑当天行程', exact: true }).click();
+    await expect(page.getByLabel('备注', { exact: true }).first()).toHaveCSS('font-family', /^["']?Yozai Regular/);
   });
 
   test('较小窗口保持主要控件可见且无横向溢出', async ({ page }) => {
@@ -146,6 +161,7 @@ test('真实 Wikimedia 照片与截图（显式联网）', async ({ page, localA
     await localApp.request('/conversations', 'POST', { title: '显式照片验证示例', data: createExample() });
     await page.goto('/');
     await expect(page.locator('.startup-intro')).toHaveCount(0);
+    await page.getByRole('button', { name: '查看行程', exact: true }).click();
     await page.locator('.header-tagline').click();
     await captureLoadedWorkspace(page, 'artifacts/preview-network.png');
   } finally {

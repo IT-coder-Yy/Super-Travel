@@ -104,6 +104,7 @@ test('真实形状选点：新增、替换、时长、正式隔离、应用与�
   await localApp.restart();
   await page.reload();
   await expect(page.locator('.activity-heading')).toHaveCount(3);
+  await page.getByRole('button', { name: '查看行程', exact: true }).click();
   await expect(page.locator('.real-map-marker')).toHaveCount(3);
   expect((await trip.read()).data.days).toEqual(saved.data.days);
   expect(errors).toEqual([]);
