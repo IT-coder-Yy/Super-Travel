@@ -157,6 +157,15 @@ def test_lodging_search_uses_the_provider_of_the_actual_overnight_stops(app):
         assert chosen["data"]["draftTrip"]["lodging"]["place"]["id"] == "amap:h"
 
 
+def test_lodging_search_falls_back_when_overnight_provider_is_unavailable(app):
+    tools = app.state.agents.tools = HotelMaps()
+    tools.names = ["amap_maps_text_search"]
+    with TestClient(app) as client:
+        chosen = choose(client, setup_document(client))
+        assert chosen["data"]["draftTrip"]["lodging"]["place"]["provider"] == "amap"
+        assert tools.calls == [("amap_maps_text_search", {"keywords": "湖畔酒店", "city": "杭州"})]
+
+
 def test_same_place_and_empty_day_need_no_lodging_route(app):
     tools = app.state.agents.tools = HotelMaps()
     with TestClient(app) as client:

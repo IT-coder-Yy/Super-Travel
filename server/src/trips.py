@@ -402,7 +402,7 @@ class TripResearch:
                 if known.setdefault(place["id"], place) != place:
                     self.ambiguous_places.add(place["id"])
 
-    async def search(self, query: str, provider: str | None = None) -> list[dict]:
+    async def search(self, query: str, provider: str | None = None, *, preferred: str | None = None) -> list[dict]:
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= 120:
             raise ToolError("tool_arguments", False, "请输入 1～120 字的地点名称或类型。")
         if self.map_provider and provider and provider != self.map_provider:
@@ -410,14 +410,25 @@ class TripResearch:
         provider = self.map_provider or provider
         names = {tool["name"] for tool in await self.tools.list_tools()}
         routes = {"baidu": "baidu_map_search_places", "amap": "amap_maps_text_search"}
-        provider = provider or next((key for key, name in routes.items() if name in names and key not in self.unavailable), None)
+        available = [key for key, name in routes.items() if name in names and key not in self.unavailable]
+        if not provider and preferred in available and len(available) > 1:
+            available.remove(preferred)
+            try:
+                return await self._search_places(query, preferred, routes[preferred])
+            except ToolError as error:
+                if not error.retryable and error.code not in ("tool_quota", "tool_auth", "tool_configuration"):
+                    raise
+        provider = provider or next(iter(available), None)
         if provider not in routes or routes[provider] not in names:
             raise ToolError("tool_configuration", False, "目前没有可用的地点查询服务，请检查地图连接。")
         if provider in self.unavailable:
             raise ToolError("tool_quota", False, "此地图服务本轮额度或权限不可用，请选择其他服务。")
+        return await self._search_places(query, provider, routes[provider])
+
+    async def _search_places(self, query: str, provider: str, tool: str) -> list[dict]:
         args = {"query": query.strip(), "region": self.destination} if provider == "baidu" else {"keywords": query.strip(), "city": self.destination}
         try:
-            result = await self.tools.call_tool(routes[provider], args)
+            result = await self.tools.call_tool(tool, args)
         except ToolError as error:
             if error.code in ("tool_quota", "tool_auth"):
                 self.unavailable.add(provider)

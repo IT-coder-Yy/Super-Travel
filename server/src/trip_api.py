@@ -848,17 +848,18 @@ def trip_router(agents, store, error_type):
             ticket = restore_ticket(document.data, payload.restore_booking_id)
             provider = ticket["visit"]["placeId"].partition(":")[0] if ticket else None
             lodging = payload.category == "住宿"
+            preferred = None
             if lodging:
                 if len(days) < 2 or ticket:
                     raise error_type(422, "lodging_invalid", "请在多日行程中单独选择住宿。")
                 providers = Counter(stop["place"]["provider"] for _, _, stop in lodging_stops(days))
-                provider = max(providers, key=providers.get, default=None)
+                preferred = max(providers, key=providers.get, default=None)
                 if not any(word in query for word in ("酒店", "宾馆", "旅馆", "旅店", "民宿", "客栈", "公寓", "青旅", "住宿", "饭店", "山庄", "度假村", "旅舍")):
                     query += " 酒店"
             elif payload.category:
                 query = f"{query} {payload.category}"
             try:
-                places = await TripResearch(agents.tools, meta["destination"]).search(query, provider)
+                places = await TripResearch(agents.tools, meta["destination"]).search(query, provider, preferred=preferred)
             except ToolError as error:
                 raise error_type(502, error.code, error.message) from None
             # An autosave can finish while the external search is in flight.

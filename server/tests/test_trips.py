@@ -108,6 +108,8 @@ def test_exhausted_provider_is_not_called_again_in_same_trip_but_new_trip_can_re
         with pytest.raises(ToolError):
             await TripResearch(tools, "杭州").search("断桥")
         assert len(tools.calls) == 3
+        assert (await TripResearch(tools, "杭州").search("断桥", preferred="baidu"))[0]["provider"] == "amap"
+        assert [name for name, _ in tools.calls[3:]] == ["baidu_map_search_places", "amap_maps_text_search"]
     asyncio.run(run())
 
 
