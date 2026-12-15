@@ -38,6 +38,7 @@ async function openEditor(page: Page, localApp: LocalApp, days: TripDay[], extra
   Object.assign(doc.data, extras, { days, trip: { destination: '杭州', summary: '离线行程', generatedAt: new Date().toISOString(), transportMode: 'transit' } })
   await writeFile(resolve(localApp.dataDir, 'conversations', doc.id + '.json'), JSON.stringify(doc))
   await page.goto('/')
+  await expect(page.getByRole('button', { name: '返回地图首页' })).toBeFocused()
   await pressButton(page, extras.draft ? '继续编辑草稿' : '编辑当天行程')
   return () => localApp.request('/conversations/' + doc.id)
 }
@@ -179,6 +180,7 @@ test('半输费用在切换日期后能用退格明确清空', async ({ page, lo
   expect(await cost.evaluate((field: HTMLInputElement) => field.validity.badInput)).toBe(false)
   await expect(cost).toHaveValue('')
   await compare.click()
+  await expect(page.getByRole('dialog', { name: '选择可调整活动', exact: true })).toBeVisible()
   expect((await read()).data.draft[0].activities[0].cost).toBeNull()
 })
 
@@ -308,6 +310,7 @@ test('比较中按 Esc 切到第二天后，第一天的迟到结果不会回填
   await expect(entry).toBeFocused()
   await page.getByRole('button', { name: '第 2 天', exact: true }).click()
   await entry.click()
+  await expect(panel).toBeVisible()
   await expect(panel.locator('input:checked')).toHaveCount(0)
   const before = await read()
   for (const i of [1, 2]) await panel.getByRole('checkbox').nth(i).check()
@@ -451,6 +454,7 @@ for (const [width, height] of [[1440, 960], [960, 640], [390, 844]]) {
     expect((await localApp.request('/test-fixture/state')).route_calls).toHaveLength(6)
     await localApp.restart()
     await page.reload()
+    await expect(page.getByRole('button', { name: '返回地图首页' })).toBeFocused()
     await pressButton(page, '继续编辑草稿')
     expect(await read()).toEqual(saved)
     await expect(page.getByLabel('备注', { exact: true }).nth(2)).toHaveValue('另一个窗口刚保存的备注')
@@ -462,6 +466,7 @@ for (const [width, height] of [[1440, 960], [960, 640], [390, 844]]) {
     expect((await localApp.request('/test-fixture/state')).route_calls).toHaveLength(0)
     await localApp.restart()
     await page.reload()
+    await expect(page.getByRole('button', { name: '返回地图首页' })).toBeFocused()
     await expect(page.getByRole('button', { name: '恢复上一版行程' })).toBeEnabled()
     expect(await read()).toEqual(applied)
 

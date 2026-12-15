@@ -18,6 +18,8 @@ test('真实业务链路的离线回归：生成、地图点、聊天草稿、�
     schema: 1, days: [], draft: null, selectedDay: 1, messages: [], favorites: [],
   } });
   const read = () => localApp.request(`/conversations/${original.id}`);
+  await page.context().grantPermissions(['geolocation']);
+  await page.context().setGeolocation({ latitude: 31.230416, longitude: 121.473701 });
   await page.goto('/');
   await expect(page.locator('.startup-intro')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '保存行程', exact: true })).toBeEnabled();
@@ -28,6 +30,9 @@ test('真实业务链路的离线回归：生成、地图点、聊天草稿、�
   await page.getByRole('button', { name: '发送消息', exact: true }).click();
   await expect(page.locator('.activity-heading').first()).toContainText('固定测试公园');
   await expect(page.getByRole('tab', { name: '第 2 天', exact: true })).toBeVisible();
+  await expect(page.locator('.device-position')).toBeInViewport();
+  await expect(page.locator('.real-map-marker')).toHaveCount(0);
+  await page.getByRole('button', { name: '查看行程', exact: true }).click();
   await expect(page.locator('.real-map-marker')).toHaveCount(2);
   await expect(page.locator('.photo')).toHaveCount(0);
   const formal = await read();
@@ -65,9 +70,13 @@ test('真实业务链路的离线回归：生成、地图点、聊天草稿、�
   const disk = JSON.parse(await readFile(resolve(localApp.dataDir, 'conversations', `${saved.id}.json`), 'utf8'));
   expect(disk.data.days).toEqual(saved.data.days);
   expect(JSON.stringify(disk)).not.toContain('fixture-key-not-real');
+  expect(JSON.stringify(disk)).not.toMatch(/31\.230416|121\.473701/);
   await localApp.restart();
   await page.reload();
   await expect(page.locator('.activity-heading').first()).toContainText('固定测试花园');
+  await expect(page.locator('.device-position')).toBeInViewport();
+  await expect(page.locator('.real-map-marker')).toHaveCount(0);
+  await page.getByRole('button', { name: '查看行程', exact: true }).click();
   await expect(page.locator('.real-map-marker')).toHaveCount(2);
   await page.getByRole('button', { name: '恢复上一版行程', exact: true }).click();
   await expect(page.locator('.activity-heading').first()).toContainText('固定测试公园');

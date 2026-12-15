@@ -9,11 +9,11 @@ import { Photo, PHOTO, PHOTO_TWO } from './components/Photo'
 import { useAppUpdate } from './hooks/useAppUpdate'
 import { useActivityDrag } from './hooks/useActivityDrag'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, Check, ChevronRight, Clock3, Download, FolderOpen, BookmarkPlus, GripVertical, Heart, History, Image as ImageIcon, Layers, Lightbulb, LoaderCircle, Map, MapPin, MessageCircle, Minus, Navigation, Pencil, Plus, RotateCcw, Save, Send, Settings, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, Check, ChevronRight, Clock3, Download, FolderOpen, BookmarkPlus, GripVertical, Heart, History, Image as ImageIcon, Layers, Lightbulb, LoaderCircle, LocateFixed, Map, MapPin, MapPinned, MessageCircle, Minus, Navigation, Pencil, Plus, RotateCcw, Save, Send, Settings, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react'
 import { ApiError, exportTrip, addTripCandidate, deleteTripCandidate, discardTripDraft, insertTripCandidate, parkTripActivity, applyTripDraft, cancelAgent, createConversation, deleteTripActivity, listConversations, moveTripActivity, readConversation, resolveTripPlace, restorePreviousTrip, selectDayRoute, selectTripPlace, selectTripRoute, setTripLodging, setTripLegTransport, setTripTransport, sendAgentMessage } from './api'
 import { cancelUpdate, chooseDataDirectory, getAppVersion, onBeforeClose } from './desktop'
 import { MapCanvas } from './components/MapCanvas'
-import { RealMap } from './components/RealMap'
+import { RealMap, useMapLocation } from './components/RealMap'
 import { TripLeg } from './components/TripLeg'
 import { TripExport } from './components/TripExport'
 import { LodgingEditor, LodgingLeg, stayDates } from './components/Lodging'
@@ -51,7 +51,10 @@ export default function App() {
     current, history, setHistory, recoveryOptions, scanning, recovering,
     ready, loading, dirty, saving, dataDir, connectionError,
     change, setDocument, persist, connect, scanRecovery, restoreConversation
-  } = useConversations(notify, () => setPanel(null))
+  } = useConversations(notify, () => {
+    setPanel(null)
+    if (tripView) switchMap(false)
+  })
   const closeSaveRef = useRef<() => Promise<void>>(async () => undefined)
   const placeFlowRef = useRef(false)
   const placeFocusRef = useRef<string | null>(null)
@@ -80,6 +83,8 @@ export default function App() {
   const [selected, setSelected] = useState('bridge')
   const [zoom, setZoom] = useState(1)
   const [mapReset, setMapReset] = useState(0)
+  const position = useMapLocation()
+  const [tripView, setTripView] = useState(false)
   const [layers, setLayers] = useState(true)
   const [chatOpen, setChatOpen] = useState(false)
   const [input, setInput] = useState('')
@@ -102,6 +107,8 @@ export default function App() {
   const stay = trip?.lodging
   const day = days.find(item => item.day === workspace.selectedDay) ?? days[0]
   const isExample = days.length > 0 && !trip
+  const showTrip = !!day && tripView
+  const exampleMap = isExample && showTrip
   const visibleActivities = workspace.selectedDay === 0 ? days.flatMap(item => item.activities) : day?.activities ?? []
   const selectedActivity = visibleActivities.find(item => item.id === selected) ?? visibleActivities[0] ?? null
   const selectedIndex = visibleActivities.findIndex(item => item.id === selectedActivity?.id)
@@ -121,6 +128,8 @@ export default function App() {
   })
 
   function resetMap() { setZoom(1); setMapReset(value => value + 1) }
+  function switchMap(toTrip: boolean) { setChatOpen(false); setTripView(toTrip); resetMap() }
+  function selectPlace(id: string) { if (!showTrip || chatOpen) switchMap(true); setSelected(id) }
   closeSaveRef.current = async () => {
     if (placeSaveRef.current) await placeSaveRef.current
     // 门票保存失败后，尚未落盘的内容只在编辑表单里，不能用旧行程替它重试。
@@ -208,6 +217,7 @@ export default function App() {
 
   function selectDay(value: number) {
     if (applying || locating || placeFlowRef.current) return
+    switchMap(true)
     change({ ...dataRef.current, selectedDay: value }, !agentWorking)
     const target = days.find(item => item.day === value) ?? days[0]
     setSelected(target?.activities[0]?.id ?? '')
@@ -780,6 +790,8 @@ export default function App() {
       if (!isWorkspaceData(document.data)) throw new Error('此会话数据格式不兼容，原文件已保留。')
       if (discardInput) { setInput(''); setInvalidInputs({}) }
       queueRef.current = Promise.resolve()
+      const planned = (document.data.draft ?? document.data.days).length > 0
+      if (planned || tripView) switchMap(planned)
       setDocument(document); change(document.data, false); setPanel(null); setSelected(document.data.days[0]?.activities[0]?.id ?? '')
       if (ticket) {
         setHomeTicket(ticket)
@@ -802,6 +814,7 @@ export default function App() {
       if (dirtyRef.current) await persist()
       const next = createWorkspace()
       const document = await createConversation(newTitle.trim(), next)
+      if (tripView) switchMap(false)
       setDocument(document); change(next, false); setHistory(await listConversations()); setPanel(null); setSelected(''); setChatOpen(false)
       notify('新会话已创建，告诉旅伴目的地和旅行天数即可开始。')
     } catch (error) { notify(describeError(error), true) }
@@ -861,7 +874,7 @@ export default function App() {
     blocked={!ready || saving || dirty || applying || !!recovering || !!locating || agentWorking || sending || placeFlow} />
   return <div className="app-shell">
     <aside className="sidebar" aria-label="主导航">
-      <button className="brand-mark" aria-label="返回地图首页" onClick={() => { setPanel(null); resetMap() }}><img src={appIcon} width={42} height={42} alt="" /></button>
+      <button className="brand-mark" aria-label="返回地图首页" onClick={() => { setPanel(null); switchMap(false) }}><img src={appIcon} width={42} height={42} alt="" /></button>
       <nav>
         <button className="nav-item" onClick={() => setPanel('new')}><Navigation size={25} /><span>旅程</span></button>
         <button className={`nav-item ${panel === null ? 'active' : ''}`} onClick={() => setPanel(null)} aria-current={panel === null ? 'page' : undefined}><Map size={25} /><span>地图</span></button>
@@ -888,17 +901,24 @@ export default function App() {
             <button className="text-button" onClick={() => openHomeBooking(openingHome.ticket, 'discard')}>放弃输入并打开</button></div></> : <p role="status">正在打开行程…</p>}</div>
       </Dialog>}
       <main className={`workspace ${isExample ? '' : 'workspace--real'} ${day ? '' : 'workspace--empty'}`}>
-        {isExample ? <MapCanvas activities={visibleActivities} selected={selectedActivity?.id ?? ''} zoom={zoom} layers={layers} onSelect={setSelected} /> : <RealMap activities={visibleActivities} lodging={stay?.place} selected={selectedActivity?.id ?? ''} zoom={zoom} layers={layers} onSelect={setSelected} fitKey={`${current?.id ?? 'new'}-${workspace.selectedDay}-${mapReset}`} />}
-        {(days.length > 0 || !chatOpen && !workspace.agentPending && (!workspace.agent || workspace.agent.status === 'idle')) && <section className="intro" aria-label="旅行概览">{isExample ? <><p className="location-line">HANGZHOU <span>· 杭州</span></p><h1>在湖山之间，<br />留一点空白。</h1><p className="intro-description">三天两晚，把日子过慢一些。</p></> : <><h1>{trip ? `${trip.destination}，慢慢走。` : '下一站，想去哪里？'}</h1><p className="intro-description">{trip ? <>{hasDraft ? '草稿概览' : '正式概览'}：{tripOverview(days)}{trip.departureDate && ` · ${trip.departureDate} 出发`}</> : '告诉旅伴目的地、天数和偏好，开始一段自己的旅程。'}</p></>}</section>}
+        {exampleMap ? <MapCanvas activities={visibleActivities} selected={selectedActivity?.id ?? ''} zoom={zoom} layers={layers} onSelect={setSelected} />
+          : <RealMap days={days} lodging={stay?.place} activities={visibleActivities} selected={selectedActivity?.id ?? ''} zoom={zoom} layers={layers} onSelect={selectPlace}
+            position={position} showTrip={showTrip} fitKey={showTrip ? `${current?.id}-${workspace.selectedDay}-${mapReset}` : `home-${mapReset}`} />}
+        {(days.length > 0 || !chatOpen && !workspace.agentPending && (!workspace.agent || workspace.agent.status === 'idle')) && <section className="intro" aria-label="旅行概览">{isExample ? <><p className="location-line">HANGZHOU <span>· 杭州</span></p><h1>在湖山之间，<br />留一点空白。</h1><p className="intro-description">三天两晚，把日子过慢一些。</p></> : <>{!day && <p className="location-line"><MapPin size={15} />{position ? '我的位置' : '北京 · 默认视角'}</p>}<h1>{trip ? `${trip.destination}，慢慢走。` : '下一站，想去哪里？'}</h1><p className="intro-description">{trip ? <>{hasDraft ? '草稿概览' : '正式概览'}：{tripOverview(days)}{trip.departureDate && ` · ${trip.departureDate} 出发`}</> : '告诉旅伴目的地、天数和偏好，开始一段自己的旅程。'}</p></>}</section>}
         {days.length > 0 && <div className="day-tabs" role="tablist" aria-label="行程日期">{[0, ...days.map(item => item.day)].map(value => <button key={value} role="tab" aria-selected={workspace.selectedDay === value} className={workspace.selectedDay === value ? 'selected' : ''} onClick={() => selectDay(value)}>{value === 0 ? '全部' : `第 ${value} 天`}</button>)}</div>}
-        <div className="map-tools" aria-label="地图工具"><button className={`tool-layer ${layers ? 'is-on' : ''}`} onClick={() => setLayers(!layers)} aria-pressed={layers} aria-label="切换地图图层"><Layers size={23} /><span>标注</span></button><div className="zoom-tools"><button onClick={() => setZoom(value => Math.min(1.6, +(value + .15).toFixed(2)))} disabled={zoom >= 1.6} aria-label="放大地图"><Plus size={23} /></button><button onClick={() => setZoom(value => Math.max(.85, +(value - .15).toFixed(2)))} disabled={zoom <= .85} aria-label="缩小地图"><Minus size={23} /></button><button onClick={resetMap} aria-label="重置地图视角"><Navigation size={21} /></button></div></div>
+        <div className="map-tools" aria-label="地图工具">
+          {day && <button className="tool-layer map-switch" onClick={() => switchMap(!showTrip)} aria-label={showTrip ? '返回位置视角' : '查看行程'}>
+            {showTrip ? <LocateFixed size={21} /> : <MapPinned size={21} />}<span>{showTrip ? '位置' : '看行程'}</span>
+          </button>}
+          {showTrip && <button className={`tool-layer ${layers ? 'is-on' : ''}`} onClick={() => setLayers(!layers)} aria-pressed={layers} aria-label="切换地图图层"><Layers size={23} /><span>标注</span></button>}
+          <div className="zoom-tools"><button onClick={() => setZoom(value => Math.min(1.6, +(value + .15).toFixed(2)))} disabled={zoom >= 1.6} aria-label="放大地图"><Plus size={23} /></button><button onClick={() => setZoom(value => Math.max(.85, +(value - .15).toFixed(2)))} disabled={zoom <= .85} aria-label="缩小地图"><Minus size={23} /></button><button onClick={resetMap} aria-label="重置地图视角"><Navigation size={21} /></button></div></div>
         {!day && homeTicket && bookingReminders}
         {day && <section className="itinerary-card" aria-label="当日行程">
           {bookingReminders}
           <div className={`day-cover ${isExample ? '' : 'day-cover--real'}`}>{isExample && <><Photo /><div className="day-cover-shade" /></>}<div className="day-cover-copy"><h2>{isExample ? day.title : `第 ${day.day} 天行程`}</h2><p>{isExample ? `第 ${day.day} 天 · ${day.subtitle}` : <>{trip?.departureDate && visitDate(day.day, trip.departureDate) + ' · '}{day.activities.length ? `${day.activities.length} 项活动` : '自由安排'}</>}</p></div>{isExample && <span className="example-badge">示例行程</span>}</div>
           <div className="activities">
             {trip && day.day > 1 && <LodgingLeg trip={trip} day={day} direction="departure" />}
-            {day.activities.length === 0 && <div className="empty-day"><CalendarDays size={24} /><h3>自由安排</h3><p>这一天还没有活动，可以继续添加想去的地点。</p><button className="secondary-button" onClick={startEdit} disabled={agentWorking || applying || !!locating}>新增当天活动</button></div>}{day.activities.map((activity, index) => <div className="activity-entry" key={activity.id}><button className={`activity ${selectedActivity?.id === activity.id ? 'selected' : ''}`} onClick={() => setSelected(activity.id)}><span className="step-number">{index + 1}</span><span className="activity-copy"><span className="activity-heading"><time>{activity.time}</time><strong>{activity.title}</strong></span><span className="activity-duration"><Clock3 size={13} />{activity.duration}</span><span className="activity-description">{activity.description}</span>
+            {day.activities.length === 0 && <div className="empty-day"><CalendarDays size={24} /><h3>自由安排</h3><p>这一天还没有活动，可以继续添加想去的地点。</p><button className="secondary-button" onClick={startEdit} disabled={agentWorking || applying || !!locating}>新增当天活动</button></div>}{day.activities.map((activity, index) => <div className="activity-entry" key={activity.id}><button className={`activity ${selectedActivity?.id === activity.id ? 'selected' : ''}`} onClick={() => selectPlace(activity.id)}><span className="step-number">{index + 1}</span><span className="activity-copy"><span className="activity-heading"><time>{activity.time}</time><strong>{activity.title}</strong></span><span className="activity-duration"><Clock3 size={13} />{activity.duration}</span><span className="activity-description">{activity.description}</span>
             {ticketsFor(activity).map(item => <span key={item.id} className="activity-booking">{hasDraft ? '草稿待办' : '订票待办'} · {item.name} · {reminderLabel(item, day, trip?.departureDate)}</span>)}
             {trip && <><span className="activity-cost">{activity.cost ? `${formatCost(activity.cost.amountFen)} · 用户填写` : '活动费用未知'}</span></>}{trip && !activity.place && <span className="location-pending">地点已改，等待重新定位</span>}</span>{isExample && <Photo className={`activity-thumb thumb-${index}`} src={index === 1 ? PHOTO_TWO : PHOTO} />}</button>{trip && <TripLeg previous={day.activities[index - 1]} activity={activity} mode={trip.transportMode ?? 'walking'} />}</div>)}
             {trip && day.day <= nights && (day.activities.length > 0 || day.day === 1) && <LodgingLeg trip={trip} day={day} direction="return" />}
@@ -916,12 +936,12 @@ export default function App() {
           <div className="companion-actions"><button onClick={() => { setChatOpen(!chatOpen) }}><MessageCircle size={15} />{chatOpen ? '收起对话' : `旅伴对话${workspace.messages.length ? ` · ${workspace.messages.filter(message => message.role === 'user').length}` : ''}`}</button>{day && <button onClick={startEdit} disabled={agentWorking || applying || !!locating}><Pencil size={15} />调整行程</button>}</div>
         </section>
         {selectedActivity && <section className={`place-card ${isExample ? '' : 'place-card--real'}`} aria-label="选中地点"><div className="place-photo">{isExample && <Photo />}<button className={`favorite-button ${workspace.favorites.includes(selectedActivity.id) ? 'is-favorite' : ''}`} aria-label={workspace.favorites.includes(selectedActivity.id) ? '取消收藏地点' : '收藏地点'} aria-pressed={workspace.favorites.includes(selectedActivity.id)} onClick={() => favorite(selectedActivity.id)}><Heart size={24} /></button></div><div className="place-content"><h2>{selectedActivity.title}</h2><p>{selectedActivity.place?.address || selectedActivity.description}</p><div className="place-footer"><span className="place-chip"><MapPin size={12} />第 {Math.max(selectedIndex + 1, 1)} 站</span><button onClick={() => setPanel('detail')}>查看详情 <ArrowRight size={15} /></button></div></div></section>}
-        <div className="map-footer"><span className="storage-indicator" title={connectionError || dataDir}><span className={`connection-dot ${ready ? 'online' : ''}`} />{loading ? '正在连接本地服务' : ready ? saving ? '正在保存到本机' : dirty ? '有未保存修改' : workspace.agent?.persisted === false ? '部分任务进度未保存' : current ? '已保存到本机' : '本地服务已连接' : '本地服务未连接'}{!ready && !loading && <button onClick={() => setPanel('settings')}>查看</button>}</span><span className="map-disclaimer"><Navigation size={11} />{isExample ? '概念预览 · 示意地图与示例行程，非实时数据' : day ? '地点已查询 · 时间为建议，开放与预约请另行确认' : '生成行程后，在地图上查看真实地点'}</span></div>
+        <div className="map-footer"><span className="storage-indicator" title={connectionError || dataDir}><span className={`connection-dot ${ready ? 'online' : ''}`} />{loading ? '正在连接本地服务' : ready ? saving ? '正在保存到本机' : dirty ? '有未保存修改' : workspace.agent?.persisted === false ? '部分任务进度未保存' : current ? '已保存到本机' : '本地服务已连接' : '本地服务未连接'}{!ready && !loading && <button onClick={() => setPanel('settings')}>查看</button>}</span><span className="map-disclaimer" aria-live="polite"><Navigation size={11} />{exampleMap ? '概念预览 · 示意地图与示例行程，非实时数据' : showTrip ? visibleActivities.length ? '地点已查询 · 时间为建议，开放与预约请另行确认' : '当天自由安排' : !day ? '选择行程后，在地图上查看地点' : position ? '我的位置' : '北京 · 默认视角'}</span></div>
       </main>
     </div>
     {toast && <div className={`toast ${toast.error ? 'toast--error' : ''}`} role={toast.error ? 'alert' : 'status'}>{toast.error ? <ShieldCheck size={18} /> : <Check size={18} />}<span>{toast.message}</span><button className="icon-button" aria-label="关闭提示" onClick={() => setToast(null)}><X size={16} /></button></div>}
     {panel === 'export' && <Dialog title="导出行程" onClose={() => setPanel(null)} wide busy={applying || exportSaving}><TripExport hasDraft={hasDraft} onPrepare={prepareExport} onReload={reloadCurrentConversation} onSaving={setExportSaving} /></Dialog>}
-    {panel === 'settings' && <Dialog title="设置与更新" onClose={() => { if (!installing && !recovering) setPanel(null) }} busy={!!recovering}><div className="settings-content"><section><h3>本地数据</h3><p>会话和行程以 JSON 文件保存在本机，应用升级不会替换这些文件。</p><div className="path-field"><FolderOpen size={17} /><span>{dataDir}</span></div><div className="button-row"><button className="secondary-button" onClick={() => void selectDataDirectory()} disabled={!ready || saving || !!recovering}>选择数据目录</button><button className="text-button" onClick={() => void connect()} disabled={loading || !!recovering}>{loading ? '连接中…' : '重新连接服务'}</button></div>{connectionError && <p className="inline-error">{connectionError}</p>}</section><TravelPreferences disabled={!!recovering || installing} />{recoverySection}<section><h3>客户端更新 <span className="version">v{version}</span></h3><p>发现新版本后由你确认下载，校验通过并保存当前内容后重启更新。</p><button className="secondary-button" onClick={() => void checkUpdate()} disabled={checking || installing || !!recovering}>{checking ? <LoaderCircle size={16} className="spin" /> : <RotateCcw size={16} />}{checking ? '正在检查' : '检查更新'}</button>{update && <div className="update-result">{!update.configured ? <p>更新源尚未配置。发布仓库与签名配置完成后即可检查新版本。</p> : update.version ? <><strong>发现新版本 v{update.version}</strong><p className="release-notes">{update.body || '此版本没有附加更新说明。'}</p><button className="primary-button" onClick={() => void runUpdate()} disabled={installing || !ready || !!recovering}>{installing ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />}{installing ? updatePhase === 'installing' ? '校验完成，正在安装并重启…' : progress === null ? '正在下载并校验…' : `下载中 ${Math.round(progress)}%` : '保存并更新'}</button>{installing && <button className="text-button" disabled={updatePhase === 'installing'} onClick={() => void cancelUpdate().catch(error => notify(describeError(error), true))}>取消下载</button>}</> : <p>当前已是最新版本。</p>}</div>}</section><ModelSettings disabled={!!recovering || installing || sending} /><details className="attributions"><summary>照片与界面说明</summary><p>西湖照片来自 Wikimedia Commons：DXR（桥畔日落）与 Tyler Valentine（西湖暮色），CC BY-SA 4.0。以裁切方式展示，不能视为特定活动的现场照片。</p><a href="https://commons.wikimedia.org/wiki/File:Sunset_over_the_Zigzag_Bridge,_West_Lake,_Hangzhou_20090909_1.jpg" target="_blank" rel="noreferrer">桥畔日落来源</a><a href="https://commons.wikimedia.org/wiki/File:West_lake_twilight.jpg" target="_blank" rel="noreferrer">西湖暮色来源</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a><p>界面沿用 SuperTravel-Agent README 预览风格。真实行程使用 OpenStreetMap 底图；历史示例仍显示示意地图。地点连线仅表示访问顺序，不是导航路线。</p></details></div></Dialog>}
+    {panel === 'settings' && <Dialog title="设置与更新" onClose={() => { if (!installing && !recovering) setPanel(null) }} busy={!!recovering}><div className="settings-content"><section><h3>本地数据</h3><p>会话和行程以 JSON 文件保存在本机，应用升级不会替换这些文件。</p><div className="path-field"><FolderOpen size={17} /><span>{dataDir}</span></div><div className="button-row"><button className="secondary-button" onClick={() => void selectDataDirectory()} disabled={!ready || saving || !!recovering}>选择数据目录</button><button className="text-button" onClick={() => void connect()} disabled={loading || !!recovering}>{loading ? '连接中…' : '重新连接服务'}</button></div>{connectionError && <p className="inline-error">{connectionError}</p>}</section><TravelPreferences disabled={!!recovering || installing} />{recoverySection}<section><h3>客户端更新 <span className="version">v{version}</span></h3><p>发现新版本后由你确认下载，校验通过并保存当前内容后重启更新。</p><button className="secondary-button" onClick={() => void checkUpdate()} disabled={checking || installing || !!recovering}>{checking ? <LoaderCircle size={16} className="spin" /> : <RotateCcw size={16} />}{checking ? '正在检查' : '检查更新'}</button>{update && <div className="update-result">{!update.configured ? <p>更新源尚未配置。发布仓库与签名配置完成后即可检查新版本。</p> : update.version ? <><strong>发现新版本 v{update.version}</strong><p className="release-notes">{update.body || '此版本没有附加更新说明。'}</p><button className="primary-button" onClick={() => void runUpdate()} disabled={installing || !ready || !!recovering}>{installing ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />}{installing ? updatePhase === 'installing' ? '校验完成，正在安装并重启…' : progress === null ? '正在下载并校验…' : `下载中 ${Math.round(progress)}%` : '保存并更新'}</button>{installing && <button className="text-button" disabled={updatePhase === 'installing'} onClick={() => void cancelUpdate().catch(error => notify(describeError(error), true))}>取消下载</button>}</> : <p>当前已是最新版本。</p>}</div>}</section><ModelSettings disabled={!!recovering || installing || sending} /><details className="attributions"><summary>照片与界面说明</summary><p>西湖照片来自 Wikimedia Commons：DXR（桥畔日落）与 Tyler Valentine（西湖暮色），CC BY-SA 4.0。以裁切方式展示，不能视为特定活动的现场照片。</p><a href="https://commons.wikimedia.org/wiki/File:Sunset_over_the_Zigzag_Bridge,_West_Lake,_Hangzhou_20090909_1.jpg" target="_blank" rel="noreferrer">桥畔日落来源</a><a href="https://commons.wikimedia.org/wiki/File:West_lake_twilight.jpg" target="_blank" rel="noreferrer">西湖暮色来源</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a><p>界面沿用 SuperTravel-Agent README 预览风格。地图使用 OpenStreetMap 底图。启动时请求一次设备定位，仅用于显示地图，未获定位时默认显示北京。底图服务会收到可见区域的图块请求，位置不会写入行程或发送给模型。选择示例行程可查看示意地图。地点连线仅表示访问顺序，不是导航路线。</p></details></div></Dialog>}
     {panel === 'history' && <Dialog title="历史旅行" onClose={() => { openingTrip.current?.abort(); setPanel(null) }}><div className="history-list">{recoveryOptions.length > 0 && <button className="recovery-notice" onClick={() => setPanel('settings')}>有 {recoveryOptions.length} 个会话无法读取，前往设置查看恢复选项。</button>}{history.length === 0 ? <div className="empty-state"><History size={34} /><h3>旅行，从这里留下足迹</h3><p>保存第一份行程后，下次打开就能继续。</p><button className="primary-button" disabled={!ready || saving || !!recovering} onClick={() => void persist().then(() => notify('第一份行程已保存。')).catch(error => notify(describeError(error), true))}>保存当前行程</button></div> : history.map(item => <button className="history-item" key={item.id} disabled={saving || !!recovering} onClick={() => void openHistory(item.id)}><span className="history-icon"><Map size={22} /></span><span><strong>{item.title}</strong><small>{new Date(item.updated_at).toLocaleString('zh-CN')} · 本地会话</small></span>{current?.id === item.id ? <span className="current-label">当前</span> : <ChevronRight size={18} />}</button>)}</div></Dialog>}
     {panel === 'new' && <Dialog title="开始一段新旅程" onClose={() => setPanel(null)}><div className="new-trip-content"><p>先给这段旅程取个名字。</p><label className="field-label">会话名称<input autoFocus maxLength={80} value={newTitle} onChange={event => setNewTitle(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void newConversation() }} /></label><p className="muted-note">创建空白会话，再告诉旅伴国内目的地、1～7 天行程和你的偏好。</p><button className="primary-button" disabled={!ready || !newTitle.trim() || saving || !!recovering || applying || !!locating} onClick={() => void newConversation()}><Plus size={17} />创建本地会话</button></div></Dialog>}
     {panel === 'edit' && day && <Dialog className={routeAction ? 'dialog--route-comparison' : ''} title={placePicker?.lodging ? '安排住宿' : placePicker ? placePicker.activity ? '替换地点' : '新增地点' : activityAction ? activityAction.kind === 'move' ? '移动活动' : '删除活动' : transportAction ? (transportAction.leg ? '本段交通方式' : '整程交通方式') : routeAction ? '比较公交方案' : '编辑当天行程'} onClose={() => { if (placePicker || activityAction || transportAction || routeAction) closeEditorAction(); else setPanel(null) }} wide busy={applying || !!locating || preparingPlace || placeSaving}><div className="edit-content">

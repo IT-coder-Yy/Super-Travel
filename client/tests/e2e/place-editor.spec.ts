@@ -104,6 +104,7 @@ test('真实形状选点：新增、替换、时长、正式隔离、应用与�
   await localApp.restart();
   await page.reload();
   await expect(page.locator('.activity-heading')).toHaveCount(3);
+  await page.getByRole('button', { name: '查看行程', exact: true }).click();
   await expect(page.locator('.real-map-marker')).toHaveCount(3);
   expect((await trip.read()).data.days).toEqual(saved.data.days);
   expect(errors).toEqual([]);
@@ -280,7 +281,9 @@ for (const [width, height] of [[390, 844], [960, 640], [1440, 960]]) {
       expect(saved.data.trip.lodging.routes['2'].departure.fromPlaceId).toBe('baidu:hotel-west');
       await expect(page.locator('.activities .lodging-leg')).toContainText('约 12:13 抵达住处');
       await expect(page.locator('.trip-cost-summary')).toContainText('房费 ¥128.05');
-      await expect(button('查看住宿湖畔酒店')).toHaveCount(1);
+      await expect(button('查看住宿湖畔酒店')).toHaveCount(0);
+      await button('查看行程').click();
+      await expect(button('查看住宿湖畔酒店')).toBeInViewport();
       await localApp.restart();
       await page.reload();
       await page.getByRole('tab', { name: '第 2 天' }).click();

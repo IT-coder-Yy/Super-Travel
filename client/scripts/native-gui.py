@@ -134,6 +134,11 @@ class WebView:
         self.log = (self.output / "native-app.log").open("a", encoding="utf-8")
         env = {**os.environ, "TAURI_WEBDRIVER_PORT": str(number)}
         self.process = subprocess.Popen([str(self.binary)], cwd=self.binary.parent, env=env, stdout=self.log, stderr=self.log)
+        if sys.platform == "linux":
+            # GTK 的弹窗在 WebView 之外。只操作本次启动的窗口，验证关闭弹窗后的北京视角。
+            run("xdotool", "search", "--all", "--sync", "--onlyvisible", "--pid", self.process.pid,
+                "--name", "^位置权限$", "windowfocus", "--sync", timeout=45)
+            run("xdotool", "key", "Escape", timeout=5)
         def driver_ready():
             self.driver_status = self.request("/status")
             return self.driver_status.get("ready") is True
@@ -208,11 +213,27 @@ class WebView:
             return rect.width > 0 && rect.height > 0 && style.visibility === 'visible' && style.display !== 'none';
         """), "opening animation ends and workspace is visible", 45)
 
+    def loaded_tiles(self):
+        return self.js("""
+            return [...document.querySelectorAll('.real-map .leaflet-tile-loaded')].filter(tile => {
+                let canvas = tile;
+                if (tile instanceof HTMLImageElement) {
+                    if (!tile.complete || !tile.naturalWidth) return false;
+                    canvas = document.createElement('canvas');
+                    canvas.width = tile.naturalWidth;
+                    canvas.height = tile.naturalHeight;
+                    canvas.getContext('2d').drawImage(tile, 0, 0);
+                }
+                if (!canvas.width || !canvas.height) return false;
+                // A solid background is drawn even when the renderer has no map features.
+                const rgba = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+                return new Uint32Array(rgba.buffer).some((pixel, _, pixels) => pixel !== pixels[0]);
+            }).length;
+        """)
+
     def map_loaded(self):
-        wait(lambda: self.js("""
-            return !document.querySelector('.real-map-status') &&
-                [...document.querySelectorAll('.real-map img.leaflet-tile-loaded')].some(tile => tile.complete && tile.naturalWidth > 0);
-        """), "real map tiles load without loading/error overlay", 45)
+        wait(lambda: self.js("return !document.querySelector('.real-map-status')") and self.loaded_tiles(),
+             "real map tiles load without loading/error overlay", 45)
 
     def screenshot(self, name):
         self.workspace_visible()
@@ -222,7 +243,7 @@ class WebView:
         assert width >= 900 and height >= 600, (width, height)
         path = self.output / name
         path.write_bytes(data)
-        tiles = self.js("return [...document.querySelectorAll('.real-map img.leaflet-tile-loaded')].filter(tile => tile.complete && tile.naturalWidth > 0).length")
+        tiles = self.loaded_tiles()
         return {"file": name, "sha256": sha(path), "width": width, "height": height, "workspaceVisible": True, "mapTilesLoaded": tiles}
 
 
@@ -255,6 +276,9 @@ def business(view, fixture, report):
     view.start()
     report["capabilities"] = view.capabilities
     report["url"] = view.command("/url")
+    if sys.platform == "linux":
+        view.contains(".location-line", "北京 · 默认视角")
+        checks.append("linux_dismiss_location_prompt_shows_beijing")
     view.button("设置与更新")
     data_dir = Path(view.text(".path-field span"))
     view.contains("body", "密钥保存在操作系统凭据库")
@@ -306,6 +330,8 @@ def business(view, fixture, report):
     send("生成固定行程，杭州两天")
     view.contains(".activity-heading", "固定测试公园")
     view.contains('[aria-label="Agent 任务进度"]', "任务已完成")
+    assert not view.js("return !!document.querySelector('.real-map-marker')")
+    view.button("查看行程")
     wait(lambda: view.js("return document.querySelectorAll('.real-map-marker').length") == 2, "two native map markers")
     view.click('[role="tab"]', 2)
     view.click('[role="tab"]', 1)
@@ -360,6 +386,8 @@ def business(view, fixture, report):
     view.contains(".activity-heading", "固定测试花园")
     view.contains('[aria-label="行程费用"]', "¥12.50")
     assert saved()["data"] == before_restart["data"]
+    assert not view.js("return !!document.querySelector('.real-map-marker')")
+    view.button("查看行程")
     wait(lambda: view.js("return document.querySelectorAll('.real-map-marker').length") == 2, "map restored after native restart")
     view.map_loaded()
     screenshots.append(view.screenshot("05-restored.png"))

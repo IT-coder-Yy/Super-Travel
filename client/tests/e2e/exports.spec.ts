@@ -68,12 +68,14 @@ test('正式导出隔离草稿候选与聊天，下载等于固定预览，重�
   let requests = 0;
   page.on('request', request => { if (request.url().endsWith('/trip/export')) requests++; });
   await openExport(page);
+  await expect(page.getByLabel('导出格式', { exact: true })).toHaveCSS('font-family', /^["']?Yozai Regular/);
   await screenshots(page, 'choice');
   const response = page.waitForResponse(response => response.url().endsWith('/trip/export') && response.status() === 200);
   await page.getByRole('button', { name: '导出已保存正式版', exact: true }).click();
   const snapshot = await (await response).json();
   const preview = page.getByLabel('Markdown 预览', { exact: true });
   await expect(preview).toHaveText(snapshot.markdown, { useInnerText: false });
+  await expect(preview).toHaveCSS('font-family', /monospace/);
   expect(await preview.textContent()).toBe(snapshot.markdown);
   await expect(preview).toBeFocused();
   expect(snapshot.markdown).toContain('正式备注：上午到达');
