@@ -86,6 +86,28 @@ test('重开旧行程停留在设备位置，选日期后才切换，返回位�
   expect(writes.join('')).not.toMatch(/31\.230416|121\.473701/)
 })
 
+test('同一位置的末站和住宿可以分别点击', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  const day = fixture.data.days[0]
+  const place = day.activities[1].place
+  const data = { ...fixture.data, days: [day, { ...day, day: 2, activities: [] }],
+    trip: { ...fixture.data.trip, lodging: { place } } }
+  await page.route(`**/api/conversations/${fixture.id}`, route => route.fulfill({ json: { ...fixture, data } }))
+  await page.goto('/')
+  await page.getByRole('button', { name: '查看行程', exact: true }).click()
+  const last = page.getByRole('button', { name: '查看' + place.name, exact: true })
+  await last.click()
+  await expect(last).toHaveClass(/is-selected/)
+  await page.getByRole('button', { name: '查看住宿' + place.name }).click()
+  const popup = page.locator('.leaflet-popup-content')
+  await expect(popup).toContainText(place.address)
+  await popup.click({ position: { x: 4, y: 8 }, trial: true })
+  await page.locator('.leaflet-popup-close-button').click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: '查看住宿' + place.name }).click()
+  await expect(popup).toBeInViewport({ ratio: 1 })
+})
+
 test('小窗查看行程时收起旅伴对话，保留输入且每个地点都可点击', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 640 })
   const agent = { status: 'completed', preference_summary: '每天步行两公里以内，下午留出休息时间。', plan: ['查询地点'] }

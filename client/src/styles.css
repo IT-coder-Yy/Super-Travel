@@ -257,7 +257,7 @@ code,pre,kbd,samp{font-size-adjust:none;font-family:ui-monospace,SFMono-Regular,
 .lodging-leg svg{flex-shrink:0;color:var(--blue)}
 .lodging-leg .trip-leg{margin:0;padding:0}
 .lodging-actions{flex-wrap:wrap;gap:6px}
-.real-map-marker.is-lodging .real-map-marker-number{border-radius:10px;background:#8d491d}
+.real-map-marker.is-lodging>div{--pin:#8d491d}
 .transport-action .field-label{font-size:12px}
 .transport-impact{margin-top:22px;padding-top:18px;border-top:1px solid var(--line);font-size:12px;line-height:1.8;overflow-wrap:anywhere}
 .transport-impact p{margin-top:8px;color:var(--muted)}

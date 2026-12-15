@@ -50,22 +50,25 @@ export function RealMap({ days, lodging, activities, selected, zoom, layers, onS
   // 空白日只借用整趟行程的范围，不显示其他日期的标记。
   const area = showTrip && !located.some(point => point.id !== null)
     ? [...days.flatMap(day => day.activities).filter(isLocated), ...located] : located
-  const view = useRef({ area, position, showTrip })
-  view.current = { area, position, showTrip }
+  // 同坐标只错开图标，地理坐标和行程数据保持不变。
+  const stayOffset = showTrip && lodging && activities.some(({ place }) =>
+    place?.latitude === lodging.latitude && place.longitude === lodging.longitude) ? markerSize + 6 : 0
+  const view = useRef({ area, position, showTrip, stayOffset })
+  view.current = { area, position, showTrip, stayOffset }
   const boundsKey = showTrip ? area.map(activity => `${activity.id}:${activity.place!.latitude}:${activity.place!.longitude}`).join('|') : ''
 
-  function padding() {
+  function padding(offset = view.current.stayOffset) {
     const size = map.current!.getSize()
     // 给日期栏、行程卡片、聊天框和水滴标记留出空间。
     if (window.innerWidth <= 760) {
-      return { paddingTopLeft: L.point(34, 250), paddingBottomRight: L.point(Math.min(175, size.x / 2), 166) }
+      return { paddingTopLeft: L.point(34 + offset, 250), paddingBottomRight: L.point(Math.min(175, size.x / 2), 166) }
     }
     const compact = window.innerWidth <= 1060
     const chatTop = document.querySelector('.companion-area')!.getBoundingClientRect().top
     const bottom = container.current!.getBoundingClientRect().bottom - chatTop
     const top = 116
     return {
-      paddingTopLeft: L.point(compact ? 374 : Math.min(430, size.x * .39), top),
+      paddingTopLeft: L.point((compact ? 374 : Math.min(430, size.x * .39)) + offset, top),
       paddingBottomRight: L.point(compact ? 224 : 290, Math.min(bottom + 16, size.y - top - markerSize)),
     }
   }
@@ -131,19 +134,21 @@ export function RealMap({ days, lodging, activities, selected, zoom, layers, onS
     if (!showTrip) return
     located.forEach(activity => {
       const id = activity.id
+      const offset = id === null ? stayOffset : 0
       const icon = document.createElement('div')
       const number = document.createElement('span')
       number.className = 'real-map-marker-number'
       number.textContent = id === null ? '住' : String(activities.findIndex(item => item.id === id) + 1)
       icon.append(number)
-      if (layers) {
+      if (layers && !offset) {
         const label = document.createElement('span')
         label.className = 'real-map-marker-label'
         label.textContent = activity.title
         icon.append(label)
       }
       const marker = L.marker([activity.place!.latitude, activity.place!.longitude], {
-        icon: L.divIcon({ html: icon, className: `real-map-marker ${id === null ? 'is-lodging' : id === selected ? 'is-selected' : ''}`, iconSize: [markerSize, markerSize], iconAnchor: [markerSize / 2, 42] }),
+        icon: L.divIcon({ html: icon, className: `real-map-marker ${id === null ? 'is-lodging' : id === selected ? 'is-selected' : ''}`, iconSize: [markerSize, markerSize],
+          iconAnchor: [markerSize / 2 + offset, 42], popupAnchor: [-offset, -42] }),
         title: activity.title, zIndexOffset: id === selected ? 1000 : 0,
       }).addTo(group)
       const element = marker.getElement()!
@@ -151,7 +156,14 @@ export function RealMap({ days, lodging, activities, selected, zoom, layers, onS
         const info = document.createElement('div')
         info.textContent = [activity.title, activity.place?.address].filter(Boolean).join(' · ')
         element.setAttribute('aria-label', '查看住宿' + activity.title)
-        marker.bindPopup(info)
+        marker.bindPopup(() => {
+          // 打开时按当前窗口给行程卡、右侧工具和弹窗边距留位。
+          const { paddingTopLeft } = padding(0)
+          const { options } = marker.getPopup()!
+          options.autoPanPaddingTopLeft = paddingTopLeft
+          options.maxWidth = Math.min(300, map.current!.getSize().x - paddingTopLeft.x - 120)
+          return info
+        }, { autoPanPaddingBottomRight: [72, 16] })
         return
       }
       marker.on('click', () => select.current(id))
