@@ -27,7 +27,7 @@ import { DayRouteSelection, type MatchesDayRoute } from './components/DayRouteSe
 import { ConversationReload } from './components/ConversationReload'
 import { CandidatePool } from './components/CandidatePool'
 import { CandidateAction } from './components/CandidateAction'
-import { clearInvalidRoutes, firstRouteConflict, formatCost, formatTime, minutes, knownCosts, legTransportMode, transportModes, tripOverview } from './tripDetails'
+import { activityMinutes, clearInvalidRoutes, firstRouteConflict, formatCost, formatTime, minutes, knownCosts, legTransportMode, transportModes, tripOverview } from './tripDetails'
 import { ModelSettings } from './components/ModelSettings'
 import { TravelPreferences } from './components/TravelPreferences'
 import appIcon from './assets/app-icon.svg'
@@ -39,7 +39,6 @@ type CandidateActionState = { kind: 'insert' | 'delete'; conversation: Conversat
 type RouteComparisonState = TransportLeg & { conversation: ConversationSummary }
 type TransportActionState = { conversation: ConversationSummary; leg?: TransportLeg }
 type ActivityActionState = { kind: 'move' | 'delete'; conversation: ConversationSummary; activity: Activity; initialTargetIndex?: number; initialTargetDay?: number }
-const activityMinutes = (activity: Activity) => Number(activity.duration.match(/^约 (\d+) 分钟$/)?.[1] ?? 60)
 const describeError = (error: unknown) => error instanceof Error ? error.message : '操作没有完成，请重试。'
 
 export default function App() {
@@ -360,7 +359,7 @@ export default function App() {
       const currentDay = dataRef.current.draft.find(item => item.day === targetDay)
       if (!currentDay) throw new Error('这一天已变化，请重新打开编辑。')
       const last = currentDay.activities.at(-1)
-      const end = last ? minutes(last.time) + activityMinutes(last) + 30 : 9 * 60
+      const end = last ? minutes(last.time) + activityMinutes(last, 60) + 30 : 9 * 60
       const start = Math.min(23 * 60, Math.ceil(end / 15) * 15)
       const initialTime = formatTime(start)
       setPlacePicker({ lodging, conversation: { ...current }, day: targetDay, activity: activity ? structuredClone(activity) : undefined, initialTime: restore?.visit.time ?? initialTime, restore })
@@ -981,7 +980,7 @@ export default function App() {
             <div className="editor-inline"><label className="field-label">时间<input id={'time-' + activity.id} type={trip ? 'text' : 'time'} placeholder="HH:mm" value={invalidInputs['time:' + activity.id] ?? activity.time} aria-invalid={invalidInputs['time:' + activity.id] !== undefined || undefined} aria-describedby={invalidInputs['time:' + activity.id] !== undefined ? 'time-error-' + activity.id : undefined} onChange={event => editActivityTime(activity, event.target.value)} /></label><label className="field-label name-field">地点<input maxLength={60} value={activity.title} onChange={event => editActivity(activity.id, { title: event.target.value })} /></label></div>
             {invalidInputs['time:' + activity.id] !== undefined && <p className="inline-error editor-time-error" id={'time-error-' + activity.id} role="alert">请按 15 分钟填写时间，例如 09:30。已保存的时间为 {activity.time}。</p>}
             {editError.activityId === activity.id && editorError}
-            {trip && <div className="field-label duration-field"><label htmlFor={'duration-' + activity.id}>停留时长</label><select id={'duration-' + activity.id} value={activityMinutes(activity)} onChange={event => editActivity(activity.id, { duration: '约 ' + event.target.value + ' 分钟' })}>{Array.from(new Set([activityMinutes(activity), ...Array.from({ length: 48 }, (_, index) => (index + 1) * 15)])).sort((a, b) => a - b).map(minutes => <option key={minutes} value={minutes}>{minutes} 分钟{minutes % 15 ? '（原值）' : ''}</option>)}</select></div>}
+            {trip && <div className="field-label duration-field"><label htmlFor={'duration-' + activity.id}>停留时长</label><select id={'duration-' + activity.id} value={activityMinutes(activity, 60)} onChange={event => editActivity(activity.id, { duration: '约 ' + event.target.value + ' 分钟' })}>{Array.from(new Set([activityMinutes(activity, 60), ...Array.from({ length: 48 }, (_, index) => (index + 1) * 15)])).sort((a, b) => a - b).map(minutes => <option key={minutes} value={minutes}>{minutes} 分钟{minutes % 15 ? '（原值）' : ''}</option>)}</select></div>}
             {trip && <label className="preference-enabled"><input type="checkbox" checked={!!activity.fixedStart} onChange={event => editActivity(activity.id, { fixedStart: event.target.checked })} />预约固定</label>}
             {trip && <div className="booking-tickets">
               {ticketsFor(activity).map(item => <button key={item.id} type="button" className="text-button" disabled={!ready || hasInvalidInput} onClick={() => setBookingEditor({ id: item.id, activity, ticket: item })}>

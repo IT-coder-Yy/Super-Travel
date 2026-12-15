@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, BookmarkPlus, LoaderCircle, Trash2 } from 'lucide-react'
 import { previewTripActivityDeletion } from '../api'
-import { formatTime, minutes } from '../tripDetails'
+import { activityMinutes, formatTime, minutes } from '../tripDetails'
 import type { Activity, ActivityDeletePreview, ActivityMove, ConversationSummary, TripDay } from '../types'
 
 type Props = {
@@ -18,9 +18,8 @@ type Props = {
 
 function moveSlot(activity: Activity, others: Activity[], index: number) {
   const before = others[index - 1], after = others[index]
-  const duration = (item: Activity) => Number(item.duration.match(/^约 (\d+) 分钟$/)?.[1])
-  const start = before ? minutes(before.time) + duration(before) : 0
-  const end = (after ? minutes(after.time) : 1440) - duration(activity)
+  const start = before ? minutes(before.time) + activityMinutes(before) : 0
+  const end = (after ? minutes(after.time) : 1440) - activityMinutes(activity)
   const original = minutes(activity.time), fits = original >= start && original <= end
   const first = Math.ceil(start / 15) * 15, last = Math.floor(end / 15) * 15
   if (!Number.isFinite(first + last)) return null

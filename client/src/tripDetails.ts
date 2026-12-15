@@ -10,13 +10,18 @@ export const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(
 export const formatTime = (value: number) => String(Math.floor(value / 60)).padStart(2, '0') + ':' + String(value % 60).padStart(2, '0')
 export const formatCost = (amountFen: number) => `¥${(amountFen / 100).toFixed(2)}`
 
+export function activityMinutes(activity?: Pick<Activity, 'duration'>, fallback = NaN) {
+  const match = activity?.duration.match(/^约\s+(\d+(?:\.\d+)?)\s+(分钟|小时)$/)
+  return match ? Number(match[1]) * (match[2] === '小时' ? 60 : 1) : fallback
+}
+
 export function legTransportMode(activity: Activity, defaultMode?: TripRoute['mode'] | null) {
   return activity.incomingTransportOverride?.mode ?? defaultMode ?? 'walking'
 }
 
 export function routeDetails(previous: Activity | undefined, activity: Activity, defaultMode?: TripRoute['mode']) {
   if (!previous) return null
-  const gap = minutes(activity.time) - minutes(previous.time) - Number(previous.duration.match(/^约 (\d+) 分钟$/)?.[1])
+  const gap = minutes(activity.time) - minutes(previous.time) - activityMinutes(previous)
   return connectionDetails(previous.place, activity.place, activity.incomingRoute, legTransportMode(activity, defaultMode), gap)
 }
 

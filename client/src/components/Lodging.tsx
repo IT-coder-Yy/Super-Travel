@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { BedDouble, Check } from 'lucide-react'
 import type { ConversationSummary, LodgingEdit, PlaceSearchResult, TripDay, TripMeta } from '../types'
-import { connectionDetails, formatCost, formatTime, minutes } from '../tripDetails'
+import { activityMinutes, connectionDetails, formatCost, formatTime, minutes } from '../tripDetails'
 import { visitDate } from './BookingDifference'
 import { PlaceSearch } from './PlacePicker'
 import { ActivityCostInput } from './ActivityCostInput'
@@ -20,7 +20,7 @@ export function LodgingLeg({ trip, day, direction }: { trip: TripMeta; day: Trip
   const place = stay.place
   const same = place.id === stop?.place?.id
   const leg = connectionDetails(leaving ? place : stop?.place, leaving ? stop?.place : place, stay.routes?.[day.day]?.[direction], trip.transportMode ?? 'walking')
-  const time = stop && leg.duration != null ? minutes(stop.time) + (leaving ? -leg.duration : Number(stop.duration.split(' ')[1]) + leg.duration) : null
+  const time = stop && leg.duration != null ? minutes(stop.time) + (leaving ? -leg.duration : activityMinutes(stop) + leg.duration) : null
   const label = leaving ? '从住宿出发' : '抵达住处'
   return <div className="lodging-leg">
     <strong><BedDouble size={16} />{time != null && time >= 0 && time <= 1440 && !same && `约 ${formatTime(time)} `}{stop ? label : '住宿'} · {place.name}</strong>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, LoaderCircle, MapPin, Search } from 'lucide-react'
 import { searchTripPlaces } from '../api'
+import { activityMinutes } from '../tripDetails'
 import type { Activity, BookingDraftChange, ConversationSummary, PlaceCategory, PlaceSelection, PlaceSearchResult } from '../types'
 
 type Props = {
@@ -94,8 +95,8 @@ export function PlacePicker({ candidate = false, conversation, day, destination,
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [time, setTime] = useState(activity?.time ?? initialTime)
-  const originalDuration = activity?.duration.match(/^约 (\d+) 分钟$/)?.[1]
-  const [duration, setDuration] = useState(originalDuration ?? '60')
+  const originalDuration = String(activityMinutes(activity, 60))
+  const [duration, setDuration] = useState(originalDuration)
   const [description, setDescription] = useState(activity?.description ?? '')
   const savingRef = useRef(false)
 
