@@ -30,6 +30,8 @@
 @media(max-width:1250px){.workspace--real .intro{width:326px}.workspace--real .day-tabs{left:374px;max-width:calc(100% - 459px)}.workspace--empty .intro{width:570px}}
 @media(max-height:760px) and (min-width:761px){.workspace--real .intro{top:18px;padding:12px 15px}.workspace--real:not(.workspace--empty) .intro h1{font-size:23px}.workspace--real .itinerary-card{top:145px}.day-cover--real{min-height:75px}.workspace--empty .intro{top:12%;padding:0}.workspace--empty .companion-area{bottom:12%}
   .agent-progress + .chat-history .chat-messages{max-height:clamp(110px,100dvh - 475px,180px)}
+  /* 矮窗口的行程地图上只展开三行计划，其余步骤在列表内滚动。 */
+  .workspace--real:not(.workspace--empty) .agent-progress ol{max-height:5.4em;margin-block:4px 0}
 }
 @media(min-width:761px){.real-map~.map-footer{right:396px}}
 @media(min-width:761px) and (max-width:1060px){
@@ -151,6 +153,9 @@
 .home-booking-groups button:hover,.home-booking-groups button:focus-visible{background:#e9f2ff}
 @media(min-width:761px) and (max-height:900px){
   .home-bookings{max-height:116px;padding-block:4px}
+  /* 预约提醒还会占用地图上方的空间，展开计划时暂时让出快捷提示的位置。 */
+  .home-bookings ~ .workspace--real:not(.workspace--empty) .agent-progress:has(details[open]) ~ .travel-tip{display:none}
+  .home-bookings ~ .workspace--real:not(.workspace--empty) .agent-progress ol{max-height:3.6em;margin-block:4px 0}
   .home-booking-groups section{display:grid;align-content:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));column-gap:16px}
   .home-booking-groups h3{grid-column:1/-1}
   .home-bookings ~ .workspace--real .intro{top:10px;padding-block:8px}

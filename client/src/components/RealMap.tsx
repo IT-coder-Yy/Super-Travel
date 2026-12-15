@@ -6,6 +6,7 @@ import { mountMapTiles, type TileStatus } from './mapTiles'
 import './RealMap.css'
 
 const beijing: L.LatLngTuple = [39.916, 116.39]
+const markerSize = 34
 
 export function useMapLocation() {
   const [position, setPosition] = useState<L.LatLngTuple>()
@@ -59,9 +60,10 @@ export function RealMap({ days, activities, selected, zoom, layers, onSelect, fi
     const compact = window.innerWidth <= 1060
     const chatTop = document.querySelector('.companion-area')!.getBoundingClientRect().top
     const bottom = container.current!.getBoundingClientRect().bottom - chatTop
+    const top = 116
     return {
-      paddingTopLeft: L.point(compact ? 374 : Math.min(430, size.x * .39), 116),
-      paddingBottomRight: L.point(compact ? 224 : 290, Math.min(bottom + 8, size.y * .65)),
+      paddingTopLeft: L.point(compact ? 374 : Math.min(430, size.x * .39), top),
+      paddingBottomRight: L.point(compact ? 224 : 290, Math.min(bottom + 16, size.y - top - markerSize)),
     }
   }
 
@@ -74,6 +76,7 @@ export function RealMap({ days, activities, selected, zoom, layers, onSelect, fi
       instance.fitBounds(L.latLngBounds(points), { ...padding(), maxZoom: 15, animate: false })
     } else if (!showTrip || instance.getZoom() === undefined) {
       instance.setView(position ?? beijing, 15, { animate: false })
+      if (position) instance.panInside(position, { ...padding(), animate: false })
     }
     moved.current = false
   }
@@ -87,11 +90,16 @@ export function RealMap({ days, activities, selected, zoom, layers, onSelect, fi
     fit()
     markers.current = L.layerGroup().addTo(instance)
     instance.on('movestart', () => { moved.current = true })
-    const observer = new ResizeObserver(() => {
-      instance.invalidateSize({ animate: false })
-      if (view.current.showTrip) fit()
+    const companion = document.querySelector('.companion-area')!
+    const observer = new ResizeObserver(entries => {
+      const resized = entries.some(entry => entry.target === container.current)
+      // 展开计划时重新取景，聊天或手动拖动、缩放时保持当前视角。
+      const refit = !moved.current && !companion.querySelector('.chat-history')
+      if (resized) instance.invalidateSize({ animate: false })
+      if (refit || (resized && view.current.showTrip)) fit()
     })
     observer.observe(container.current!)
+    observer.observe(companion)
     return () => {
       observer.disconnect()
       instance.remove()
@@ -132,7 +140,7 @@ export function RealMap({ days, activities, selected, zoom, layers, onSelect, fi
         icon.append(label)
       }
       const marker = L.marker([activity.place!.latitude, activity.place!.longitude], {
-        icon: L.divIcon({ html: icon, className: `real-map-marker ${activity.id === selected ? 'is-selected' : ''}`, iconSize: [34, 34], iconAnchor: [17, 42] }),
+        icon: L.divIcon({ html: icon, className: `real-map-marker ${activity.id === selected ? 'is-selected' : ''}`, iconSize: [markerSize, markerSize], iconAnchor: [markerSize / 2, 42] }),
         title: activity.title, zIndexOffset: activity.id === selected ? 1000 : 0,
       }).addTo(group).on('click', () => select.current(activity.id))
       const element = marker.getElement()!
