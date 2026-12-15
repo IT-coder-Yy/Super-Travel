@@ -1,4 +1,5 @@
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 import json
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
@@ -100,6 +101,27 @@ def test_selection_requires_a_multi_day_trip_and_current_lodging_lookup(app):
         assert set(switched["data"]["draftTrip"]["lodging"]) == {"place"}
 
 
+def test_rate_change_rechecks_expired_transfer_before_applying(app):
+    tools = app.state.agents.tools = HotelMaps()
+    route = tools.route_result["structuredContent"]["result"]["routes"][0]
+    with TestClient(app) as client:
+        doc = setup_document(client)
+        doc["data"]["draft"][0]["activities"][-1]["time"] = "22:45"
+        route["duration"] = 600
+        saved = post(client, choose(client, save(client, doc, doc["data"]).json()), "apply").json()
+
+        def expire(data):
+            data["trip"]["lodging"]["routes"]["1"]["return"]["queriedAt"] = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
+        old = app.state.store.mutate(UUID(saved["id"]), expire).model_dump(mode="json")
+        draft = post(client, old, "lodging", nightly_cost_fen=22000).json()
+        tools.calls.clear()
+        route["duration"] = 1800
+        failure = post(client, draft, "apply")
+        assert failure.status_code == 422 and failure.json()["detail"]["code"] == "trip_transfer_conflict"
+        assert "还差 15 分钟" in failure.json()["detail"]["message"]
+        assert len(tools.calls) == 1 and read(app, draft) == draft
+
+
 def test_recheck_only_moved_boundaries_and_changed_mode(app):
     tools = app.state.agents.tools = HotelMaps()
     with TestClient(app) as client:
@@ -168,6 +190,7 @@ def test_overnight_transfer_conflict_keeps_draft_and_formal(app, day, time, acti
         chosen = choose(client, save(client, original, original["data"]).json())
         failure = post(client, chosen, "apply")
         assert failure.status_code == 422 and failure.json()["detail"]["activity_id"] == activity
+        assert "还差 13 分钟" in failure.json()["detail"]["message"]
         assert "跨日" in failure.json()["detail"]["message"] and read(app, chosen) == chosen
 
 

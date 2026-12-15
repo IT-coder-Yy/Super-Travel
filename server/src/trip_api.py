@@ -175,10 +175,10 @@ def _inherit_trip_fields(before, after, error_type):
             raise error_type(422, "lodging_invalid", "住宿地点、房费或接驳记录格式不正确。") from None
 
 
-def _route_meta(meta):
-    # Changes to the calendar date or user-entered rate do not require new map queries.
+def _route_meta(meta, *, ignore_rate=False):
+    # Autosave may edit the rate, but applying that edit must still check route freshness.
     result = {**meta, "departureDate": None}
-    if lodging := meta.get("lodging"):
+    if ignore_rate and (lodging := meta.get("lodging")):
         result["lodging"] = {**lodging, "nightlyCost": None}
     return result
 
@@ -233,7 +233,7 @@ def guard_trip_write(previous, proposed, error_type):
     _inherit_trip_fields(base_meta, draft_meta, error_type)
     if draft_meta is not None and draft_meta not in (previous.get("draftTrip"), previous.get("trip")):
         if (not has_draft(proposed) or not isinstance(base_meta, dict) or not isinstance(draft_meta, dict)
-                or _route_meta(base_meta) != _route_meta(draft_meta)):
+                or _route_meta(base_meta, ignore_rate=True) != _route_meta(draft_meta, ignore_rate=True)):
             raise error_type(422, "trip_protected", "草稿目的地需要由规划 Agent 确认。")
         try:
             TripMeta.model_validate(draft_meta)
@@ -329,9 +329,14 @@ async def refresh_routes(tools, days, destination, transport_mode="walking", lod
             old = (lodging.get("routes") or {}).get(day, {}).get(key)
             route = await resolve(old, origin, target, transport_mode)
             routes.setdefault(day, {})[key] = route
-            if route["status"] == "verified" and not 0 <= lodging_time(stop, key, route["durationMinutes"]) <= 1440:
+            if route["status"] != "verified":
+                continue
+            time = lodging_time(stop, key, route["durationMinutes"])
+            if not 0 <= time <= 1440:
                 action = "从住宿出发" if key == "departure" else "返回住宿"
-                raise TripTimingError(f"第 {day} 天{action}至少需要 {route['durationMinutes']} 分钟，会跨日，请调整{stop['title']}的时段。", stop["id"])
+                missing = max(-time, time - 1440)
+                raise TripTimingError(f"第 {day} 天{action}至少需要 {route['durationMinutes']} 分钟，还差 {missing} 分钟，"
+                                      f"会跨日，请调整{stop['title']}的时段。", stop["id"])
         lodging["routes"] = routes
     # An earlier choice may have expired while another leg was being queried.
     check_selected_routes_fresh(days, transport_mode)
