@@ -17,8 +17,8 @@ function fixtureDay(day: number, count: number): TripDay {
 
 async function tabTo(page: Page, target: Locator) {
   await expect(target).toBeEnabled()
-  const limit = await page.locator('button, input, textarea, select, summary, a[href], [tabindex]').count() + 2
-  for (let i = 0; i < limit && !await target.evaluate(el => el === document.activeElement); i++) {
+  const controls = page.locator('button, input, textarea, select, summary, a[href], [tabindex]')
+  for (let i = 0; i < await controls.count() + 2 && !await target.evaluate(el => el === document.activeElement); i++) {
     await page.keyboard.press('Tab')
   }
   await expect(target).toBeFocused()
