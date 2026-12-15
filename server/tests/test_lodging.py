@@ -92,6 +92,9 @@ def test_selection_requires_a_multi_day_trip_and_current_lodging_lookup(app):
         newer = save(client, doc, doc["data"]).json()
         assert post(client, newer, "lodging", selection_id=key).status_code == 409
         chosen = choose(client, newer, nightly_cost_fen=1)
+        results = search(client, chosen, category="住宿").json()["results"]
+        assert [item["is_current"] for item in results] == [True, False]
+        assert post(client, chosen, "lodging", selection_id=results[0]["selection_id"]).json() == chosen
         for patch in ({"place": chosen["data"]["days"][0]["activities"][0]["place"]},
                       {"nightlyCost": {"amountFen": True, "currency": "CNY", "source": "user"}}, {"routes": {}}):
             forged = deepcopy(chosen["data"])

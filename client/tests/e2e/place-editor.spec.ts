@@ -198,7 +198,7 @@ test('旧草稿非整刻时间可保留，新的人工时间仍要求15分钟', 
   expect(saved.data.days[0].activities[0].duration).toBe('约 55 分钟');
 });
 
-test('住宿搜索能重试，换店清空房费，其他窗口改价时保留输入并允许重读', async ({ page, localApp }) => {
+test('住宿搜索能重试，同店保留房费，换店清空，其他窗口改价时保留输入并允许重读', async ({ page, localApp }) => {
   const trip = await createTrip(page, localApp);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await button('编辑当天行程').click();
@@ -217,6 +217,13 @@ test('住宿搜索能重试，换店清空房费，其他窗口改价时保留�
   await page.getByLabel('整程接驳方式').selectOption('driving');
   await expect(page.getByRole('dialog')).toContainText('往返住处也会改用驾车');
   await button('返回编辑').click();
+  await button('修改住宿').click();
+  await expect(price).toHaveValue('220');
+  await query.fill('湖畔酒店');
+  await query.press('Enter');
+  await page.getByRole('radio', { name: /西岸店/ }).check();
+  await expect(price).toHaveValue('220');
+  await button('保存住宿到草稿').click();
   await button('修改住宿').click();
   await expect(price).toHaveValue('220');
   await query.fill('湖畔酒店');

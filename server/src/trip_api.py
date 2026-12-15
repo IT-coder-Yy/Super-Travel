@@ -836,6 +836,9 @@ def trip_router(agents, store, error_type):
             raise error_type(409, "booking_restore_invalid", "只能补回已移除的活动，候选活动可从候选池排回。")
         return ticket
 
+    def same_lodging(stay, place):
+        return bool(stay and stay["place"]["id"] == place["id"])
+
     @router.post("/{identifier}/trip/places/search")
     async def search_places(identifier: UUID, payload: SearchPlaces):
         async with agents.configuration_lock:
@@ -868,7 +871,9 @@ def trip_router(agents, store, error_type):
             selections[identifier] = {"revision": document.revision, "destination": meta["destination"], "lodging": lodging,
                                      "tools": agents.tools, "expires_at": monotonic() + 300, "places": found}
             return {"results": [{"selection_id": token, "name": place["name"], "address": place["address"],
-                                 "provider": place["provider"]} for token, place in found.items()],
+                                 "provider": place["provider"],
+                                 **({"is_current": same_lodging(meta.get("lodging"), place)} if lodging else {})}
+                                for token, place in found.items()],
                     "revision": document.revision}
 
     @router.post("/{identifier}/trip/lodging")
@@ -887,8 +892,11 @@ def trip_router(agents, store, error_type):
             else:
                 if payload.selection_id:
                     place = selected_place(document, meta, payload.selection_id, lodging=True)
-                    if lodging.get("place") != place:
+                    if not same_lodging(lodging, place):
                         lodging = {"place": place}
+                    elif lodging["place"] != place:
+                        lodging["place"] = place
+                        lodging.pop("routes", None)
                 if not lodging or not payload.selection_id and "nightly_cost_fen" not in payload.model_fields_set:
                     raise error_type(422, "lodging_invalid", "请先搜索并选择住宿地点，再填写每晚房费。")
                 if payload.nightly_cost_fen is not None:
