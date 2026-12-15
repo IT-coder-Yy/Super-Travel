@@ -291,11 +291,20 @@ def _explicit_departure(request: str) -> str | None:
     if len(dates) != 1:
         return None
     match = dates[0]
+    # A shorter alternative can share the year or month with the complete date.
+    rest = request[:match.start()] + " " + request[match.end():]
+    if re.search(r"\d{1,2}月\d{1,2}|备选(?:出发)?日|(?<!\d)\d{1,2}[-/]\d{1,2}(?=\s*(?:$|[，,。；;日号]|出发|也可))", rest):
+        return None
+    short_day = r"(?:\d{1,2}[日号]|[次翌]日|明天|后天|隔天|第二天|(?:周|星期)[一二三四五六日天])"
+    if (re.search(rf"(?:或(?:者)?|备选|改为|也可以)\s*(?:是|为|[:：])?\s*{short_day}", rest)
+            or re.search(rf"{short_day}\s*(?:也可|也行|都行|都可)", rest)):
+        return None
     split = r"[，,。；;！!\n]"
     before = re.split(split, request[:match.start()])[-1].strip()
     after = re.split(split, request[match.end():], maxsplit=1)[0].strip()
     if not (re.fullmatch(r"出发(?:日[期子]?|时间)?\s*(?:是|为|定在|[:：])?", before) and not after
-            or re.fullmatch(r"(?:我(?:们)?)?(?:计划|准备|打算|定于|将于|想在|于)?", before) and after == "出发"):
+            or re.fullmatch(r"(?:我(?:们)?)?(?:计划|准备|打算|定于|将于|想在|于)?", before)
+            and re.fullmatch(r"出发(?:\s*(?:去|到|前往|赴)[^？?吗呢]+)?", after)):
         return None
     try:
         return date(int(match[1]), int(match[2] or match[4]), int(match[3] or match[5])).isoformat()
