@@ -215,7 +215,8 @@ test('住宿搜索能重试，同店保留房费，换店清空，其他窗口�
   await button('保存住宿到草稿').click();
   await button('切换交通方式').click();
   await page.getByLabel('整程接驳方式').selectOption('driving');
-  await expect(page.getByRole('dialog')).toContainText('往返住处也会改用驾车');
+  await expect(page.locator('.transport-impact')).toContainText('影响 4 段接驳');
+  await expect(page.locator('.transport-impact li')).toHaveCount(2);
   await button('返回编辑').click();
   await button('修改住宿').click();
   await expect(price).toHaveValue('220');
@@ -297,6 +298,14 @@ for (const [width, height] of [[390, 844], [960, 640], [1440, 960]]) {
       await expect(page.locator('.day-cover-copy')).toContainText('2028-03-01');
       await expect(page.locator('.activities .lodging-leg')).toContainText('约 08:47 从住宿出发');
       await button('编辑当天行程').click();
+      await button('切换交通方式').click();
+      await page.getByLabel('整程接驳方式').selectOption('driving');
+      const impact = page.locator('.transport-impact');
+      await expect(impact).toContainText('影响 4 段接驳');
+      await expect(impact.locator('li')).toHaveCount(4);
+      await expect(impact).toContainText('第 1 天 · 固定测试博物馆 → 湖畔酒店');
+      await expect(impact).toContainText('第 2 天 · 湖畔酒店 → 固定测试公园');
+      await button('返回编辑').click();
       await button('修改住宿').click();
       await expect(price).toHaveValue('128.05');
       await button('从草稿移除住宿').click();
