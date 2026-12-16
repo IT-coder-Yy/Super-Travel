@@ -285,9 +285,15 @@ def _initial_stop_counts(text: str, trip: TripRequest) -> int | list[int | None]
     return counts
 
 
-def _explicit_departure(request: str) -> str | None:
+def _explicit_departure(request: str, history: list[dict[str, Any]] | None = None) -> str | None:
     """Only carry a single, explicit calendar departure into a new itinerary."""
     calendar_day = r"(?:\d{1,2}\s*[日号]|明天|后天|(?:周|星期)[一二三四五六日天])"
+    # Only use the user message immediately before a question about the trip length.
+    if (history and len(history) >= 2 and history[-2]["role"] == "user" and history[-1]["role"] == "assistant"
+            and re.search(r"(?:几|多少)\s*[天日]|天数|多久|多长时间", history[-1]["content"])
+            and re.match(r"\s*(?:就|一?共)?(?:游?玩|安排)?\s*[1-7]\s*天", request.translate(_COUNT_DIGITS))
+            and not re.search(rf"{calendar_day}|出发|日期|日子|待定|没定|未定|不确定|另开|新行程|[改换][去成为到期]", request)):
+        request = history[-2]["content"] + "\n" + request
     dates = list(re.finditer(r"(?<!\d)(\d{4})(?:年(\d{1,2})月(\d{1,2})[日号]|-(\d{1,2})-(\d{1,2}))(?!\d)", request))
     if len(dates) != 1:
         return None
@@ -770,7 +776,7 @@ class AgentSession:
                         await self._publish(run_id, results=deepcopy(results))
                     if trip and trip_result is None:
                         raise StepFailure("尚未提交有效行程，请调用 submit_trip 提交完整安排。")
-                    if trip_result and not metadata and (departure := _explicit_departure(request)):
+                    if trip_result and not metadata and (departure := _explicit_departure(request, history)):
                         trip_result["trip"]["departureDate"] = departure
                     changes = {"trip_result": trip_result, "candidate_snapshot": candidate_snapshot,
                                "submitted_candidate_ids": list(research.submitted_candidate_ids)} if trip_result else {}

@@ -243,6 +243,25 @@ def test_trip_execution_publishes_only_verified_structured_result(request_text, 
     asyncio.run(run())
 
 
+@pytest.mark.parametrize(("first", "answer", "departure"), [
+    ("2027年1月16日出发去杭州", "玩一天", "2027-01-16"),
+    ("2027年1月16日出发去杭州", "玩一天，次日回家", "2027-01-16"),
+    ("2027年1月16日出发去杭州", "玩一天，改到2027年1月20日出发", "2027-01-20"),
+    ("2027年1月16日出发去杭州", "玩一天，日期待定", None),
+    ("2027年1月16日出发去杭州", "玩一天，或改到17号", None),
+    ("2027年1月16日出发去杭州，或换到17日", "玩一天", None),
+    ("2027年1月16日出发去杭州", "玩一天，17号吧", None),
+    ("2027年1月16日出发去上海", "另开一趟杭州一日游", None),
+])
+def test_departure_after_clarifying_trip_length(first, answer, departure):
+    async def run():
+        history = [{"role": "user", "content": first}, {"role": "assistant", "content": "打算玩几天？"}]
+        session, _ = session_for(FakeModel([trip_route()], execute_trip), Maps())
+        await session.chat(answer, history=history)
+        assert (await finish(session))["trip_result"]["trip"].get("departureDate") == departure
+    asyncio.run(run())
+
+
 def test_trip_rejects_hidden_tool_before_validating_its_arguments_when_budget_is_spent():
     async def run():
         def execute(messages):
