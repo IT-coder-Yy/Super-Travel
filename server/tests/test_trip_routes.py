@@ -85,6 +85,19 @@ def test_final_order_checks_missing_leg_and_can_fix_time_without_more_queries(bu
     asyncio.run(run())
 
 
+def test_chat_counts_expired_legs_retained_in_an_edit_as_pending():
+    async def run():
+        tools, research, places, value = await research_pair()
+        await research.route(places[0]["id"], places[1]["id"])
+        current = research.submit(value, TripRequest(destination="杭州", days=1))
+        current["days"][0]["activities"][1]["incomingRoute"]["queriedAt"] = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+        session, _ = session_for(FakeModel([trip_route()], lambda _: reply(name="submit_trip", arguments=value)), tools)
+        await session.chat("保持原有安排", trip_context=current)
+        assert "还有 1 段接驳耗时待确认" in (await finish(session))["content"]
+        assert len(tools.calls) == 1
+    asyncio.run(run())
+
+
 def test_baidu_route_uses_source_bd09_not_display_wgs84_and_rounds_seconds_up():
     async def run():
         tools, research, places, value = await research_pair()

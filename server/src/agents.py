@@ -18,7 +18,7 @@ from referencing import Registry
 from supertravel_server.mcp_client import ToolError
 from supertravel_server.model import ModelClient, ModelError
 from supertravel_server.search_tools import search_payload, search_result_rows
-from supertravel_server.trip_routes import MAX_ROUTE_CHECKS, ROUTE_BUDGET_SECONDS, RouteSelectionExpired, check_selected_routes_fresh, route_cache_key
+from supertravel_server.trip_routes import MAX_ROUTE_CHECKS, ROUTE_BUDGET_SECONDS, RouteSelectionExpired, check_selected_routes_fresh, route_cache_key, route_fresh
 from supertravel_server.trips import ROUTE_TOOL as TRIP_ROUTE_TOOL, SEARCH_TOOL, SUBMIT_TOOL, TripRequest, TripResearch, TripTimingError, check_transfers, trip_overview
 
 
@@ -705,8 +705,8 @@ class AgentSession:
         self._check(run_id)
         if trip_result:
             status = "修改草稿已生成，尚未应用。请核对行程详情后应用。" if is_draft else "行程已生成，请查看行程详情。"
-            pending = sum(a.get("incomingRoute", {}).get("status") == "unknown"
-                          for day in trip_result["days"] for a in day["activities"][1:])
+            routes = (a.get("incomingRoute") for day in trip_result["days"] for a in day["activities"][1:])
+            pending = sum(route["status"] != "verified" or not route_fresh(route) for route in routes if route)
             if pending:
                 status += f"还有 {pending} 段接驳耗时待确认。可在「编辑当天行程」中点「应用修改」重新核对。"
             return f"{trip_result['trip']['destination']}：{trip_overview(trip_result['days'])}\n\n{status}"
