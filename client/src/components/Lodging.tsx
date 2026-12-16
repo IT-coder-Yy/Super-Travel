@@ -52,7 +52,9 @@ export function LodgingEditor({ trip, nights, conversation, blocked, onSave, onC
     setError('')
     if (result === choice) return
     setChoice(result)
-    setPrice(result && !result.is_current ? null : current?.nightlyCost?.amountFen ?? null)
+    const isCurrent = !result || result.is_current
+    if (isCurrent && (!choice || choice.is_current)) return
+    setPrice(isCurrent ? current?.nightlyCost?.amountFen ?? null : null)
     setInvalid(undefined)
   }
   async function save(edit: LodgingEdit) {
