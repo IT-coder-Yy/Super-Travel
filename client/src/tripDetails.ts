@@ -39,8 +39,11 @@ export function connectionDetails(from: Place | undefined, to: Place | undefined
     if (route.selection === 'user') return { text: '用户选用方案已过期', conflict: '请重新比较并选择公交方案。', detail: '旧方案保留在草稿中；重新选择后才能应用，不会自动换成首方案。' }
     return { text: '接驳耗时已过期，待重新查询', conflict: '', detail: '应用修改时重新查询，不用过期数据判断时间冲突。' }
   }
-  const conflict = Number.isFinite(gap) && gap < route.durationMinutes
-    ? `接驳时间不足：仅留 ${Math.max(0, gap)} 分钟，${transportModes[route.mode]}需约 ${route.durationMinutes} 分钟。` : ''
+  let conflict = ''
+  if (Number.isFinite(gap) && gap < route.durationMinutes) {
+    const interval = gap < 0 ? `活动重叠 ${-gap} 分钟` : `仅留 ${gap} 分钟`
+    conflict = `接驳时间不足：${interval}，${transportModes[route.mode]}需约 ${route.durationMinutes} 分钟，还差 ${route.durationMinutes - gap} 分钟。`
+  }
   const queried = route.queriedAt ? new Date(route.queriedAt).toLocaleString('zh-CN') : ''
   return { text: `${transportModes[route.mode]}约 ${route.durationMinutes} 分钟${route.distanceMeters == null ? '' : ` · ${(route.distanceMeters / 1000).toFixed(1)} 公里`}`,
     duration: route.durationMinutes, transit: route.mode === 'transit' ? route.transit ?? null : undefined,
