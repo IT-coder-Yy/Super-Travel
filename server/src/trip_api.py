@@ -175,12 +175,8 @@ def _inherit_trip_fields(before, after, error_type):
             raise error_type(422, "lodging_invalid", "住宿地点、房费或接驳记录格式不正确。") from None
 
 
-def _route_meta(meta, *, ignore_rate=False):
-    # Autosave may edit the rate, but applying that edit must still check route freshness.
-    result = {**meta, "departureDate": None}
-    if ignore_rate and (lodging := meta.get("lodging")):
-        result["lodging"] = {**lodging, "nightlyCost": None}
-    return result
+def _route_meta(meta):
+    return {**meta, "departureDate": None}
 
 
 def guard_trip_write(previous, proposed, error_type):
@@ -233,7 +229,7 @@ def guard_trip_write(previous, proposed, error_type):
     _inherit_trip_fields(base_meta, draft_meta, error_type)
     if draft_meta is not None and draft_meta not in (previous.get("draftTrip"), previous.get("trip")):
         if (not has_draft(proposed) or not isinstance(base_meta, dict) or not isinstance(draft_meta, dict)
-                or _route_meta(base_meta, ignore_rate=True) != _route_meta(draft_meta, ignore_rate=True)):
+                or _route_meta(base_meta) != _route_meta(draft_meta)):
             raise error_type(422, "trip_protected", "草稿目的地需要由规划 Agent 确认。")
         try:
             TripMeta.model_validate(draft_meta)
