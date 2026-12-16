@@ -88,9 +88,14 @@ test('查询路线显示、时间不足拦截、排序清理及过期证据兼�
   await expect(page.locator('.storage-indicator')).toContainText('已保存到本机');
   const expired = await trip.read();
   expired.data.days[0].activities[1].incomingRoute.queriedAt = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+  delete expired.data.days[1].activities[1].incomingRoute;
   await writeFile(trip.path, JSON.stringify(expired), 'utf8');
   await page.reload();
   await expect(page.locator('.activities .trip-leg')).toContainText('接驳耗时已过期');
+  await page.getByRole('button', { name: '编辑当天行程', exact: true }).click();
+  await page.locator('#departure-date').fill('2027-01-16');
+  await page.getByRole('button', { name: '应用修改', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('还有 2 段接驳耗时待确认');
 });
 
 test('旧行程缺少路线和费用字段时可正常读取，未知数据不显示为免费或已核查', async ({ page, localApp }) => {

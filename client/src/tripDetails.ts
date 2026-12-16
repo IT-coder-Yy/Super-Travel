@@ -19,6 +19,11 @@ export function legTransportMode(activity: Activity, defaultMode?: TripRoute['mo
   return activity.incomingTransportOverride?.mode ?? defaultMode ?? 'walking'
 }
 
+export function routeFresh(route: TripRoute) {
+  const age = route.queriedAt ? Date.now() - Date.parse(route.queriedAt) : NaN
+  return age >= 0 && age <= 24 * 60 * 60 * 1000
+}
+
 export function routeDetails(previous: Activity | undefined, activity: Activity, defaultMode?: TripRoute['mode']) {
   if (!previous) return null
   const gap = minutes(activity.time) - minutes(previous.time) - activityMinutes(previous)
@@ -34,8 +39,7 @@ export function connectionDetails(from: Place | undefined, to: Place | undefined
   if (route.status !== 'verified' || route.durationMinutes == null) {
     return { text: `${transportModes[route.mode]}耗时未知`, conflict: '', detail: route.reason || '暂未查到可用路线，请出发前确认。' }
   }
-  const age = route.queriedAt ? Date.now() - Date.parse(route.queriedAt) : NaN
-  if (!Number.isFinite(age) || age < 0 || age > 24 * 60 * 60 * 1000) {
+  if (!routeFresh(route)) {
     if (route.selection === 'user') return { text: '用户选用方案已过期', conflict: '请重新比较并选择公交方案。', detail: '旧方案保留在草稿中；重新选择后才能应用，不会自动换成首方案。' }
     return { text: '接驳耗时已过期，待重新查询', conflict: '', detail: '应用修改时重新查询，不用过期数据判断时间冲突。' }
   }

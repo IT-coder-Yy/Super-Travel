@@ -27,7 +27,7 @@ import { DayRouteSelection, type MatchesDayRoute } from './components/DayRouteSe
 import { ConversationReload } from './components/ConversationReload'
 import { CandidatePool } from './components/CandidatePool'
 import { CandidateAction } from './components/CandidateAction'
-import { activityMinutes, clearInvalidRoutes, firstRouteConflict, formatCost, formatTime, minutes, knownCosts, legTransportMode, transportModes, tripOverview } from './tripDetails'
+import { activityMinutes, clearInvalidRoutes, firstRouteConflict, formatCost, formatTime, minutes, knownCosts, legTransportMode, routeFresh, transportModes, tripOverview } from './tripDetails'
 import { ModelSettings } from './components/ModelSettings'
 import { TravelPreferences } from './components/TravelPreferences'
 import appIcon from './assets/app-icon.svg'
@@ -676,7 +676,7 @@ export default function App() {
         const saved = dataRef.current
         const legs = saved.days.flatMap(d => d.activities.slice(1).map(a => a.incomingRoute))
         const stays = Object.values(saved.trip?.lodging?.routes ?? {}).flatMap(legs => Object.values(legs))
-        const pending = trip && [...legs, ...stays].filter(route => route?.status !== 'verified').length
+        const pending = trip && [...legs, ...stays].filter(route => route?.status !== 'verified' || !routeFresh(route)).length
         notify('修改已应用，正式行程已保存到本机。' + (pending ? `还有 ${pending} 段接驳耗时待确认。` : ''))
       }
     } catch (error) {
