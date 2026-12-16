@@ -416,7 +416,7 @@ class TripResearch:
             try:
                 return await self._search_places(query, preferred, routes[preferred])
             except ToolError as error:
-                if not error.retryable and error.code not in ("tool_quota", "tool_auth", "tool_configuration"):
+                if not error.retryable and error.code not in ("tool_quota", "tool_auth", "tool_rate_limit", "tool_configuration"):
                     raise
         provider = provider or next(iter(available), None)
         if provider not in routes or routes[provider] not in names:

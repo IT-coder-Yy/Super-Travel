@@ -23,6 +23,8 @@ class HotelMaps(RouteMaps):
             return await super().call_tool(name, arguments)
         self.calls.append((name, arguments))
         if name == "amap_maps_text_search":
+            if self.error:
+                raise self.error
             return {"structuredContent": {"pois": [{"id": "h", "name": "湖畔酒店", "location": "120.16,30.26"}]}}
         return {"structuredContent": {"results": [
             {"uid": "hotel", "name": "湖畔酒店", "address": "测试路 1 号", "city": "杭州市", "location": {"lat": 30.26, "lng": 120.16}},
@@ -158,6 +160,10 @@ def test_lodging_search_uses_the_provider_of_the_actual_overnight_stops(app):
         chosen = choose(client, doc)
         assert tools.calls == [("amap_maps_text_search", {"keywords": "湖畔酒店", "city": "杭州"})]
         assert chosen["data"]["draftTrip"]["lodging"]["place"]["id"] == "amap:h"
+        tools.error = ToolError("tool_rate_limit", False, "高德限流")
+        fallback = choose(client, chosen)
+        assert [name for name, _ in tools.calls[1:]] == ["amap_maps_text_search", "baidu_map_search_places"]
+        assert fallback["data"]["draftTrip"]["lodging"]["place"]["id"] == "baidu:hotel"
 
 
 def test_lodging_search_falls_back_when_overnight_provider_is_unavailable(app):
