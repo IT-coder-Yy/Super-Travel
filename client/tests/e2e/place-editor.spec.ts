@@ -210,8 +210,20 @@ test('住宿搜索能重试，同店保留房费，换店清空，其他窗口�
   await expect(page.getByRole('alert')).toContainText('额度不足');
   await query.fill('湖畔酒店');
   await query.press('Enter');
-  await page.getByRole('radio', { name: /西岸店/ }).check();
+  const west = page.getByRole('radio', { name: /西岸店/ });
+  const east = page.getByRole('radio', { name: /东岸店/ });
+  await west.check();
   await price.fill('220');
+  await east.check();
+  await expect(price).toHaveValue('');
+  await west.check();
+  for (const value of ['0', '', '100.123', '300']) {
+    await price.fill(value);
+    await query.press('Enter');
+    await expect(button('保存住宿到草稿')).toBeDisabled();
+    await west.check();
+    await expect(price).toHaveValue(value);
+  }
   await button('保存住宿到草稿').click();
   await button('切换交通方式').click();
   await page.getByLabel('整程接驳方式').selectOption('driving');
@@ -219,9 +231,7 @@ test('住宿搜索能重试，同店保留房费，换店清空，其他窗口�
   await expect(page.locator('.transport-impact li')).toHaveCount(2);
   await button('返回编辑').click();
   await button('修改住宿').click();
-  await expect(price).toHaveValue('220');
-  const west = page.getByRole('radio', { name: /西岸店/ });
-  const east = page.getByRole('radio', { name: /东岸店/ });
+  await expect(price).toHaveValue('300');
   for (const value of ['220', '300', '0', '']) {
     await price.fill(value);
     await query.fill('湖畔酒店');

@@ -42,19 +42,20 @@ type Props = {
 export function LodgingEditor({ trip, nights, conversation, blocked, onSave, onConflict, onCancel }: Props) {
   const current = trip.lodging
   const [choice, setChoice] = useState<PlaceSearchResult>()
+  const [pricePlaceId, setPricePlaceId] = useState(current?.place.id)
   const [price, setPrice] = useState(current?.nightlyCost?.amountFen ?? null)
   const [invalid, setInvalid] = useState<string>()
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const place = choice ?? current?.place
+  const place = choice ?? (pricePlaceId === current?.place.id ? current?.place : undefined)
   const disabled = saving || blocked
   function select(result?: PlaceSearchResult) {
     setError('')
-    if (result === choice) return
     setChoice(result)
-    const isCurrent = !result || result.is_current
-    if (isCurrent && (!choice || choice.is_current)) return
-    setPrice(isCurrent ? current?.nightlyCost?.amountFen ?? null : null)
+    // Searching again invalidates the selection token, but the rate still belongs to this hotel.
+    if (!result || (result.place_id && result.place_id === pricePlaceId)) return
+    setPricePlaceId(result.place_id)
+    setPrice(result.is_current ? current?.nightlyCost?.amountFen ?? null : null)
     setInvalid(undefined)
   }
   async function save(edit: LodgingEdit) {
@@ -85,7 +86,7 @@ export function LodgingEditor({ trip, nights, conversation, blocked, onSave, onC
         {error && !blocked && <p className="inline-error" role="alert">{error}</p>}
         <div className="dialog-actions lodging-actions">
           {!blocked && <button type="button" className="text-button" onClick={onCancel}>返回编辑</button>}
-          {current && !choice && <button type="button" className="text-button danger-text" onClick={() => void save({ remove: true })}>从草稿移除住宿</button>}
+          {place && !choice && <button type="button" className="text-button danger-text" onClick={() => void save({ remove: true })}>从草稿移除住宿</button>}
           <button type="submit" className="primary-button" disabled={!place || invalid !== undefined || !choice && price === (current?.nightlyCost?.amountFen ?? null)}><Check size={17} />{saving ? '正在保存…' : '保存住宿到草稿'}</button>
         </div>
       </fieldset>
