@@ -11,7 +11,7 @@ from supertravel_server.agent_service import SendMessage
 from supertravel_server.app import create_app
 from supertravel_server.mcp_client import ToolError
 from .test_place_selection import search, select, token
-from .test_trip_api import AUTH, app, create, save
+from .test_trip_api import AUTH, app, chat_trip, create, save
 from .test_trip_mutations import move, post, read
 from .test_trip_routes import RouteMaps
 from .test_trip_transport import setup_document
@@ -233,6 +233,37 @@ def test_chat_respects_current_lodging_only_in_same_city_multi_day_trip(app, cit
         data = read(app, doc)["data"]
         assert data["draftTrip"].get("lodging") == (doc["data"]["draftTrip"]["lodging"] if keep else None)
         assert data["trip"] == doc["data"]["trip"]
+
+
+@pytest.mark.parametrize("lodging_routes, expected", [("fresh", 1), ("expired", 3), ("missing", 3)])
+def test_chat_counts_the_same_pending_transfers_as_apply(app, lodging_routes, expected):
+    from .test_trip_identity import submission
+    from .test_trips import FakeModel, reply, trip_route
+
+    tools = app.state.agents.tools = HotelMaps()
+    with TestClient(app) as client:
+        saved = post(client, choose(client, setup_document(client)), "apply").json()
+        def expire(data):
+            old = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
+            data["days"][0]["activities"][1]["incomingRoute"]["queriedAt"] = old
+            stay = data["trip"]["lodging"]
+            if lodging_routes == "missing":
+                stay.pop("routes")
+            elif lodging_routes == "expired":
+                for routes in stay["routes"].values():
+                    for leg in routes.values():
+                        leg["queriedAt"] = old
+        doc = app.state.store.mutate(UUID(saved["id"]), expire).model_dump(mode="json")
+        plan = submission(doc["data"], identifiers=True)
+        plan["days"][1]["activities"][0]["time"] = "10:30"
+        model = FakeModel([trip_route(days=2)], lambda _: reply(name="submit_trip", arguments=plan))
+        tools.calls.clear()
+        draft = chat_trip(client, doc, model, "把第二天第一站改到10:30")
+        message = draft["data"]["messages"][-1]["content"]
+        assert message == draft["data"]["agent"]["content"] == app.state.agents.session(UUID(doc["id"])).snapshot()["content"]
+        assert f"还有 {expected} 段接驳耗时待确认" in message and not tools.calls
+        assert post(client, draft, "apply").status_code == 200
+        assert len(tools.calls) == expected
 
 
 def test_chat_omits_lodging_coordinates_and_routes(app):

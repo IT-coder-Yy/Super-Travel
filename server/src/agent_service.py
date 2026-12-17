@@ -262,6 +262,8 @@ class AgentService:
                                 if prior.get("lodging") and len(result["days"]) > 1:
                                     result["trip"]["lodging"] = prior["lodging"]
                                     result["trip"] = retain_lodging_routes(result["trip"], result["days"], data["days"])
+                                    # Only the local draft has the lodging legs, including any newly missing ones.
+                                    state["content"] = session.trip_summary(result, is_draft=True)
                             data.update(draft=result["days"], draftTrip=result["trip"], draftCandidates=remaining)
                         else:
                             data.update(days=result["days"], trip=result["trip"], candidates=remaining, draft=None, draftTrip=None, draftCandidates=None, selectedDay=1)
@@ -269,6 +271,7 @@ class AgentService:
                     if state.get("status") in ("completed", "needs_input") and state.get("content"):
                         self._append(data, f"run-{state['run_id']}-{state['status']}", "assistant", state["content"])
                 self.store.mutate(identifier, change)
+                return state.get("content")
             session = AgentSession(self.model, self.tools, on_state)
             self.sessions[identifier] = session
         return self.sessions[identifier]

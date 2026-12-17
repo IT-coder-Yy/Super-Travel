@@ -19,7 +19,7 @@ from supertravel_server.mcp_client import ToolError
 from supertravel_server.model import ModelClient, ModelError
 from supertravel_server.search_tools import search_payload, search_result_rows
 from supertravel_server.trip_routes import MAX_ROUTE_CHECKS, ROUTE_BUDGET_SECONDS, RouteSelectionExpired, check_selected_routes_fresh, route_cache_key, route_fresh
-from supertravel_server.trips import ROUTE_TOOL as TRIP_ROUTE_TOOL, SEARCH_TOOL, SUBMIT_TOOL, TripRequest, TripResearch, TripTimingError, check_transfers, trip_overview
+from supertravel_server.trips import ROUTE_TOOL as TRIP_ROUTE_TOOL, SEARCH_TOOL, SUBMIT_TOOL, TripRequest, TripResearch, TripTimingError, check_transfers, lodging_legs, trip_overview
 
 
 PreferenceValue = TypeVar("PreferenceValue")
@@ -549,7 +549,7 @@ def _requested_transport_scope(request, mode):
 
 
 class AgentSession:
-    def __init__(self, model: ModelClient, tools: Any, on_state: Callable[[dict[str, Any]], Awaitable[None]], *, max_tool_calls: int | None = None):
+    def __init__(self, model: ModelClient, tools: Any, on_state: Callable[[dict[str, Any]], Awaitable[str | None]], *, max_tool_calls: int | None = None):
         if max_tool_calls is not None and (type(max_tool_calls) is not int or max_tool_calls < 1):
             raise ValueError("max_tool_calls must be positive")
         self.model, self.tools, self.on_state = model, tools, on_state
@@ -560,6 +560,7 @@ class AgentSession:
         self._chat_lock = asyncio.Lock()
         self._state_lock = asyncio.Lock()
         self._run_id: str | None = None
+        self._trip_sources = ""
         self._task: asyncio.Task | None = None
         self._tasks: set[asyncio.Task] = set()
         self._state: dict[str, Any] = {"run_id": None, "status": "idle", "plan": [], "results": [], "content": "", "error": None, "tool_calls": 0, "replans": 0}
@@ -576,7 +577,9 @@ class AgentSession:
             self._check(run_id)
             self._state.update(changes)
             try:
-                await self.on_state(self.snapshot())
+                saved_content = await self.on_state(self.snapshot())
+                if saved_content is not None:
+                    self._state["content"] = saved_content
             except Exception:
                 self._state.update(status="failed", error="进度保存失败，请检查本地数据目录。")
                 self._run_id = None
@@ -729,16 +732,24 @@ class AgentSession:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
+    def trip_summary(self, result: dict, *, is_draft: bool) -> str:
+        trip, days = result["trip"], result["days"]
+        routes = [a.get("incomingRoute") for day in days for a in day["activities"][1:] if a.get("place")]
+        if lodging := trip.get("lodging"):
+            saved = lodging.get("routes") or {}
+            routes.extend(saved.get(day, {}).get(key) for day, key, *_ in lodging_legs(days, lodging["place"]))
+        pending = sum(not route or route["status"] != "verified" or not route_fresh(route) for route in routes)
+        status = "修改草稿已生成，尚未应用。请核对行程详情后应用。" if is_draft else "行程已生成，请查看行程详情。"
+        if pending:
+            status += f"还有 {pending} 段接驳耗时待确认。可在「编辑当天行程」中点「应用修改」重新核对。"
+        return f"{trip['destination']}：{trip_overview(days)}\n\n{status}{self._trip_sources}"
+
     async def _summarize(self, run_id: str, request: str, results: list[dict[str, Any]], trip_result: dict | None, *, is_draft: bool = False, travel_preferences=None, history=None, preference_application=None) -> str:
         await self._publish(run_id, content="规划 Agent 正在汇总结果。")
         self._check(run_id)
         if trip_result:
-            status = "修改草稿已生成，尚未应用。请核对行程详情后应用。" if is_draft else "行程已生成，请查看行程详情。"
-            routes = (a.get("incomingRoute") for day in trip_result["days"] for a in day["activities"][1:])
-            pending = sum(route["status"] != "verified" or not route_fresh(route) for route in routes if route)
-            if pending:
-                status += f"还有 {pending} 段接驳耗时待确认。可在「编辑当天行程」中点「应用修改」重新核对。"
-            return f"{trip_result['trip']['destination']}：{trip_overview(trip_result['days'])}\n\n{status}"
+            self._trip_sources = _with_search_links("", results, request) if _requested_search_links(request) else ""
+            return self.trip_summary(trip_result, is_draft=is_draft)
         context = {"request": request, "completed_steps": results, "trip_result": None, "is_draft": is_draft}
         if travel_preferences is not None:
             context.update(travel_preferences=_model_preferences(travel_preferences), conversation=(history or [])[-40:], preference_summary=self._state.get("preference_summary"), preference_application=preference_application)
@@ -800,7 +811,7 @@ class AgentSession:
                     changes = {"trip_result": trip_result, "candidate_snapshot": candidate_snapshot,
                                "submitted_candidate_ids": list(research.submitted_candidate_ids)} if trip_result else {}
                     content = await self._summarize(run_id, request, results, trip_result, is_draft=bool(metadata), travel_preferences=travel_preferences, history=history, preference_application=preference_application)
-                    if _requested_search_links(request):
+                    if not trip_result and _requested_search_links(request):
                         content = _with_search_links(content, results, request)
                     if trip_result:
                         check_selected_routes_fresh(trip_result["days"], trip.transport_mode)
