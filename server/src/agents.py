@@ -307,16 +307,23 @@ _UNDECIDED_DEPARTURE = re.compile(
 )
 
 
+def _answers_trip_length(request: str, history: list[dict[str, Any]]) -> bool:
+    if len(history) < 2 or history[-2]["role"] != "user" or history[-1]["role"] != "assistant":
+        return False
+    if not re.search(r"(?:几|多少)\s*[天日]|天数|多久|多长时间", history[-1]["content"]):
+        return False
+    if re.search(r"出发(?:日|时间)|日期|日子|另[开起]|另外再|新行程|[改换][去成为到期]|换个城市|重新规划", request):
+        return False
+    reply = re.match(rf"{_PLAN_INTENT}(?:在(?P<city>\w+?))?(?:就|一?共|总共|大概|大约)?"
+                     r"(?:游?玩|安排|待)?[1-7一二两三四五六七]天", request)
+    return bool(reply and (not reply["city"] or reply["city"] in history[-2]["content"]))
+
+
 def _explicit_departure(request: str, history: list[dict[str, Any]] | None = None) -> str | None:
     """Only carry a single, explicit calendar departure into a new itinerary."""
-    calendar_day = r"(?:\d{1,2}\s*[日号]|明天|后天|(?:周|星期)[一二三四五六日天])"
-    # Only use the user message immediately before a question about the trip length.
-    if (history and len(history) >= 2 and history[-2]["role"] == "user" and history[-1]["role"] == "assistant"
-            and re.search(r"(?:几|多少)\s*[天日]|天数|多久|多长时间", history[-1]["content"])
-            and re.match(r"\s*(?:就|一?共)?(?:游?玩|安排)?\s*[1-7]\s*天", request.translate(_COUNT_DIGITS))
-            and not re.search(rf"{calendar_day}|出发|日期|日子|待定|没定|未定|不确定|另开|新行程|[改换][去成为到期]", request)):
-        request = history[-2]["content"] + "\n" + request
     request = _DEPARTURE_MODIFIERS.sub("", request)
+    if history and not _CALENDAR_DATE.search(request) and _answers_trip_length(request, history):
+        request = _DEPARTURE_MODIFIERS.sub("", history[-2]["content"]) + "\n" + request
     dates = list(_CALENDAR_DATE.finditer(request))
     if len(dates) != 1 or not dates[0]["full"] or _UNDECIDED_DEPARTURE.search(request):
         return None
