@@ -285,6 +285,28 @@ def _initial_stop_counts(text: str, trip: TripRequest) -> int | list[int | None]
     return counts
 
 
+_PLAN_INTENT = r"(?:我(?:们)?)?(?:计划|准备|打算|定于|将于|想要?|希望|预计)?"
+_CHANGE_DAY = r"[改换][为到成]"
+_CLAUSE_BREAK = r"[，,。；;！!\n]"
+_DEPARTURE_MODIFIERS = re.compile(r"[^\S\n]+|凌晨|清晨|早上|早晨|上午|中午|下午|傍晚|晚上|"
+                                   r"(?:\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(?:点(?:半|\d{1,2}分?)?|[:：]\d{2})")
+# Count calendar mentions together, including alternatives with the same year or month.
+_CALENDAR_DATE = re.compile(
+    r"(?<!\d)(?:(?P<full>\d{4}(?:年\d{1,2}月\d{1,2}[日号]|-\d{1,2}-\d{1,2}(?!\d)))"
+    r"|\d{1,2}月\d{1,2}|(?<![第路街巷弄])(?:\d{1,2}|[一二三四五六七八九十]{1,3})(?:日(?!游)|号(?![线楼口]))"
+    rf"|\d{{1,2}}[-/]\d{{1,2}}(?=$|{_CLAUSE_BREAK}|[日号也都]|出发))"
+)
+# “第二天也可以” offers a date. “第二天也可以去灵隐寺” schedules an activity.
+_OTHER_DAY = r"(?:明天|后天|(?:下?周|星期)[一二三四五六日天])"
+_RELATIVE_DAY = rf"(?:{_OTHER_DAY}|[次翌]日|隔天|第[二三四五六七2-7]天)"
+_UNDECIDED_DEPARTURE = re.compile(
+    rf"备选(?:出发)?日|(?:出发(?:日期?|时间)?|日期|具体哪天|{_CLAUSE_BREAK})(?:还|暂时)?(?:没定|未定|待定|不确定|没确定|未确定|再定)"
+    rf"|(?:或(?:者)?|备选|{_CHANGE_DAY}|也可以)(?:是|为|[:：])?(?:{_RELATIVE_DAY}(?=出发|{_CLAUSE_BREAK}|$)|\d{{1,2}}出发)"
+    rf"|{_RELATIVE_DAY}(?:出发)?(?:也|都)(?:可以?|行|没问题)吧?(?=出发|{_CLAUSE_BREAK}|$)"
+    rf"|{_CLAUSE_BREAK}{_OTHER_DAY}吧?(?=出发|{_CLAUSE_BREAK}|$)"
+)
+
+
 def _explicit_departure(request: str, history: list[dict[str, Any]] | None = None) -> str | None:
     """Only carry a single, explicit calendar departure into a new itinerary."""
     calendar_day = r"(?:\d{1,2}\s*[日号]|明天|后天|(?:周|星期)[一二三四五六日天])"
@@ -294,30 +316,20 @@ def _explicit_departure(request: str, history: list[dict[str, Any]] | None = Non
             and re.match(r"\s*(?:就|一?共)?(?:游?玩|安排)?\s*[1-7]\s*天", request.translate(_COUNT_DIGITS))
             and not re.search(rf"{calendar_day}|出发|日期|日子|待定|没定|未定|不确定|另开|新行程|[改换][去成为到期]", request)):
         request = history[-2]["content"] + "\n" + request
-    dates = list(re.finditer(r"(?<!\d)(\d{4})(?:年(\d{1,2})月(\d{1,2})[日号]|-(\d{1,2})-(\d{1,2}))(?!\d)", request))
-    if len(dates) != 1:
+    request = _DEPARTURE_MODIFIERS.sub("", request)
+    dates = list(_CALENDAR_DATE.finditer(request))
+    if len(dates) != 1 or not dates[0]["full"] or _UNDECIDED_DEPARTURE.search(request):
         return None
     match = dates[0]
-    # A shorter alternative can share the year or month with the complete date.
-    rest = request[:match.start()] + " " + request[match.end():]
-    if re.search(r"\d{1,2}月\d{1,2}|备选(?:出发)?日|(?<!\d)\d{1,2}[-/]\d{1,2}(?=\s*(?:$|[，,。；;日号]|出发|也可))", rest):
-        return None
-    change = r"[改换][为到成]"
-    short_day = rf"(?:{calendar_day}|[次翌]日|隔天|第二天)"
-    if (re.search(rf"(?:或(?:者)?|备选|{change}|也可以)\s*(?:是|为|[:：])?\s*{short_day}", rest)
-            or re.search(rf"{short_day}\s*(?:也可|也行|都行|都可)", rest)
-            or re.search(r"(?:出发日?|日期|出发时间)\s*(?:还|暂时)?(?:没定|未定|待定|不确定)", rest)):
-        return None
-    split = r"[，,。；;！!\n]"
-    before = re.split(split, request[:match.start()])[-1].strip()
-    after = re.split(split, request[match.end():], maxsplit=1)[0].strip()
-    label = re.fullmatch(rf"出发(?:日[期子]?|时间)?\s*(?:是|为|定在|[:：]|{change})?", before)
-    intent = re.fullmatch(rf"(?:我(?:们)?)?(?:计划|准备|打算|定于|将于|想|{change})?(?:在|于)?", before)
-    time = r"(?:凌晨|清晨|早上|早晨|上午|中午|下午|傍晚|晚上)?\s*(?:\d{1,2}\s*(?:点(?:半|\d{1,2}分?)?|[:：]\d{2}))?"
-    if not (label and not after or (label or intent) and re.fullmatch(rf"{time}\s*出发(?:\s*(?:去|到|前往|赴)[^？?吗呢]+)?", after)):
+    before = re.split(_CLAUSE_BREAK, request[:match.start()])[-1]
+    after = re.split(_CLAUSE_BREAK, request[match.end():], maxsplit=1)[0]
+    label = re.fullmatch(rf"(?:我的)?出发(?:日[期子]?|时间)?(?:是|为|定在|[:：]|{_CHANGE_DAY})?", before)
+    intent = re.fullmatch(rf"{_PLAN_INTENT}(?:在|于|{_CHANGE_DAY})?", before)
+    action = re.fullmatch(r"出发(?:(?:去|到|前往|赴)[^？?吗呢]+)?", after)
+    if not (label and not after or (label or intent) and action):
         return None
     try:
-        return date(int(match[1]), int(match[2] or match[4]), int(match[3] or match[5])).isoformat()
+        return date(*map(int, re.findall(r"\d+", match["full"]))).isoformat()
     except ValueError:
         return None
 
