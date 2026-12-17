@@ -868,7 +868,7 @@ def trip_router(agents, store, error_type):
                                      "tools": agents.tools, "expires_at": monotonic() + 300, "places": found}
             return {"results": [{"selection_id": token, "name": place["name"], "address": place["address"],
                                  "provider": place["provider"],
-                                 **({"is_current": same_lodging(meta.get("lodging"), place)} if lodging else {})}
+                                 **({"place_id": place["id"], "is_current": same_lodging(meta.get("lodging"), place)} if lodging else {})}
                                 for token, place in found.items()],
                     "revision": document.revision}
 

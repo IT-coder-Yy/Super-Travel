@@ -1,6 +1,6 @@
 export type Place = { id: string; name: string; address: string; latitude: number; longitude: number; coordinateSystem: 'wgs84'; provider: 'baidu' | 'amap'; sourceLocation?: { latitude: number; longitude: number; coordinateSystem: 'bd09ll' | 'gcj02' } | null }
 export type PlaceCategory = '景点' | '餐饮' | '购物' | '住宿'
-export type PlaceSearchResult = { selection_id: string; is_current?: boolean; name: string; address: string; provider: Place['provider'] }
+export type PlaceSearchResult = { selection_id: string; place_id?: string; is_current?: boolean; name: string; address: string; provider: Place['provider'] }
 export type PlaceSelection = { selection_id: string; day: number; activity_id: string | null; restore_booking_id?: string; time: string; duration_minutes: number; description: string }
 export type ActivityMove = { activity_id: string; target_day: number; target_index: number; time: string }
 export type ActivityDeletePreview = { revision: number; activity_id: string; title: string; day: number; has_note: boolean; is_favorite: boolean; has_map_point: boolean; affected_routes: number }
