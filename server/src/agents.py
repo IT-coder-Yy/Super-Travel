@@ -285,60 +285,91 @@ def _initial_stop_counts(text: str, trip: TripRequest) -> int | list[int | None]
     return counts
 
 
-_PLAN_INTENT = r"(?:我(?:们)?)?(?:计划|准备|打算|定于|将于|想要?|希望|预计)?"
-_CHANGE_DAY = r"[改换][为到成]"
+_PLAN_INTENT = r"(?:我(?:们)?)?(?:计划|准备|打算|决定|定于|将于|想要?|希望|预计)?"
+_CHANGE_DAY = r"[改换][为到成在]"
+_DAY_PREFIX = rf"{_PLAN_INTENT}(?:还是|那?就)?(?:在|于|{_CHANGE_DAY})?"
 _CLAUSE_BREAK = r"[，,。；;！!\n]"
 _DEPARTURE_MODIFIERS = re.compile(r"[^\S\n]+|凌晨|清晨|早上|早晨|上午|中午|下午|傍晚|晚上|"
                                    r"(?:\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(?:点(?:半|\d{1,2}分?)?|[:：]\d{2})")
-# Count calendar mentions together, including alternatives with the same year or month.
-_CALENDAR_DATE = re.compile(
-    r"(?<!\d)(?:(?P<full>\d{4}(?:年\d{1,2}月\d{1,2}[日号]|-\d{1,2}-\d{1,2}(?!\d)))"
-    r"|\d{1,2}月\d{1,2}|(?<![第路街巷弄])(?:\d{1,2}|[一二三四五六七八九十]{1,3})(?:日(?!游)|号(?![线楼口]))"
-    rf"|\d{{1,2}}[-/]\d{{1,2}}(?=$|{_CLAUSE_BREAK}|[日号也都]|出发))"
+_FULL_DATE = r"\d{4}(?:年\d{1,2}月\d{1,2}[日号]|-\d{1,2}-\d{1,2})"
+_TRIP_DAY = r"(?:第[一二三四五六七1-7][天日]|[次翌]日)"
+_DEPARTURE_LABEL = re.compile(
+    r"(?:我的|新的|原[来定]的?)?(?:出发(?:的?日[期子]?|时间|(?=[:：\d是为改换定]))|日期|日子|具体哪天)"
+    rf"(?:是|为|定在|[:：]|{_CHANGE_DAY})?"
 )
-# “第二天也可以” offers a date. “第二天也可以去灵隐寺” schedules an activity.
-_OTHER_DAY = r"(?:明天|后天|(?:下?周|星期)[一二三四五六日天])"
-_RELATIVE_DAY = rf"(?:{_OTHER_DAY}|[次翌]日|隔天|第[二三四五六七2-7]天)"
-_UNDECIDED_DEPARTURE = re.compile(
-    rf"备选(?:出发)?日|(?:出发(?:日期?|时间)?|日期|具体哪天|{_CLAUSE_BREAK})(?:还|暂时)?(?:没定|未定|待定|不确定|没确定|未确定|再定)"
-    rf"|(?:或(?:者)?|备选|{_CHANGE_DAY}|也可以)(?:是|为|[:：])?(?:{_RELATIVE_DAY}(?=出发|{_CLAUSE_BREAK}|$)|\d{{1,2}}出发)"
-    rf"|{_RELATIVE_DAY}(?:出发)?(?:也|都)(?:可以?|行|没问题)吧?(?=出发|{_CLAUSE_BREAK}|$)"
-    rf"|{_CLAUSE_BREAK}{_OTHER_DAY}吧?(?=出发|{_CLAUSE_BREAK}|$)"
+# Match standalone day choices as a whole to avoid fragments of meals and street addresses.
+_DAY_OPTION = re.compile(
+    rf"(?:{_DAY_PREFIX}|(?:我们?|另一个)?(?:备选|还在考虑|也可以|另外)(?:是|为|[:：]|{_CHANGE_DAY})?)"
+    rf"(?:{_FULL_DATE}|\d{{1,2}}(?:月|[-/])\d{{1,2}}[日号]?|(?:\d{{1,2}}|[一二三四五六七八九十]{{1,3}})[日号]"
+    rf"|[今明后]天|(?:[这下]?周|星期)[一二三四五六日天]|隔天|{_TRIP_DAY})"
+    r"(?:[去走]?(?:也|都|同样)?(?:可以?|行|没问题)[去走]?|走|[做作]为?备选)?"
+    r"|(?:我们?|出发)?(?:还|暂时)?(?:没有?定|未定|待定|不确定|没确定|未确定|再定)(?:日期|日子|哪天)?"
+    rf"|{_PLAN_INTENT}(?:(?:有?可能)?改期.*|不用(?:之前|原来)的日期|(?:提前|推迟|延后)[\d一二两三四五六七八九十]+天)"
 )
 
 
-def _answers_trip_length(request: str, history: list[dict[str, Any]]) -> bool:
+def _trip_length_reply(request: str, history: list[dict[str, Any]]) -> re.Match[str] | None:
     if len(history) < 2 or history[-2]["role"] != "user" or history[-1]["role"] != "assistant":
-        return False
+        return None
     if not re.search(r"(?:几|多少)\s*[天日]|天数|多久|多长时间", history[-1]["content"]):
-        return False
+        return None
     if re.search(r"出发(?:日|时间)|日期|日子|另[开起]|另外再|新行程|[改换][去成为到期]|换个城市|重新规划", request):
-        return False
+        return None
     reply = re.match(rf"{_PLAN_INTENT}(?:在(?P<city>\w+?))?(?:就|一?共|总共|大概|大约)?"
                      r"(?:游?玩|安排|待)?[1-7一二两三四五六七]天", request)
-    return bool(reply and (not reply["city"] or reply["city"] in history[-2]["content"]))
+    if reply and reply["city"] and reply["city"] not in history[-2]["content"]:
+        return None
+    return reply
+
+
+def _departure_on_turn(text: str, inherited: str | None = None) -> str | None:
+    """Keep the previous date only if this turn makes no new departure decision."""
+    proposed = None
+    for clause in re.split(_CLAUSE_BREAK, text):
+        clause = clause.removesuffix("吧")
+        label = _DEPARTURE_LABEL.match(clause)
+        value = clause[label.end():] if label else clause
+        when, verb, destination = value.partition("出发")
+        if label and value in ("不变", "保持不变", "暂时不变", "不改", "照旧", "还是原来的", "和之前一样"):
+            continue
+        if re.fullmatch(r"(?:按|保持)?原定?(?:出发)?日期(?:出发)?|还是那天出发", clause):
+            continue
+        if re.fullmatch(_TRIP_DAY, clause) or (destination.startswith(("前", "后")) and not destination.startswith("前往")):
+            continue
+        # A second option can share the same clause, as in “出发去杭州或者17号也可以”.
+        if any(_DAY_OPTION.fullmatch(option) for option in re.split("或者?", clause)[1:]):
+            return None
+        change = re.match(rf"{_PLAN_INTENT}{_CHANGE_DAY}", clause)
+        if not (label or (verb and when) or (inherited and change)):
+            if change or clause.startswith(("备选日期", "备选出发日")) or _DAY_OPTION.fullmatch(clause):
+                return None
+            continue
+        # Ignore daily starting points such as “第二天从酒店出发”.
+        origin = re.match(rf"(?:{_TRIP_DAY}.*|{_PLAN_INTENT})从(.+)", when)
+        if origin and not _DAY_OPTION.fullmatch(origin[1]):
+            continue
+        if proposed is not None or "出发" in destination:
+            return None
+        if destination and not re.fullmatch(r"(?:去|到|前往|赴)[^？?吗呢]+", destination):
+            return None
+        proposed = when
+    if proposed is None:
+        return inherited
+    match = re.fullmatch(rf"{_DAY_PREFIX}({_FULL_DATE})", proposed)
+    if not match:
+        return None
+    try:
+        return date(*map(int, re.findall(r"\d+", match[1]))).isoformat()
+    except ValueError:
+        return None
 
 
 def _explicit_departure(request: str, history: list[dict[str, Any]] | None = None) -> str | None:
-    """Only carry a single, explicit calendar departure into a new itinerary."""
     request = _DEPARTURE_MODIFIERS.sub("", request)
-    if history and not _CALENDAR_DATE.search(request) and _answers_trip_length(request, history):
-        request = _DEPARTURE_MODIFIERS.sub("", history[-2]["content"]) + "\n" + request
-    dates = list(_CALENDAR_DATE.finditer(request))
-    if len(dates) != 1 or not dates[0]["full"] or _UNDECIDED_DEPARTURE.search(request):
-        return None
-    match = dates[0]
-    before = re.split(_CLAUSE_BREAK, request[:match.start()])[-1]
-    after = re.split(_CLAUSE_BREAK, request[match.end():], maxsplit=1)[0]
-    label = re.fullmatch(rf"(?:我的)?出发(?:日[期子]?|时间)?(?:是|为|定在|[:：]|{_CHANGE_DAY})?", before)
-    intent = re.fullmatch(rf"{_PLAN_INTENT}(?:在|于|{_CHANGE_DAY})?", before)
-    action = re.fullmatch(r"出发(?:(?:去|到|前往|赴)[^？?吗呢]+)?", after)
-    if not (label and not after or (label or intent) and action):
-        return None
-    try:
-        return date(*map(int, re.findall(r"\d+", match["full"]))).isoformat()
-    except ValueError:
-        return None
+    if history and (reply := _trip_length_reply(request, history)):
+        previous = _departure_on_turn(_DEPARTURE_MODIFIERS.sub("", history[-2]["content"]))
+        return _departure_on_turn(request[:reply.start()] + "\n" + request[reply.end():], previous)
+    return _departure_on_turn(request)
 
 
 def _requested_search_links(request: str) -> bool:
