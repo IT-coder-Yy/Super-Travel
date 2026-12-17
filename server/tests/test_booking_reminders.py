@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from supertravel_server.app import create_app
 from supertravel_server.bookings import booking_now, booking_reminders
 from .test_booking_actions import stage, ticket
-from .test_trip_api import AUTH, app, save
+from .test_trip_api import AUTH, app, chat_trip, create, save
 from .test_trip_mutations import document, post
 
 
@@ -31,6 +31,27 @@ def read(client, doc):
 
 def mark(client, doc, item, action):
     return post(client, doc, f"bookings/{item['id']}/{action}")
+
+
+def test_alternate_departures_leave_formal_export_and_ticket_undated(app):
+    from .test_agents import FakeModel, route
+    from .test_exports import export
+    from .test_pdf_exports import compact, plain_text, read_pdf
+    from .test_trips import Maps, execute_trip, trip_route
+
+    app.state.agents.tools = Maps()
+    model = FakeModel([route("clarification", "想玩几天？"), trip_route()], execute_trip)
+    with TestClient(app) as client:
+        doc = chat_trip(client, create(client, real=False), model, "2027年1月16日出发，17号出发也行", "玩一天")
+        activity = doc["data"]["days"][0]["activities"][0]
+        draft = stage(client, doc, [ticket(activity["id"], amount=1)]).json()
+        applied = post(client, draft, "apply").json()
+        assert not applied["data"]["trip"].get("departureDate")
+        item, = read(client, applied)["items"]
+        assert item["state"] == "needs_date" and item["dueTime"] is None
+        result = export(client, applied, format="pdf").json()
+        for text in (result["markdown"], plain_text(read_pdf(result))):
+            assert "出发日期：待定" in compact(text)
 
 
 def test_home_reads_each_formal_trip_once_and_isolates_damaged_files(app, monkeypatch):
