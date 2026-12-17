@@ -313,10 +313,11 @@ def _trip_length_reply(request: str, history: list[dict[str, Any]]) -> re.Match[
         return None
     if not re.search(r"(?:几|多少)\s*[天日]|天数|多久|多长时间", history[-1]["content"]):
         return None
-    if re.search(r"出发(?:日|时间)|日期|日子|另[开起]|另外再|新行程|[改换][去成为到期]|换个城市|重新规划", request):
+    if re.search(r"另[开起]|另外再|新行程|[改换]去|换(?:个城市|一趟)|重新规划", request):
         return None
-    reply = re.match(rf"{_PLAN_INTENT}(?:在(?P<city>\w+?))?(?:就|一?共|总共|大概|大约)?"
-                     r"(?:游?玩|安排|待)?[1-7一二两三四五六七]天", request)
+    reply = re.search(
+        rf"(?:^|{_CLAUSE_BREAK}){_PLAN_INTENT}(?:[在去到](?P<city>\w+?)(?:{_CLAUSE_BREAK}{_PLAN_INTENT})?)?"
+        r"(?:就|一?共|总共|大概|大约)?(?:游?玩|安排|待)?[1-7一二两三四五六七]天", request)
     if reply and reply["city"] and reply["city"] not in history[-2]["content"]:
         return None
     return reply
