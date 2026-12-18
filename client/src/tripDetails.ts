@@ -1,4 +1,4 @@
-import type { Activity, TripDay, TripRoute, TransitDetails, TransitSegment } from './types'
+import type { Activity, Place, TripDay, TripRoute, TransitDetails, TransitSegment } from './types'
 
 export function tripOverview(days: TripDay[]) {
   const entries = days.map(day => day.activities.length ? `第 ${day.day} 天 ${day.activities.length} 项活动` : `第 ${day.day} 天自由安排`)
@@ -6,35 +6,51 @@ export function tripOverview(days: TripDay[]) {
 }
 
 export const transportModes = { walking: '步行', driving: '驾车', transit: '公共交通' }
-const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
+export const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
+export const formatTime = (value: number) => String(Math.floor(value / 60)).padStart(2, '0') + ':' + String(value % 60).padStart(2, '0')
 export const formatCost = (amountFen: number) => `¥${(amountFen / 100).toFixed(2)}`
+
+export function activityMinutes(activity?: Pick<Activity, 'duration'>, fallback = NaN) {
+  const match = activity?.duration.match(/^约\s+(\d+(?:\.\d+)?)\s+(分钟|小时)$/)
+  return match ? Number(match[1]) * (match[2] === '小时' ? 60 : 1) : fallback
+}
 
 export function legTransportMode(activity: Activity, defaultMode?: TripRoute['mode'] | null) {
   return activity.incomingTransportOverride?.mode ?? defaultMode ?? 'walking'
 }
 
+export function routeFresh(route: TripRoute) {
+  const age = route.queriedAt ? Date.now() - Date.parse(route.queriedAt) : NaN
+  return age >= 0 && age <= 24 * 60 * 60 * 1000
+}
+
 export function routeDetails(previous: Activity | undefined, activity: Activity, defaultMode?: TripRoute['mode']) {
   if (!previous) return null
-  const route = activity.incomingRoute
-  if (!previous.place || !activity.place) return { text: '接驳耗时待查询', conflict: '', detail: '请先定位这段接驳的两个地点。' }
-  if (!route || route.fromPlaceId !== previous.place.id || route.toPlaceId !== activity.place.id || route.mode !== legTransportMode(activity, defaultMode)
-      || (route.provider && (route.provider !== previous.place.provider || route.provider !== activity.place.provider))) {
+  const gap = minutes(activity.time) - minutes(previous.time) - activityMinutes(previous)
+  return connectionDetails(previous.place, activity.place, activity.incomingRoute, legTransportMode(activity, defaultMode), gap)
+}
+
+export function connectionDetails(from: Place | undefined, to: Place | undefined, route: TripRoute | null | undefined, mode: TripRoute['mode'], gap = NaN) {
+  if (!from || !to) return { text: '接驳耗时待查询', conflict: '', detail: '请先定位这段接驳的两个地点。' }
+  if (!route || route.fromPlaceId !== from.id || route.toPlaceId !== to.id || route.mode !== mode
+      || (route.provider && (route.provider !== from.provider || route.provider !== to.provider))) {
     return { text: '接驳耗时待查询', conflict: '', detail: '应用修改时查询；也可请旅伴重新规划。' }
   }
   if (route.status !== 'verified' || route.durationMinutes == null) {
     return { text: `${transportModes[route.mode]}耗时未知`, conflict: '', detail: route.reason || '暂未查到可用路线，请出发前确认。' }
   }
-  const age = route.queriedAt ? Date.now() - Date.parse(route.queriedAt) : NaN
-  if (!Number.isFinite(age) || age < 0 || age > 24 * 60 * 60 * 1000) {
+  if (!routeFresh(route)) {
     if (route.selection === 'user') return { text: '用户选用方案已过期', conflict: '请重新比较并选择公交方案。', detail: '旧方案保留在草稿中；重新选择后才能应用，不会自动换成首方案。' }
     return { text: '接驳耗时已过期，待重新查询', conflict: '', detail: '应用修改时重新查询，不用过期数据判断时间冲突。' }
   }
-  const gap = minutes(activity.time) - minutes(previous.time) - Number(previous.duration.match(/^约 (\d+) 分钟$/)?.[1])
-  const conflict = Number.isFinite(gap) && gap < route.durationMinutes
-    ? `接驳时间不足：仅留 ${Math.max(0, gap)} 分钟，${transportModes[route.mode]}需约 ${route.durationMinutes} 分钟。` : ''
+  let conflict = ''
+  if (Number.isFinite(gap) && gap < route.durationMinutes) {
+    const interval = gap < 0 ? `活动重叠 ${-gap} 分钟` : `仅留 ${gap} 分钟`
+    conflict = `接驳时间不足：${interval}，${transportModes[route.mode]}需约 ${route.durationMinutes} 分钟，还差 ${route.durationMinutes - gap} 分钟。`
+  }
   const queried = route.queriedAt ? new Date(route.queriedAt).toLocaleString('zh-CN') : ''
   return { text: `${transportModes[route.mode]}约 ${route.durationMinutes} 分钟${route.distanceMeters == null ? '' : ` · ${(route.distanceMeters / 1000).toFixed(1)} 公里`}`,
-    transit: route.mode === 'transit' ? route.transit ?? null : undefined,
+    duration: route.durationMinutes, transit: route.mode === 'transit' ? route.transit ?? null : undefined,
     taxiEstimates: route.mode !== 'walking' ? route.taxiEstimates ?? null : undefined,
     conflict, detail: `${route.provider === 'baidu' ? '百度地图' : route.provider === 'amap' ? '高德地图' : '地图查询'}${queried ? ` · ${queried}` : ''}；耗时为查询估计。` }
 }

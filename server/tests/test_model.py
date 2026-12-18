@@ -84,6 +84,17 @@ def test_transport_errors_do_not_echo_credentials(exception, code):
     assert SECRET not in "".join(traceback.format_exception(error.value))
 
 
+def test_transient_connect_failure_gets_one_more_attempt(monkeypatch):
+    import anyio
+    from unittest.mock import AsyncMock
+    connect = AsyncMock(side_effect=OSError("connection failed"))
+    monkeypatch.setattr(anyio, "connect_tcp", connect)
+    with pytest.raises(model.ModelError) as error:
+        asyncio.run(model.ModelClient(CONFIG).chat(MESSAGES))
+    assert error.value.code == "model_connection"
+    assert connect.await_count == 2
+
+
 def test_total_deadline_and_cancellation_close_transport():
     async def run(cancel):
         started = asyncio.Event()

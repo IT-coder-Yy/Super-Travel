@@ -1,11 +1,13 @@
 from copy import deepcopy
 import json
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 import pytest
 
+from supertravel_server.agent_service import SendMessage
 from supertravel_server.app import create_app
+from .test_agents import finish
 
 
 AUTH = {"Authorization": "Bearer trip-api-fixture"}
@@ -37,6 +39,20 @@ def create(client, real=True):
 
 def save(client, document, data):
     return client.put(f"/api/conversations/{document['id']}", headers=AUTH, json={"title": document["title"], "expected_revision": document["revision"], "data": data})
+
+
+def chat_trip(client, document, model, *messages):
+    agents = client.app.state.agents
+    agents.model = model
+    identifier = UUID(document["id"])
+
+    async def run():
+        for text in messages:
+            await agents.send(identifier, SendMessage(message_id=uuid4(), content=text))
+            await agents.turns[identifier]
+        assert (await finish(agents.session(identifier)))["status"] == "completed"
+    client.portal.call(run)
+    return agents.read(identifier).model_dump(mode="json")
 
 
 def test_user_cost_is_saved_but_forged_route_metrics_cannot_enter_draft(app):

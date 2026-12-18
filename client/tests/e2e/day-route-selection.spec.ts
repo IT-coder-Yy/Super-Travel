@@ -17,8 +17,8 @@ function fixtureDay(day: number, count: number): TripDay {
 
 async function tabTo(page: Page, target: Locator) {
   await expect(target).toBeEnabled()
-  const limit = await page.locator('button, input, textarea, select, summary, a[href], [tabindex]').count() + 2
-  for (let i = 0; i < limit && !await target.evaluate(el => el === document.activeElement); i++) {
+  const controls = page.locator('button, input, textarea, select, summary, a[href], [tabindex]')
+  for (let i = 0; i < await controls.count() + 2 && !await target.evaluate(el => el === document.activeElement); i++) {
     await page.keyboard.press('Tab')
   }
   await expect(target).toBeFocused()
@@ -480,7 +480,8 @@ for (const [width, height] of [[1440, 960], [960, 640], [390, 844]]) {
       }
       await pressButton(page, '预览正式行程')
       const preview = page.getByLabel(format === 'PDF' ? 'PDF 内容预览' : 'Markdown 预览', { exact: true })
-      await expect(preview).toBeFocused()
+      // A restarted backend loads the PDF fonts on its first export. Match the export request deadline.
+      await expect(preview).toBeFocused({ timeout: 15_000 })
       const text = (await preview.textContent())!.replaceAll('\\:', ':')
       expect(text).toContain('09:00 · ' + first.activities[2]!.title)
       expect(text).toContain('10:00 · ' + paid.title)

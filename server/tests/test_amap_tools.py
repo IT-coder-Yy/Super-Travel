@@ -158,7 +158,7 @@ def test_exhausted_discovery_budget_and_caller_cancellation_do_not_retry(monkeyp
         await asyncio.Event().wait()
     monkeypatch.setattr(McpClient, "list_tools", slow)
     tools = AmapTools("fixture-key")
-    tools.timeout = 0.04
+    tools.catalog_timeout = 0.04
     async def run():
         assert await tools.list_tools() == TOOLS and len(calls) == 1
         assert not tools.mcp_connected and tools.mcp_error

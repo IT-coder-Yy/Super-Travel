@@ -260,6 +260,23 @@ def test_cancel_and_shutdown_drop_late_turn_and_state_writes(app, monkeypatch, a
     asyncio.run(scenario())
 
 
+def test_shutdown_skips_a_damaged_file_and_interrupts_other_trips(app, monkeypatch):
+    monkeypatch.setattr(FakeSession, "block", True)
+    async def scenario():
+        async with running(app) as client:
+            await configure(client)
+            damaged, active = await create(client), await create(client)
+            for identifier in (damaged, active):
+                await send(client, identifier)
+                await asyncio.wait_for(app.state.agents.sessions[UUID(identifier)].started.wait(), 1)
+            path = app.state.store.conversations / f"{damaged}.json"
+            path.write_bytes(b"{")
+        assert path.read_bytes() == b"{"
+        assert app.state.store.get(UUID(active)).data["agent"]["status"] == "interrupted"
+        assert not app.state.agents.sessions and not app.state.agents.turns
+    asyncio.run(scenario())
+
+
 def test_concurrent_reconfigure_and_send_never_reuse_a_key_for_another_host(app, monkeypatch):
     monkeypatch.setattr(FakeSession, "block", True)
     async def scenario():

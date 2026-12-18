@@ -36,7 +36,7 @@ class AmapTools(McpClient):
         others, self.mcp_connected, self.mcp_error = [], False, None
         # Retry transient discovery once within the existing timeout budget; never retry a paid tool call here.
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + self.timeout
+        deadline = loop.time() + min(self.timeout, self.catalog_timeout)
         for attempt in range(2):
             remaining = deadline - loop.time()
             if remaining <= 0:

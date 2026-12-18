@@ -179,7 +179,13 @@ class AgentService:
         try:
             if persist:
                 for identifier in identifiers:
-                    if self._active(self.store.get(identifier).data):
+                    try:
+                        document = self.store.get(identifier)
+                    except self.error_type as error:
+                        if not self.closed or error.detail["code"] not in ("corrupt_conversation", "not_found"):
+                            raise
+                        continue  # Leave the file for recovery and finish closing the other trips.
+                    if self._active(document.data):
                         self._interrupt(identifier, status)
         finally:
             await asyncio.gather(*turns, *(session.aclose() for session in sessions), return_exceptions=True)
@@ -229,7 +235,7 @@ class AgentService:
                     result = state.get("trip_result")
                     if state.get("status") == "completed" and result and not (previous.get("run_id") == state.get("run_id") and previous.get("status") == "completed"):
                         from supertravel_server.candidates import active_candidates, validate_candidate_snapshot
-                        from supertravel_server.trips import validate_result
+                        from supertravel_server.trips import retain_lodging_routes, validate_result
                         result = validate_result(result)
                         pool = active_candidates(data)
                         selected = state.get("submitted_candidate_ids", [])
@@ -250,8 +256,14 @@ class AgentService:
                         validate_candidate_snapshot(result["days"], remaining)
                         if data.get("trip"):
                             prior = data.get("draftTrip") or data["trip"]
-                            if "departureDate" in prior and prior["destination"].removesuffix("市") == result["trip"]["destination"].removesuffix("市"):
-                                result["trip"]["departureDate"] = prior["departureDate"]
+                            if prior["destination"].removesuffix("市") == result["trip"]["destination"].removesuffix("市"):
+                                if "departureDate" in prior:
+                                    result["trip"]["departureDate"] = prior["departureDate"]
+                                if prior.get("lodging") and len(result["days"]) > 1:
+                                    result["trip"]["lodging"] = prior["lodging"]
+                                    result["trip"] = retain_lodging_routes(result["trip"], result["days"], data["days"])
+                                    # Only the local draft has the lodging legs, including any newly missing ones.
+                                    state["content"] = session.trip_summary(result, is_draft=True)
                             data.update(draft=result["days"], draftTrip=result["trip"], draftCandidates=remaining)
                         else:
                             data.update(days=result["days"], trip=result["trip"], candidates=remaining, draft=None, draftTrip=None, draftCandidates=None, selectedDay=1)
@@ -259,6 +271,7 @@ class AgentService:
                     if state.get("status") in ("completed", "needs_input") and state.get("content"):
                         self._append(data, f"run-{state['run_id']}-{state['status']}", "assistant", state["content"])
                 self.store.mutate(identifier, change)
+                return state.get("content")
             session = AgentSession(self.model, self.tools, on_state)
             self.sessions[identifier] = session
         return self.sessions[identifier]
@@ -307,6 +320,10 @@ class AgentService:
         try:
             data = self.store.get(identifier).data
             meta = data.get("draftTrip") or data.get("trip")
+            if meta and (lodging := meta.get("lodging")):
+                # Only the local route checker needs the lodging coordinates and transfer records.
+                place = {key: lodging["place"][key] for key in ("name", "address")}
+                meta = {**meta, "lodging": {"place": place, "nightlyCost": lodging.get("nightlyCost")}}
             trip_context = {"days": data["draft"] if data.get("draft") is not None else data.get("days"), "trip": meta} if meta else None
             if trip_context:
                 from supertravel_server.candidates import active_candidates

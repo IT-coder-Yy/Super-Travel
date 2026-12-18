@@ -29,6 +29,71 @@ def compact(text):
     return "".join(text.split())
 
 
+def lodging_trip():
+    trip = itinerary()
+    first, second, last = trip["days"][0]["activities"]
+    trip["days"].append({**trip["days"][1], "day": 3, "activities": [{**first, "id": "third-day"}]})
+    hotel = {**first["place"], "id": "baidu:hotel", "name": "湖畔饭店", "address": "湖边路 10 号"}
+    route = second["incomingRoute"]
+    trip["trip"]["lodging"] = {"place": hotel, "routes": {
+        "1": {"return": {**route, "fromPlaceId": last["place"]["id"], "toPlaceId": hotel["id"], "durationMinutes": 17}},
+        "3": {"departure": {**route, "fromPlaceId": hotel["id"], "toPlaceId": first["place"]["id"], "durationMinutes": 25}},
+    }}
+    return trip
+
+
+def test_lodging_dates_routes_and_separate_costs_match_formal_markdown_and_pdf(app):
+    real = lodging_trip()
+    real["trip"]["departureDate"] = "2028-02-28"
+    real["trip"]["lodging"]["nightlyCost"] = {"amountFen": 12345, "currency": "CNY", "source": "user"}
+    draft = deepcopy(real["trip"])
+    draft["departureDate"] = "2030-01-02"
+    draft["lodging"]["place"]["name"] = "草稿饭店"
+    with TestClient(app) as client:
+        document = saved(client, real, draft=real["days"], draftTrip=draft)
+        before = file_state(app.state.store.root)
+        response = export(client, document, format="pdf")
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert file_state(app.state.store.root) == before
+        for text in [result["markdown"], result["previewText"], plain_text(read_pdf(result))]:
+            for expected in ("出发日期：2028-02-28", "第 2 天 · 2028-02-29", "第 3 天 · 2028-03-01",
+                             "湖畔饭店", "湖边路 10 号", "2028-02-28 入住", "2028-03-01 离店", "2 晚",
+                             "每晚 ¥123.45", "合计 ¥246.90", "已知费用小计（人民币，用户填写）：¥12.34",
+                             "12:47 抵达住处", "08:35 从住处出发"):
+                assert compact(expected) in compact(text)
+            assert "草稿饭店" not in text and "2030-01-02" not in text and "baidu:hotel" not in text
+            assert compact(text).count("抵达住处") == compact(text).count("从住处出发") == 1
+
+
+@pytest.mark.parametrize("change", [
+    {"fromPlaceId": "baidu:wrong"}, {"toPlaceId": "baidu:wrong"}, {"mode": "driving"},
+    {"provider": "amap"}, {"queriedAt": "2000-01-01T00:00:00Z"},
+])
+def test_unusable_lodging_routes_do_not_supply_times(change):
+    real = lodging_trip()
+    lodging = real["trip"]["lodging"]
+    lodging["routes"]["1"]["return"].update(change)
+    lodging["routes"]["3"].clear()
+    text = exports.render_markdown(**real, revision=1)
+    assert "12:47" not in text and "08:35" not in text and "17 分钟" not in text
+
+
+def test_lodging_without_dates_or_routes_distinguishes_unknown_from_zero():
+    real = lodging_trip()
+    lodging = real["trip"]["lodging"]
+    lodging["routes"] = None
+    text = exports.render_markdown(**real, revision=1)
+    assert "第 1 天 入住" in text and "第 3 天 离店" in text and "房费未知" in text
+    assert "末站返回住处：未知" in text and "每晚 ¥0.00" not in text
+    real["trip"]["departureDate"] = "9999-12-31"
+    lodging["nightlyCost"] = {"amountFen": 0, "source": "user", "currency": "CNY"}
+    lodging["place"] = real["days"][2]["activities"][0]["place"]
+    text = exports.render_markdown(**real, revision=1)
+    assert "9999-12-31 入住，第 3 天 离店" in text
+    assert "每晚 ¥0.00" in text and "合计 ¥0.00" in text and "同一地点，无需接驳" in text
+
+
 def long_itinerary(days):
     real = trip_result()
     prototype = real["days"][0]["activities"][0]
@@ -98,6 +163,18 @@ def test_long_chinese_pdf_matches_one_snapshot_and_embeds_fonts(app, monkeypatch
             embedded = [font for font in fonts if "NotoSansSC" in font.get("/BaseFont", "")]
             assert embedded and all(font["/FontDescriptor"]["/FontFile2"].get_data() for font in embedded)
         assert file_state(app.state.store.root) == before
+
+
+def test_pdf_keeps_short_stops_with_their_addresses_and_transfers():
+    markdown = ("# 杭州行程\n\n已保存正式版\n\n## 住宿安排\n\n- 湖畔旅店\n- 地址：湖边路 1 号\n- 共 2 晚\n- 每晚 300 元\n\n"
+                "住宿仅用于规划，应用不会代为订房。\n\n## 第 1 天\n\n") + "".join(
+        f"### 景点{i}站\n\n- 地址：中山路{i}号\n- 停留时长：约 60 分钟\n- 备注：提前预约\n- 费用：待确认\n- 接驳：公交{i}路\n\n"
+        for i in range(1, 9))
+    pdf = PdfReader(BytesIO(pdf_export.render_pdf(markdown)))
+    pages = [compact(page.extract_text()) for page in pdf.pages]
+    assert len(pages) > 1
+    for i in range(1, 9):
+        assert any(f"景点{i}站" in page and f"中山路{i}号" in page and f"公交{i}路" in page for page in pages)
 
 
 def test_pdf_escapes_xml_and_wraps_long_urls_as_inert_text(app, monkeypatch):

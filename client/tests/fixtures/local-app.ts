@@ -1,6 +1,7 @@
 import { test as base, expect } from '@playwright/test';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -93,7 +94,13 @@ export const test = base.extend<{}, { localApp: LocalApp }>({
       if (!available) throw new Error('Fixture Vite did not start');
       await use({
         url, dataDir, request, connection: { baseUrl: apiBase, token, dataDir },
-        restart: async () => { backend.kill('SIGKILL'); await exited(backend); await startBackend(); },
+        restart: async () => {
+          // On Windows the venv launcher can exit before Python releases the data lock and port.
+          const stopped = once(backend, 'close');
+          backend.kill('SIGKILL');
+          await stopped;
+          await startBackend();
+        },
         reset: async () => {
           await request('/test-fixture/release', 'POST');
           await request('/model/configure', 'POST', { base_url: 'https://fixture.invalid/v1', model: 'fixture-model', api_key: '' });

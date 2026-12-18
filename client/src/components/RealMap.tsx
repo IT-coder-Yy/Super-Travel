@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import type { Activity, TripDay } from '../types'
+import type { Activity, Place, TripDay } from '../types'
 import { mountMapTiles, type TileStatus } from './mapTiles'
 import './RealMap.css'
 
@@ -22,7 +22,7 @@ export function useMapLocation() {
   return position
 }
 
-function isLocated(activity: Activity) {
+function isLocated(activity: { place?: Place }) {
   return activity.place?.coordinateSystem === 'wgs84' &&
     Number.isFinite(activity.place.latitude) && Math.abs(activity.place.latitude) <= 85 &&
     Number.isFinite(activity.place.longitude) && Math.abs(activity.place.longitude) <= 180
@@ -30,11 +30,12 @@ function isLocated(activity: Activity) {
 
 type Props = {
   days: TripDay[]
+  lodging?: Place
   activities: Activity[]; selected: string; zoom: number; layers: boolean; onSelect: (id: string) => void
   fitKey: string; showTrip: boolean; position?: L.LatLngTuple
 }
 
-export function RealMap({ days, activities, selected, zoom, layers, onSelect, fitKey, showTrip, position }: Props) {
+export function RealMap({ days, lodging, activities, selected, zoom, layers, onSelect, fitKey, showTrip, position }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
   const [retry, setRetry] = useState(0)
@@ -44,25 +45,30 @@ export function RealMap({ days, activities, selected, zoom, layers, onSelect, fi
   const moved = useRef(false)
   const [status, setStatus] = useState<TileStatus>('loading')
   select.current = onSelect
-  const located = activities.filter(isLocated)
+  const points: { id: string | null; title: string; place?: Place }[] = lodging ? [...activities, { id: null, title: lodging.name, place: lodging }] : activities
+  const located = points.filter(isLocated)
   // 空白日只借用整趟行程的范围，不显示其他日期的标记。
-  const area = showTrip && !located.length ? days.flatMap(day => day.activities).filter(isLocated) : located
-  const view = useRef({ area, position, showTrip })
-  view.current = { area, position, showTrip }
+  const area = showTrip && !located.some(point => point.id !== null)
+    ? [...days.flatMap(day => day.activities).filter(isLocated), ...located] : located
+  // 同坐标只错开图标，地理坐标和行程数据保持不变。
+  const stayOffset = showTrip && lodging && activities.some(({ place }) =>
+    place?.latitude === lodging.latitude && place.longitude === lodging.longitude) ? markerSize + 6 : 0
+  const view = useRef({ area, position, showTrip, stayOffset })
+  view.current = { area, position, showTrip, stayOffset }
   const boundsKey = showTrip ? area.map(activity => `${activity.id}:${activity.place!.latitude}:${activity.place!.longitude}`).join('|') : ''
 
-  function padding() {
+  function padding(offset = view.current.stayOffset) {
     const size = map.current!.getSize()
     // 给日期栏、行程卡片、聊天框和水滴标记留出空间。
     if (window.innerWidth <= 760) {
-      return { paddingTopLeft: L.point(34, 250), paddingBottomRight: L.point(Math.min(175, size.x / 2), 166) }
+      return { paddingTopLeft: L.point(34 + offset, 250), paddingBottomRight: L.point(Math.min(175, size.x / 2), 166) }
     }
     const compact = window.innerWidth <= 1060
     const chatTop = document.querySelector('.companion-area')!.getBoundingClientRect().top
     const bottom = container.current!.getBoundingClientRect().bottom - chatTop
     const top = 116
     return {
-      paddingTopLeft: L.point(compact ? 374 : Math.min(430, size.x * .39), top),
+      paddingTopLeft: L.point((compact ? 374 : Math.min(430, size.x * .39)) + offset, top),
       paddingBottomRight: L.point(compact ? 224 : 290, Math.min(bottom + 16, size.y - top - markerSize)),
     }
   }
@@ -127,29 +133,46 @@ export function RealMap({ days, activities, selected, zoom, layers, onSelect, fi
     group.clearLayers()
     if (!showTrip) return
     located.forEach(activity => {
-      const index = activities.findIndex(item => item.id === activity.id)
+      const id = activity.id
+      const offset = id === null ? stayOffset : 0
       const icon = document.createElement('div')
       const number = document.createElement('span')
       number.className = 'real-map-marker-number'
-      number.textContent = String(index + 1)
+      number.textContent = id === null ? '住' : String(activities.findIndex(item => item.id === id) + 1)
       icon.append(number)
-      if (layers) {
+      if (layers && !offset) {
         const label = document.createElement('span')
         label.className = 'real-map-marker-label'
         label.textContent = activity.title
         icon.append(label)
       }
       const marker = L.marker([activity.place!.latitude, activity.place!.longitude], {
-        icon: L.divIcon({ html: icon, className: `real-map-marker ${activity.id === selected ? 'is-selected' : ''}`, iconSize: [markerSize, markerSize], iconAnchor: [markerSize / 2, 42] }),
-        title: activity.title, zIndexOffset: activity.id === selected ? 1000 : 0,
-      }).addTo(group).on('click', () => select.current(activity.id))
+        icon: L.divIcon({ html: icon, className: `real-map-marker ${id === null ? 'is-lodging' : id === selected ? 'is-selected' : ''}`, iconSize: [markerSize, markerSize],
+          iconAnchor: [markerSize / 2 + offset, 42], popupAnchor: [-offset, -42] }),
+        title: activity.title, zIndexOffset: id === selected ? 1000 : 0,
+      }).addTo(group)
       const element = marker.getElement()!
+      if (id === null) {
+        const info = document.createElement('div')
+        info.textContent = [activity.title, activity.place?.address].filter(Boolean).join(' · ')
+        element.setAttribute('aria-label', '查看住宿' + activity.title)
+        marker.bindPopup(() => {
+          // 打开时按当前窗口给行程卡、右侧工具和弹窗边距留位。
+          const { paddingTopLeft } = padding(0)
+          const { options } = marker.getPopup()!
+          options.autoPanPaddingTopLeft = paddingTopLeft
+          options.maxWidth = Math.min(300, map.current!.getSize().x - paddingTopLeft.x - 120)
+          return info
+        }, { autoPanPaddingBottomRight: [72, 16] })
+        return
+      }
+      marker.on('click', () => select.current(id))
       element.setAttribute('aria-label', `查看${activity.title}`)
       element.addEventListener('keydown', event => {
-        if (event.key === ' ') { event.preventDefault(); select.current(activity.id) }
+        if (event.key === ' ') { event.preventDefault(); select.current(id) }
       })
     })
-  }, [activities, selected, layers, showTrip])
+  }, [activities, lodging, selected, layers, showTrip])
 
   useEffect(() => { previousZoom.current = zoom; fit() }, [boundsKey, fitKey])
   useEffect(() => {
@@ -169,6 +192,6 @@ export function RealMap({ days, activities, selected, zoom, layers, onSelect, fi
     {status !== 'ready' && <div className={`real-map-status ${status === 'error' ? 'is-error' : ''}`} role="status">
       {status === 'error' ? <>底图暂时无法完整加载。<button onClick={() => setRetry(count => count + 1)}>重试地图</button></> : '正在加载地图…'}
     </div>}
-    {showTrip && activities.length > located.length && <p className="real-map-unlocated" role="status">{activities.length - located.length} 个地点待定位，暂未显示在地图上。</p>}
+    {showTrip && points.length > located.length && <p className="real-map-unlocated" role="status">{points.length - located.length} 个地点待定位，暂未显示在地图上。</p>}
   </div>
 }

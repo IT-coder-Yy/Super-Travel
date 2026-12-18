@@ -158,13 +158,17 @@ def render_pdf(markdown):
         _font()
         blocks = _markdown_blocks(markdown)
         body = ParagraphStyle("body", fontName=FONT_NAME, fontSize=10.5, leading=16,
-                              spaceAfter=6, alignment=TA_LEFT, wordWrap="CJK", splitLongWords=True)
+                              spaceAfter=4, alignment=TA_LEFT, wordWrap="CJK", splitLongWords=True)
         styles = {"body": body, "item": ParagraphStyle("item", parent=body, leftIndent=6),
                   "title": ParagraphStyle("title", parent=body, fontSize=20, leading=28, spaceAfter=14, keepWithNext=True),
                   "heading": ParagraphStyle("heading", parent=body, fontSize=14, leading=21, spaceBefore=12, spaceAfter=8, keepWithNext=True),
                   "activity": ParagraphStyle("activity", parent=body, fontSize=11.5, leading=18, spaceBefore=6, keepWithNext=True)}
         emoji_used = set()
         story = [Paragraph(_markup(text, styles[kind].fontSize, emoji_used), styles[kind]) for kind, text in blocks if text]
+        # Keep a stop's address, notes and transfer together when they fit on a page.
+        for paragraph, following in zip(story, story[1:]):
+            if paragraph.style is following.style is styles["item"]:
+                paragraph.keepWithNext = True
         output = BytesIO()
         document = SimpleDocTemplate(output, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm,
                                      topMargin=17 * mm, bottomMargin=20 * mm,

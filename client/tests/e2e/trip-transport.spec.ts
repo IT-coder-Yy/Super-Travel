@@ -277,6 +277,7 @@ test('查询失败允许保存未知路线，逐段提示原因且不自动重�
   await expect(editor(page)).toBeVisible();
   await page.getByRole('button', { name: '应用修改', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.toast')).toContainText('还有 2 段接驳耗时待确认');
   await expect(page.locator('.activities .trip-leg').first()).toContainText('驾车耗时未知');
   await expect(page.locator('.activities .trip-leg').first()).toContainText('额度或权限不可用');
   expect(await trip.calls()).toHaveLength(2);

@@ -15,6 +15,9 @@ export function useActivityDrag(scope: string, disabled: boolean, onDrop: (activ
     const scroller = list?.closest('dialog')
     if (!list || !scroller) return
     const handle = event.currentTarget
+    const header = scroller.querySelector('.dialog-header')!
+    const tabs = list.querySelector('.editor-day-tabs')
+    list.style.setProperty('--drag-header', header.getBoundingClientRect().height + 'px')
     const pointerId = event.pointerId
     const startX = event.clientX, startY = event.clientY
     let x = startX, y = startY, moving = false, frame = 0
@@ -27,9 +30,11 @@ export function useActivityDrag(scope: string, disabled: boolean, onDrop: (activ
     function update(scroll = false) {
       if (!moving) return
       const bounds = scroller!.getBoundingClientRect()
-      const top = scroller!.querySelector('.dialog-header')!.getBoundingClientRect().bottom
+      const top = header.getBoundingClientRect().bottom
+      const dates = tabs?.getBoundingClientRect()
+      const overDates = dates && y >= dates.top && y <= dates.bottom
       const inside = x >= bounds.left && x <= bounds.right && y >= top && y <= bounds.bottom
-      if (scroll && inside) scroller!.scrollTop += y < top + 36 ? -12 : y > bounds.bottom - 36 ? 12 : 0
+      if (scroll && inside && !overDates) scroller!.scrollTop += y < top + (dates?.height ?? 0) + 36 ? -12 : y > bounds.bottom - 36 ? 12 : 0
       const rows = [...list!.querySelectorAll<HTMLElement>('[data-activity-id]')]
       const remaining = rows.filter(row => row.dataset.activityId !== activityId)
       const first = rows[0]?.getBoundingClientRect(), last = rows.at(-1)?.getBoundingClientRect()
@@ -39,7 +44,7 @@ export function useActivityDrag(scope: string, disabled: boolean, onDrop: (activ
       }) : undefined
       targetDay = dayTab ? Number(dayTab.dataset.dropDay) : undefined
       beforeId = dayTab ? null : undefined
-      if (!dayTab && inside && first && last && x >= first.left && x <= first.right && y >= first.top && y <= last.bottom) {
+      if (!overDates && inside && first && last && x >= first.left && x <= first.right && y >= first.top && y <= last.bottom) {
         const next = remaining.find(row => { const box = row.getBoundingClientRect(); return y < box.top + box.height / 2 })
         const position = next ? remaining.indexOf(next) : remaining.length
         if (position !== rows.findIndex(row => row.dataset.activityId === activityId)) beforeId = next?.dataset.activityId ?? null
@@ -56,6 +61,7 @@ export function useActivityDrag(scope: string, disabled: boolean, onDrop: (activ
     }
     function finish(apply = false) {
       cancelRef.current = null
+      list!.style.removeProperty('--drag-header')
       cancelAnimationFrame(frame)
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)

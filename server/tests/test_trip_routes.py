@@ -1,13 +1,15 @@
 import asyncio
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+import json
 
 import pytest
 
 from supertravel_server.mcp_client import ToolError
 from supertravel_server.trip_api import refresh_routes
 from supertravel_server.trips import ActivityCost, TripRequest, TripResearch, validate_result
-from .test_trips import BAIDU_POI, Maps, submitted
+from .test_agents import FakeModel, finish, reply, session_for
+from .test_trips import BAIDU_POI, PLACE_ID, Maps, submitted, trip_route
 
 
 class RouteMaps(Maps):
@@ -28,7 +30,6 @@ class RouteMaps(Maps):
                 raise self.error
             return deepcopy(self.route_result)
         result = deepcopy(self.result)
-        import json
         data = json.loads(result["content"][0]["text"])
         data["results"].append({**BAIDU_POI, "uid": "second", "name": "白堤", "location": {"lat": 30.258174, "lng": 120.153455}})
         result["content"][0]["text"] = json.dumps(data)
@@ -42,6 +43,59 @@ async def research_pair(tools=None):
     value = submitted(places[0]["id"])
     value["days"][0]["activities"].append({"place_id": places[1]["id"], "time": "10:30", "duration_minutes": 60, "description": "步行抵达白堤"})
     return tools, research, places, value
+
+
+@pytest.mark.parametrize("budget,failed,correct", [(3, False, True), (3, False, False), (3, True, False), (2, False, False)])
+def test_final_order_checks_missing_leg_and_can_fix_time_without_more_queries(budget, failed, correct):
+    async def run():
+        tools = RouteMaps(error=ToolError("tool_quota", False, "额度不足") if failed else None)
+        third = {**BAIDU_POI, "uid": "third", "name": "曲院风荷", "location": {"lat": 30.25, "lng": 120.14}}
+        tools.result = {"content": [{"type": "text", "text": json.dumps({"results": [BAIDU_POI, third]})}]}
+        plan = submitted()
+        stops = plan["days"][0]["activities"]
+        stops.extend([{**stops[0], "place_id": "baidu:second", "time": "10:30"},
+                      {**stops[0], "place_id": "baidu:third", "time": "11:42"}])
+        def execute(messages):
+            if len(messages) == 2:
+                return reply(name="search_trip_places", arguments={"query": "西湖"})
+            if len(messages) == 4:
+                return reply(name="query_trip_route", arguments={"from_place_id": PLACE_ID, "to_place_id": "baidu:second"})
+            if len(messages) > 6:
+                assert "还差 1 分钟" in messages[-1]["content"]
+                if correct:
+                    stops[-1]["time"] = "11:45"
+            return reply(name="submit_trip", arguments=plan)
+        model = FakeModel([trip_route()], execute)
+        session, _ = session_for(model, tools, max_tool_calls=budget)
+        await session.chat("杭州一日游")
+        state = await finish(session)
+        assert state["tool_calls"] == budget and len(tools.calls) == budget - 1
+        if budget == 3 and not failed:
+            assert len(model.executor_calls) == 4
+            if not correct:
+                assert state["status"] == "failed" and "trip_result" not in state
+                return
+        assert state["status"] == "completed"
+        last = state["trip_result"]["days"][0]["activities"][-1]
+        if correct:
+            assert last["time"] == "11:45" and last["incomingRoute"]["durationMinutes"] == 13
+        else:
+            assert last["incomingRoute"]["status"] == "unknown"
+            assert f"还有 {2 if failed else 1} 段接驳" in state["content"]
+    asyncio.run(run())
+
+
+def test_chat_counts_expired_legs_retained_in_an_edit_as_pending():
+    async def run():
+        tools, research, places, value = await research_pair()
+        await research.route(places[0]["id"], places[1]["id"])
+        current = research.submit(value, TripRequest(destination="杭州", days=1))
+        current["days"][0]["activities"][1]["incomingRoute"]["queriedAt"] = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+        session, _ = session_for(FakeModel([trip_route()], lambda _: reply(name="submit_trip", arguments=value)), tools)
+        await session.chat("保持原有安排", trip_context=current)
+        assert "还有 1 段接驳耗时待确认" in (await finish(session))["content"]
+        assert len(tools.calls) == 1
+    asyncio.run(run())
 
 
 def test_baidu_route_uses_source_bd09_not_display_wgs84_and_rounds_seconds_up():

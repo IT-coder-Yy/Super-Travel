@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CalendarPlus, LoaderCircle, Search, Trash2 } from 'lucide-react'
 import { findCandidateSlots } from '../api'
+import { activityMinutes } from '../tripDetails'
 import type { Candidate, CandidateSlot, ConversationSummary, TripDay } from '../types'
 
 type Props = {
@@ -18,8 +19,8 @@ const defaultTime = (slot: CandidateSlot) => toTime(Math.max(Math.ceil(toMinutes
 
 export function CandidateAction({ kind, conversation, candidate, days, selectedDay, onSave, onCancel }: Props) {
   const [day, setDay] = useState(days.some(item => item.day === selectedDay) ? selectedDay : days[0]?.day ?? 1)
-  const originalDuration = candidate.duration.match(/^约 (\d+) 分钟$/)?.[1]
-  const [duration, setDuration] = useState(originalDuration ?? '60')
+  const originalDuration = String(activityMinutes(candidate, 60))
+  const [duration, setDuration] = useState(originalDuration)
   const [options, setOptions] = useState<CandidateSlot[]>([])
   const [selected, setSelected] = useState('')
   const [time, setTime] = useState('')

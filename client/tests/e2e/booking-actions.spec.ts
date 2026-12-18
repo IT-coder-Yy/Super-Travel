@@ -877,6 +877,33 @@ async function apply(page: Page) {
   await button.press('Enter')
 }
 
+test('自动保存尚未返回时按回车应用，等草稿落盘后核对预约', async ({ page, localApp }) => {
+  const read = await seed(localApp, museumTickets)
+  await page.goto('/')
+  let entered!: () => void, release!: () => void
+  const saving = new Promise<void>(resolve => { entered = resolve })
+  const resume = new Promise<void>(resolve => { release = resolve })
+  const path = '**/api/conversations/' + (await read()).id
+  await page.route(path, async route => {
+    const request = route.request()
+    if (request.method() === 'PUT' && request.postDataJSON().data.draft?.[0].activities[0].time === '10:00') {
+      entered(); await resume
+    }
+    await route.continue()
+  })
+  await openEditor(page)
+  await row(page, 0).getByLabel('时间', { exact: true }).fill('10:00')
+  await saving
+  try {
+    await row(page, 0).getByLabel('备注', { exact: true }).fill('改到十点入馆')
+    await apply(page)
+    await expect(page.getByRole('button', { name: '正在核查并应用…' })).toBeDisabled()
+    expect((await read()).data.days[0]!.activities[0]!.time).toBe('09:00')
+  } finally { release() }
+  await expect(overview(page)).toContainText('2 张待协调')
+  expect((await read()).data.days[0]!.activities[0]).toMatchObject({ time: '10:00', description: '改到十点入馆' })
+})
+
 for (const [width, height] of [[390, 844], [960, 640], [1440, 960]]) {
   homeTest(`全键盘从添加两张票到提醒、协调、完成和重开 ${width}×${height}`, async ({ page, context, localApp, seedHome }) => {
     test.setTimeout(90_000)

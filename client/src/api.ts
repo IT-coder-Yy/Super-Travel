@@ -1,6 +1,6 @@
 import { getBackendConnection } from './desktop'
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import type { BookingAction, BookingDraftChange, BookingReminder, BookingReminderList, HomeBookingList } from './types'
+import type { BookingAction, BookingDraftChange, BookingReminder, BookingReminderList, HomeBookingList, LodgingEdit } from './types'
 import type { ActivityDeletePreview, ActivityMove, CandidatePlaceSelection, CandidateSlots, Conversation, ConversationSummary, DayRoutePreview, PlaceCategory, PlaceSearchResult, PlaceSelection, RecoveryOption, TravelPreferences, TravelPreferencesResponse, TripExportFormat, TripExportSnapshot, TripRoute, TripRouteOptions, WorkspaceData } from './types'
 
 export class ApiError extends Error {
@@ -59,6 +59,8 @@ export const restorePreviousTrip = (current: ConversationSummary) => request<Con
 export const resolveTripPlace = (current: ConversationSummary, activityId: string, query: string) => request<Conversation>(`/conversations/${encodeURIComponent(current.id)}/resolve-place`, { method: 'POST', signal: AbortSignal.timeout(75_000), body: JSON.stringify({ expected_revision: current.revision, activity_id: activityId, query }) })
 export const searchTripPlaces = (current: ConversationSummary, query: string, category: PlaceCategory | null, signal: AbortSignal, restoreBookingId?: string) => request<{ results: PlaceSearchResult[]; revision: number }>(
   `/conversations/${encodeURIComponent(current.id)}/trip/places/search`, { method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(75_000)]), body: JSON.stringify({ expected_revision: current.revision, query, category, restore_booking_id: restoreBookingId }) })
+export const setTripLodging = (current: ConversationSummary, edit: LodgingEdit) => request<Conversation>(
+  `/conversations/${encodeURIComponent(current.id)}/trip/lodging`, { method: 'POST', body: JSON.stringify({ expected_revision: current.revision, ...edit }) })
 export const selectTripPlace = (current: ConversationSummary, selection: PlaceSelection) => request<Conversation>(
   `/conversations/${encodeURIComponent(current.id)}/trip/places/select`, { method: 'POST', body: JSON.stringify({ expected_revision: current.revision, ...selection }) })
 export const moveTripActivity = (current: ConversationSummary, move: ActivityMove) => request<Conversation>(

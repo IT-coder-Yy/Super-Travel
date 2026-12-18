@@ -108,6 +108,8 @@ def test_exhausted_provider_is_not_called_again_in_same_trip_but_new_trip_can_re
         with pytest.raises(ToolError):
             await TripResearch(tools, "杭州").search("断桥")
         assert len(tools.calls) == 3
+        assert (await TripResearch(tools, "杭州").search("断桥", preferred="baidu"))[0]["provider"] == "amap"
+        assert [name for name, _ in tools.calls[3:]] == ["baidu_map_search_places", "amap_maps_text_search"]
     asyncio.run(run())
 
 
@@ -201,18 +203,130 @@ def test_saved_trip_validator_rejects_false_place_bindings_and_corrupt_data(muta
         validate_result(value)
 
 
-def test_trip_execution_publishes_only_verified_structured_result():
+@pytest.mark.parametrize(("request_text", "departure"), [
+    ("杭州一天，安排断桥残雪", None),
+    ("杭州一天，2027年1月16日出发，安排断桥残雪", "2027-01-16"),
+    ("2027年1月16日出发去杭州玩三天", "2027-01-16"),
+    ("2027年1月16日早上出发去杭州玩三天", "2027-01-16"),
+    ("我计划在2027年1月16日早上8点出发去杭州", "2027-01-16"),
+    ("2027年1月16日上午8点从上海出发去杭州玩三天", "2027-01-16"),
+    ("我计划在2027-01-16 08:30 从苏州出发前往杭州，第二天从酒店出发", "2027-01-16"),
+    ("2027年1月16日从上海或者次日从南京出发去杭州", None),
+    ("2027年1月16日从上海出发去杭州，或改到17号", None),
+    ("2027年1月16日出发去杭州，日期还没定", None),
+    ("杭州三日游，出发日期：2027年1月16日，或改到17日出发", None),
+    ("2027年1月16日出发去杭州，或改成 17号", None),
+    ("杭州一天，16日早上出发", None),
+    ("我打算2027-01-16出发去杭州，想看断桥或白堤，安排2-3个地点", "2027-01-16"),
+    ("杭州一天，2027年1月16日出发，或者1月17日也可以", None),
+    ("杭州一天，2027-01-16出发，备选日期为次日", None),
+    ("2027年1月16日出发去杭州，或者第二天也行", None),
+    ("2027年1月16日出发，17号也可以", None),
+    ("2027年1月16日出发，17号出发也行", None),
+    ("2027年1月16日出发，十七号出发也行", None),
+    ("2027年1月16日出发，1/17 早上出发也行", None),
+    ("17号早上出发也行，2027年1月16日出发", None),
+    ("出发日期：2027-01-16，17日早上8点出发也可以", None),
+    ("2027年1月16日出发，第二天也可以出发", None),
+    ("2027年1月16日出发，第二天也可以去灵隐寺", "2027-01-16"),
+    ("2027-01-16出发，坐地铁1号线，住湖滨路17号", "2027-01-16"),
+    ("2027年1月16日出发去杭州，帮我安排好一日三餐", "2027-01-16"),
+    ("2027年1月16日出发去杭州，还没定住哪家酒店", "2027-01-16"),
+    ("2027年1月16日出发去杭州，住湖滨路十七号", "2027-01-16"),
+    ("2027年1月16日出发去杭州，第二天从湖滨路十七号出发", "2027-01-16"),
+    ("住湖滨路十七号，出发时间：2027年1月16日早上8点", "2027-01-16"),
+    ("2027年1月16日出发去杭州或者17号也可以", None),
+    ("2027年1月16日出发去杭州或者上海？", None),
+    ("2027年1月16日出发去杭州，还没定哪天出发", None),
+    ("2027年1月16日出发去杭州，还是明天出发吧", None),
+    ("2027年1月16日出发去杭州，十七号走也可以", None),
+    ("2027年1月16日出发前往杭州，记得出发前一天提醒我", "2027-01-16"),
+    ("出发时间：2027年1月16日早上8点", "2027-01-16"),
+    ("出发时间为 2027-01-16 08:30，杭州3日游", "2027-01-16"),
+    ("出发时间：2027年1月16日早上8点可以吗？", None),
+    ("2027年1月16日出发去杭州合适吗？", None),
+    ("出发日期：2028-02-29，杭州一天，安排断桥残雪", "2028-02-29"),
+    ("杭州一天，不要在2027年1月16日出发", None),
+    ("2027-01-16出发合适吗？杭州一天", None),
+    ("杭州一天，出发日期是2027年1月16日或次日", None),
+    ("杭州一天，2027-02-29出发", None),
+    ("2027-01-16出发或2027-01-17出发，杭州一天", None),
+    ("杭州一天，2027年1月16日预约断桥残雪", None),
+])
+def test_trip_execution_publishes_only_verified_structured_result(request_text, departure):
     async def run():
         tools = Maps()
         session, events = session_for(FakeModel([trip_route()], execute_trip), tools)
-        await session.chat("杭州一天，安排断桥残雪")
+        await session.chat(request_text)
         state = await finish(session)
         assert state["status"] == "completed" and state["tool_calls"] == 1
         result = validate_result(state["trip_result"])
         assert result["trip"]["destination"] == "杭州"
+        assert result["trip"].get("departureDate") == departure
         assert result["days"][0]["activities"][0]["title"] == BAIDU_POI["name"]
         assert all("trip_result" not in event for event in events[:-1])
         assert len(tools.calls) == 1
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(("first", "answer", "departure"), [
+    ("2027年1月16日出发去杭州", "玩一天", "2027-01-16"),
+    ("2027年1月16日出发去杭州", "想玩三天", "2027-01-16"),
+    ("2027年1月16日出发去杭州", "我打算玩三天", "2027-01-16"),
+    ("2027年1月16日出发去杭州", "我想在上海玩三天", None),
+    ("2027年1月16日出发去杭州", "想玩三天，明天吧", None),
+    ("2027年1月16日出发去杭州", "玩三天，还是明天出发吧", None),
+    ("2027年1月16日出发去杭州", "玩三天，还是明天出发前往杭州吧", None),
+    ("2027年1月16日出发去杭州", "玩三天，改在下周六出发", None),
+    ("2027年1月16日出发去杭州", "玩三天，我想改期", None),
+    ("2027年1月16日出发去杭州", "玩三天，想提前一天", None),
+    ("2027年1月16日出发去杭州", "玩三天，提醒我提前一天订票", "2027-01-16"),
+    ("2027年1月16日出发去杭州", "换一趟行程，玩三天", None),
+    ("2027年1月16日出发去杭州", "去上海，玩三天", None),
+    ("2027年1月16日出发去杭州", "去杭州，玩三天", "2027-01-16"),
+    ("2027年1月16日从上海出发去杭州", "去上海，玩三天", None),
+    ("2027年1月16日从上海出发去杭州", "去杭州，玩三天", "2027-01-16"),
+    ("2027年1月16日出发去杭州", "玩三天，还是2027年1月20日出发吧", "2027-01-20"),
+    ("2027年1月16日出发去杭州", "玩三天，出发日期不变", "2027-01-16"),
+    ("2027年1月16日出发去杭州", "出发日期不变，玩三天", "2027-01-16"),
+    ("2027年1月16日出发去杭州", "玩三天 出发日期不变", "2027-01-16"),
+    ("2027年1月16日出发去杭州", "玩三天，日期照旧，还没定住哪家酒店", "2027-01-16"),
+    ("2027年1月16日出发去杭州", "玩三天，帮我安排好一日三餐，第二天从酒店出发", "2027-01-16"),
+    ("2027年1月16日出发去杭州", "玩三天，住湖滨路十七号", "2027-01-16"),
+    ("2027年1月16日出发，17号出发也行", "玩三天，出发日期不变", None),
+    ("出发时间：2027年1月16日早上8点", "我们计划玩3天，第二天也可以去灵隐寺", "2027-01-16"),
+    ("2027年1月16日出发，17号出发也行", "想玩三天", None),
+    ("2027年1月16日出发去杭州", "我打算玩三天，17号出发也行", None),
+    ("2027年1月16日出发去杭州", "想玩三天，日期还没定", None),
+    ("2027年1月16日出发去杭州", "我打算玩三天，改去上海", None),
+    ("2027年1月16日出发去杭州", "玩一天，次日回家", "2027-01-16"),
+    ("2027年1月16日出发去杭州", "玩一天，改到2027年1月20日出发", "2027-01-20"),
+    ("2027年1月16日出发去杭州", "玩一天，日期待定", None),
+    ("2027年1月16日出发去杭州", "玩一天，或改到17号", None),
+    ("2027年1月16日出发去杭州，或换到17日", "玩一天", None),
+    ("2027年1月16日出发去杭州", "玩一天，17号吧", None),
+    ("2027年1月16日出发去上海", "另开一趟杭州一日游", None),
+])
+def test_departure_after_clarifying_trip_length(first, answer, departure):
+    async def run():
+        history = [{"role": "user", "content": first}, {"role": "assistant", "content": "打算玩几天？"}]
+        session, _ = session_for(FakeModel([trip_route()], execute_trip), Maps())
+        await session.chat(answer, history=history)
+        assert (await finish(session))["trip_result"]["trip"].get("departureDate") == departure
+    asyncio.run(run())
+
+
+def test_trip_rejects_hidden_tool_before_validating_its_arguments_when_budget_is_spent():
+    async def run():
+        def execute(messages):
+            args = {} if messages[-1]["role"] == "tool" else {"query": "断桥"}
+            return reply(name="search_trip_places", arguments=args)
+
+        tools = Maps()
+        session, _ = session_for(FakeModel([trip_route()], execute), tools, max_tool_calls=1)
+        await session.chat("杭州一天")
+        state = await finish(session)
+        assert "未提供的工具" in state["error"] and len(tools.calls) == 1
     asyncio.run(run())
 
 
@@ -252,8 +366,11 @@ def test_trip_note_edit_keeps_existing_activity_id_while_new_place_gets_new_id()
 def test_trip_completion_shows_summary_without_internal_step_tables_or_coordinates():
     async def run():
         def execute(messages):
-            if json.loads(messages[1]["content"])["step"] == "查询地点":
+            context = json.loads(messages[1]["content"])
+            if context["step"] == "查询地点":
+                assert context["remaining_tool_calls"] == 15
                 return reply("内部地点表：baidu:fixture 120.158 30.264") if messages[-1]["role"] == "tool" else reply(name="search_trip_places", arguments={"query": "断桥"})
+            assert context["remaining_tool_calls"] == 14
             return reply(name="submit_trip", arguments=submitted())
         model = FakeModel([trip_route(steps=["查询地点", "提交行程"])], execute)
         session, _ = session_for(model, Maps())
@@ -264,9 +381,28 @@ def test_trip_completion_shows_summary_without_internal_step_tables_or_coordinat
         assert "baidu:" not in state["content"] and "120.158" not in state["content"]
         assert not model.summary_calls
         assert "行程已生成，请查看行程详情。" in state["content"]
+        assert "接驳耗时待确认" not in state["content"]
         assert "草稿" not in state["content"] and "已保存" not in state["content"]
         for day in state["trip_result"]["days"]:
             assert f"第 {day['day']} 天 {len(day['activities'])} 项活动" in state["content"]
+    asyncio.run(run())
+
+
+def test_trip_receipt_points_to_unchecked_legs():
+    async def run():
+        second = {**BAIDU_POI, "uid": "second", "name": "曲院风荷"}
+        tools = Maps({"structuredContent": {"results": [BAIDU_POI, second]}})
+        def execute(messages):
+            if messages[-1]["role"] != "tool":
+                return reply(name="search_trip_places", arguments={"query": "西湖"})
+            plan = submitted()
+            plan["days"][0]["activities"].append({**submitted("baidu:second")["days"][0]["activities"][0], "time": "11:00"})
+            return reply(name="submit_trip", arguments=plan)
+        session, _ = session_for(FakeModel([trip_route()], execute), tools)
+        await session.chat("杭州一天")
+        state = await finish(session)
+        assert state["status"] == "completed"
+        assert "还有 1 段接驳耗时待确认" in state["content"] and "应用修改" in state["content"]
     asyncio.run(run())
 
 

@@ -1,10 +1,12 @@
 export type Place = { id: string; name: string; address: string; latitude: number; longitude: number; coordinateSystem: 'wgs84'; provider: 'baidu' | 'amap'; sourceLocation?: { latitude: number; longitude: number; coordinateSystem: 'bd09ll' | 'gcj02' } | null }
-export type PlaceCategory = '景点' | '餐饮' | '购物'
-export type PlaceSearchResult = { selection_id: string; name: string; address: string; provider: Place['provider'] }
+export type PlaceCategory = '景点' | '餐饮' | '购物' | '住宿'
+export type PlaceSearchResult = { selection_id: string; place_id?: string; is_current?: boolean; name: string; address: string; provider: Place['provider'] }
 export type PlaceSelection = { selection_id: string; day: number; activity_id: string | null; restore_booking_id?: string; time: string; duration_minutes: number; description: string }
 export type ActivityMove = { activity_id: string; target_day: number; target_index: number; time: string }
 export type ActivityDeletePreview = { revision: number; activity_id: string; title: string; day: number; has_note: boolean; is_favorite: boolean; has_map_point: boolean; affected_routes: number }
-export type TripMeta = { destination: string; summary: string; generatedAt: string; transportMode?: 'walking' | 'driving' | 'transit' | null; departureDate?: string | null }
+export type Lodging = { place: Place; nightlyCost?: Activity['cost']; routes?: Record<string, { departure?: TripRoute; return?: TripRoute }> | null }
+export type LodgingEdit = { selection_id?: string; nightly_cost_fen: number | null } | { remove: true }
+export type TripMeta = { destination: string; summary: string; generatedAt: string; transportMode?: 'walking' | 'driving' | 'transit' | null; departureDate?: string | null; lodging?: Lodging | null }
 export type BookingRule = { enabled: boolean; amount: number; unit: 'days' | 'hours'; time?: string | null }
 export type BookingVisit = { placeId: string; placeName: string; day: number; time: string; departureDate?: string | null }
 export type BookingEdit = { id: string; activityId: string; name: string; reminder: BookingRule; visit?: BookingVisit; readDueMinute?: string; completedAt?: string; endedAt?: string }
@@ -87,8 +89,13 @@ export function validDepartureDate(value: unknown): value is string {
 function validTrip(value: unknown): value is TripMeta {
   if (!value || typeof value !== 'object') return false
   const trip = value as Partial<TripMeta>
+  const stay = trip.lodging
   return typeof trip.destination === 'string' && typeof trip.summary === 'string' && typeof trip.generatedAt === 'string' &&
-    (trip.departureDate == null || validDepartureDate(trip.departureDate))
+    (trip.departureDate == null || validDepartureDate(trip.departureDate)) &&
+    (stay == null || validPlace(stay.place) && validCost(stay.nightlyCost) &&
+      (stay.routes == null || typeof stay.routes === 'object' && !Array.isArray(stay.routes) &&
+        Object.entries(stay.routes).every(([day, legs]) => /^[1-7]$/.test(day) && legs && typeof legs === 'object' && !Array.isArray(legs) &&
+          Object.entries(legs).every(([direction, route]) => ['departure', 'return'].includes(direction) && route && validRoute(route)))))
 }
 
 export function mergeBookings(saved: BookingEdit[] = [], edits: BookingEdit[] = []): BookingEdit[] {
@@ -124,6 +131,10 @@ function validLegOverride(activity: Activity, previous: Activity | undefined, da
     (activity.incomingRoute == null || activity.incomingRoute.mode === override.mode)
 }
 
+function validCost(cost: Activity['cost']) {
+  return cost == null || Number.isSafeInteger(cost.amountFen) && cost.amountFen >= 0 && cost.amountFen <= 100000000 && cost.currency === 'CNY' && cost.source === 'user'
+}
+
 function validDays(value: unknown): value is TripDay[] {
   return Array.isArray(value) && value.length <= 7 && value.every(day => day && Number.isInteger(day.day) && day.day >= 1 && day.day <= 7 &&
     typeof day.title === 'string' && typeof day.subtitle === 'string' && Array.isArray(day.activities) &&
@@ -131,7 +142,7 @@ function validDays(value: unknown): value is TripDay[] {
       typeof activity.time === 'string' && typeof activity.duration === 'string' && typeof activity.description === 'string' &&
       (activity.fixedStart === undefined || typeof activity.fixedStart === 'boolean') &&
       Number.isFinite(activity.x) && Number.isFinite(activity.y) && (activity.place === undefined || validPlace(activity.place)) &&
-      (activity.cost == null || Number.isSafeInteger(activity.cost.amountFen) && activity.cost.amountFen >= 0 && activity.cost.amountFen <= 100000000 && activity.cost.currency === 'CNY' && activity.cost.source === 'user') &&
+      validCost(activity.cost) &&
       (activity.incomingRoute == null || validRoute(activity.incomingRoute)) && validLegOverride(activity, day.activities[index - 1], day.day)))
 }
 
@@ -167,7 +178,7 @@ function validCandidates(value: unknown): value is Candidate[] {
     typeof candidate.title === 'string' && typeof candidate.duration === 'string' && typeof candidate.description === 'string' && typeof candidate.destination === 'string' && validPlace(candidate.place) &&
     (candidate.fixedStart === undefined || typeof candidate.fixedStart === 'boolean') &&
     candidate.time === undefined && candidate.x === undefined && candidate.y === undefined && candidate.incomingRoute === undefined && candidate.incomingTransportOverride === undefined &&
-    (candidate.cost == null || Number.isSafeInteger(candidate.cost.amountFen) && candidate.cost.amountFen >= 0 && candidate.cost.amountFen <= 100000000 && candidate.cost.currency === 'CNY' && candidate.cost.source === 'user'))
+    validCost(candidate.cost))
 }
 
 export function isWorkspaceData(value: unknown): value is WorkspaceData {
