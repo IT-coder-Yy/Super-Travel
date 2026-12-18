@@ -318,8 +318,11 @@ def _trip_length_reply(request: str, history: list[dict[str, Any]]) -> re.Match[
     reply = re.search(
         rf"(?:^|{_CLAUSE_BREAK}){_PLAN_INTENT}(?:[在去到](?P<city>\w+?)(?:{_CLAUSE_BREAK}{_PLAN_INTENT})?)?"
         r"(?:就|一?共|总共|大概|大约)?(?:游?玩|安排|待)?[1-7一二两三四五六七]天", request)
-    if reply and reply["city"] and reply["city"] not in history[-2]["content"]:
-        return None
+    if reply and reply["city"]:
+        # An origin in “从上海出发去杭州” does not confirm Shanghai as the destination.
+        previous = re.sub(r"从[\w\s]+?出发", "出发", history[-2]["content"])
+        if reply["city"] not in previous:
+            return None
     return reply
 
 
@@ -345,10 +348,15 @@ def _departure_on_turn(text: str, inherited: str | None = None) -> str | None:
             if change or clause.startswith(("备选日期", "备选出发日")) or _DAY_OPTION.fullmatch(clause):
                 return None
             continue
-        # Ignore daily starting points such as “第二天从酒店出发”.
-        origin = re.match(rf"(?:{_TRIP_DAY}.*|{_PLAN_INTENT})从(.+)", when)
-        if origin and not _DAY_OPTION.fullmatch(origin[1]):
-            continue
+        # Keep the date in “2027年1月16日从上海出发”, but ignore daily legs like “第二天从酒店出发”.
+        if verb and "从" in when:
+            when, _, origin = when.partition("从")
+            if _DAY_OPTION.fullmatch(origin):
+                return None
+            if re.fullmatch(rf"{_TRIP_DAY}.*|{_PLAN_INTENT}", when):
+                continue
+            if not origin.isalpha() or "或" in origin:
+                return None
         if proposed is not None or "出发" in destination:
             return None
         if destination and not re.fullmatch(r"(?:去|到|前往|赴)[^？?吗呢]+", destination):
