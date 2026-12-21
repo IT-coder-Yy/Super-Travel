@@ -994,6 +994,12 @@ class AgentSession:
             status += f"还有 {pending} 段接驳耗时待确认。可在「编辑当天行程」中点「应用修改」重新核对。"
         return f"{trip['destination']}：{trip_overview(days)}\n\n{status}{self._trip_sources}"
 
+    def _task_preferences(self, preferences, application, history):
+        if preferences is None:
+            return {}
+        return {**_preference_context(preferences, application), "conversation": (history or [])[-40:],
+                "preference_summary": self._state.get("preference_summary")}
+
     async def _summarize(self, run_id: str, request: str, results: list[dict[str, Any]], trip_result: dict | None, *, is_draft: bool = False, travel_preferences=None, history=None, preference_application=None) -> str:
         await self._publish(run_id, content="规划 Agent 正在汇总结果。")
         self._check(run_id)
@@ -1001,9 +1007,7 @@ class AgentSession:
             self._trip_sources = _with_search_links("", results, request) if _requested_search_links(request) else ""
             return self.trip_summary(trip_result, is_draft=is_draft)
         context = {"request": request, "completed_steps": results, "trip_result": None, "is_draft": is_draft}
-        if travel_preferences is not None:
-            context.update(_preference_context(travel_preferences, preference_application),
-                           conversation=(history or [])[-40:], preference_summary=self._state.get("preference_summary"))
+        context.update(self._task_preferences(travel_preferences, preference_application, history))
         try:
             reply = await self.model.chat([
                 {"role": "system", "content": SUMMARY_PROMPT + (PREFERENCE_RULES if travel_preferences is not None else "")},
@@ -1140,9 +1144,7 @@ class AgentSession:
                            current_candidates=[{**{key: item[key] for key in ("id", "destination", "title", "duration", "description")},
                                                 "place": _place_options([item["place"]])[0], **({"cost": item["cost"]} if "cost" in item else {})}
                                                for item in (trip_context or {}).get("candidates", [])], conversation=(history or [])[-8:])
-        if travel_preferences is not None:
-            context.update(_preference_context(travel_preferences, preference_application),
-                           conversation=(history or [])[-40:], preference_summary=self._state.get("preference_summary"))
+        context.update(self._task_preferences(travel_preferences, preference_application, history))
         phase = ""
         if research:
             phase = ("\n当前步骤是最终提交：核对最新活动列表和时间后，调用本轮 submit_trip 提交完整行程；已有 cost 由服务端保留，无需提交。" if final else
