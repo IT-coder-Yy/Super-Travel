@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { BookingEdit, Conversation, WorkspaceData } from '../../src/types'
-import { expect, test, type LocalApp } from '../fixtures/local-app'
+import { expect, test, mockDesktopClose, type DesktopWindow, type LocalApp } from '../fixtures/local-app'
 
 test.use({ reducedMotion: 'reduce', timezoneId: 'America/Los_Angeles' })
 
@@ -147,27 +147,8 @@ test('两窗口写同一草稿，失败窗口保留票名和提前量', async ({
 })
 
 test('存票途中关窗，失败保留表单，重试成功后才销毁窗口', async ({ page, localApp }) => {
-  type DesktopWindow = typeof window & { requestClose(): Promise<void> }
   const read = await seed(localApp)
-  await page.addInitScript(connection => {
-    let destroyed = 0
-    Object.assign(window, {
-      isTauri: true, __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
-      __TAURI_INTERNALS__: {
-        metadata: { currentWindow: { label: 'main' } }, transformCallback: (fn: unknown) => fn,
-        async invoke(command: string, args: { event: string; handler: (event: object) => Promise<void> }) {
-          if (command === 'backend_connection') return connection
-          if (command === 'plugin:window|destroy') destroyed++
-          if (command === 'plugin:event|listen' && args.event === 'tauri://close-requested') {
-            Object.assign(window, { requestClose: async () => {
-              await args.handler({ event: args.event })
-              document.body.dataset.destroyed = String(destroyed)
-            } })
-          }
-        },
-      },
-    })
-  }, localApp.connection)
+  await mockDesktopClose(page, localApp.connection)
   await page.goto('/')
   await openEditor(page)
   await expect.poll(async () => (await read()).data.draft != null).toBe(true)

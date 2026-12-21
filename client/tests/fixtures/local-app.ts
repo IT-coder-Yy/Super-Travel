@@ -1,4 +1,4 @@
-import { test as base, expect } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -19,6 +19,32 @@ export type LocalApp = {
   reset: () => Promise<void>;
 };
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+export type DesktopWindow = typeof window & { requestClose(): Promise<void> };
+
+// 让关窗走桌面端的监听和销毁流程，同时保留页面供断言。
+export async function mockDesktopClose(page: Page, connection: LocalApp['connection']) {
+  await page.addInitScript(connection => {
+    let destroyed = 0
+    Object.assign(window, {
+      isTauri: true, __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      __TAURI_INTERNALS__: {
+        metadata: { currentWindow: { label: 'main' } }, transformCallback: (fn: unknown) => fn,
+        async invoke(command: string, args: { event: string; handler: (event: object) => Promise<void> }) {
+          if (command === 'backend_connection') return connection
+          if (command === 'plugin:window|destroy') destroyed++
+          if (command === 'plugin:event|listen' && args.event === 'tauri://close-requested') {
+            Object.assign(window, { requestClose: async () => {
+              await args.handler({ event: args.event })
+              document.body.dataset.destroyed = String(destroyed)
+            } })
+          }
+        },
+      },
+    })
+  }, connection)
+}
+
 async function freePort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
