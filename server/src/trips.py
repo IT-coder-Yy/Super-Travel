@@ -29,7 +29,7 @@ class TripRequest(StrictModel):
     days: int = Field(ge=1, le=7)
     stops_per_day: StopCount | DailyStopCounts | None = Field(default=None, description="统一数量填整数；按天指定时按日期顺序填数组，长度等于 days，例如 [3,1]。没有数量要求的天填 null；全程未指定填 null。")
     map_provider: Literal["baidu", "amap"] | None = Field(default=None, description="用户明确只使用百度或高德时分别填baidu或amap，未限定为null。限定时本次仅查询该地图地点。")
-    transport_mode: TransportMode = Field(default="walking", description="活动间交通方式，遵守用户选择；未指定时按步行估算并明确说明。")
+    transport_mode: TransportMode = Field(default="walking", description="活动间交通方式，按用户明确选择、现有行程、已启用的常用方式依次确定，均无时用步行。")
 
     @model_validator(mode="after")
     def check_daily_counts(self):
@@ -514,8 +514,7 @@ class TripResearch:
             raise ToolError("tool_arguments", False, "地点来源不符合用户指定的地图服务。")
         if day is None and (from_activity_id is not None or to_activity_id is not None):
             raise ToolError("tool_arguments", False, "按活动 ID 查询时请同时提供本段的目标行程日。")
-        mode = mode or self.default_mode
-        if not origin or not destination or from_place_id == to_place_id or mode not in MODES:
+        if not origin or not destination or from_place_id == to_place_id or (mode is not None and mode not in MODES):
             raise ToolError("tool_arguments", False, "请先查询两个不同的真实地点，并选择有效交通方式。")
         leg = self._saved_leg(day, from_activity_id, to_activity_id, origin, destination)
         if day is not None:
@@ -524,8 +523,12 @@ class TripResearch:
             # A legacy place-only call may reuse evidence only for an unambiguous visit.
             matches = [visit for visit in self.activities.values() if visit["place"] == destination and
                        self.activities.get(visit.get("from_id"), {}).get("place") == origin]
-            if len(matches) == 1 and leg_transport_mode(matches[0], self.default_mode) == mode:
+            if mode is None and len(matches) > 1:
+                raise ToolError("tool_arguments", False, "行程有多段相同地点的接驳，请提供目标行程日和活动 ID。")
+            if len(matches) == 1 and mode in (None, leg_transport_mode(matches[0], self.default_mode)):
                 leg = matches[0]
+                mode = leg_transport_mode(leg, self.default_mode)
+        mode = mode or self.default_mode
         saved = self._saved_route(leg, origin, destination, mode)
         if saved and saved["status"] == "verified" and route_fresh(saved):
             return deepcopy(saved)
