@@ -868,6 +868,26 @@ test('首次发送自动建档保留授权，受理后回执丢失再改写正�
   expect(next).not.toHaveProperty('include_accessibility');
 });
 
+for (const failure of ['画像无法识别', '读取请求失败']) test(`本条预览${failure}后恢复，发送前须重新核对或明确不带`, async ({ page, localApp }) => {
+  const { id, input, mode, panel } = await prepareChat(page, localApp, failure);
+  const unsupported = failure === '画像无法识别';
+  await page.route(profileRoute, route => route.fulfill(unsupported
+    ? { json: { preferences: defaults, revision: null, error: '本次不使用默认偏好' } }
+    : { status: 503 }));
+  await input.fill('你好');
+  await mode.click();
+  await expect(panel.getByRole('alert')).toContainText(unsupported ? '本次不使用默认偏好' : '暂时无法读取');
+  await button(page, '完成').click();
+  await page.unroute(profileRoute);
+  await expect(mode).toHaveAccessibleName(/需核对$/);
+  await button(page, '发送消息').click();
+  await expect(panel.getByRole('alert')).toContainText('需要核对');
+  expect((await localApp.request('/conversations/' + id)).data.messages).toEqual([]);
+  await panel.getByRole('radio', { name: '本条不带偏好' }).check();
+  await button(page, '完成').click();
+  expect(await submitMessage(page, 202)).toMatchObject({ content: '你好', preference_mode: 'off' });
+});
+
 test('授权后画像被更改，拒绝旧版本且不追加消息，重读再发送采用新值并取消授权', async ({ page, localApp }) => {
   const { id, revision, input, mode, panel } = await prepareChat(page, localApp, '本条偏好修订核对',
     { ...chosen, accessibilityNeeds: ['轮椅友好'] });

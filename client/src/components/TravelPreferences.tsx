@@ -396,7 +396,7 @@ export function MessagePreferences({ choice, canFill, onClose }: {
   const outdated = !load || !!(profile && accessRevision && accessRevision !== loadedRevision)
 
   function finish(input?: string) {
-    const stale = !off && (outdated || !!error || !!(choice.stale && !loadedRevision))
+    const stale = !off && (outdated || !!error || !!profile?.error || !loadedRevision)
     const revision = off ? undefined : loadedRevision ?? choice.revision
     onClose({ off, revision, stale, includeAccessibility: !stale && !!accessRevision && accessRevision === revision }, input)
   }
