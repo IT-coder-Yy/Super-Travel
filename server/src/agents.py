@@ -336,7 +336,7 @@ def _validate_preference_application(route, preferences, request, history, previ
             elif default is not None or decision.evidence:
                 raise ValueError(f"{label}：非空默认不能标记未设置")
         if key == "preferredTransport" and route.trip:
-            _check_transport(route.trip, decision, current_mode, request, history)
+            _check_transport(route.trip, decision, current_mode, request, history, user_text)
         if key == "accessibilityNeeds" and decision.value is not None:
             if not default or not set(decision.value).issubset(default):
                 raise ValueError("出行便利需求：只能使用本条已授权的选项")
@@ -722,6 +722,10 @@ def _with_search_links(content, results, request):
 
 
 def _mentioned_modes(text):
+    # 避免项和地名不是交通选择，引用原文与判断整程范围使用相同规则。
+    text = re.sub(r"步行街|(?:地铁|公交)(?:站|附近|沿线|口)|(?:步行|走路|徒步)(?:距离|时间)?(?:尽量)?(?:少|短)|"
+                  r"(?:避免|避开|减少|少|不要|不想|不)\s*(?:需要)?(?:长距离|长时间|过多|乘坐|坐)?\s*"
+                  r"(?:步行|走路|徒步|驾车|自驾|开车|公交|公共交通|地铁)", "", text)
     names = {"walking": ("步行", "走路", "徒步", "walk"), "driving": ("驾车", "自驾", "开车", "driv"),
              "transit": ("公交", "公共交通", "地铁", "transit", "public transport")}
     return {mode for mode, words in names.items() if any(word in text.lower() for word in words)}
@@ -759,7 +763,7 @@ def _transport_confirmation(mode, text, history):
     return question, confirmed
 
 
-def _check_transport(trip, decision, current_mode, request, history):
+def _check_transport(trip, decision, current_mode, request, history, user_text):
     mode = decision.value or current_mode or "walking"
     if trip.transport_mode != mode:
         raise ValueError("市内交通：trip.transport_mode 与采用方式不一致")
@@ -772,7 +776,9 @@ def _check_transport(trip, decision, current_mode, request, history):
     if stated and (mode != stated or decision.status != "user" or decision.evidence.source != source):
         raise ValueError(f"市内交通：须按 {source} 中已明确的 {stated} 方式规划")
     if decision.status == "user" and not (current_mode and _transport_confirmation(mode, request, history)[1]):
-        if mode not in _mentioned_modes(decision.evidence.quote) or (current_mode and decision.evidence.source != "request"):
+        if (mode not in _mentioned_modes(decision.evidence.quote)
+                or mode not in _mentioned_modes(user_text)
+                or (current_mode and decision.evidence.source != "request")):
             raise ValueError("市内交通：引用必须包含用户选定的方式，已有行程不能按旧消息改动")
 
 

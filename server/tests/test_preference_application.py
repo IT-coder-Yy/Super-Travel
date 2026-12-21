@@ -341,6 +341,19 @@ def test_mismatched_plan_corrected_once_and_wrong_route_argument_never_reaches_m
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("condition,mentioned,default", [
+    ("全程避免长距离步行", "walking", "transit"), ("全程尽量少走路", "walking", "transit"),
+    ("全程走路少一些", "walking", "transit"),
+    ("全程逛步行街", "walking", "transit"), ("全程住地铁附近", "transit", "driving"),
+])
+def test_mentioning_transport_without_choosing_it_keeps_the_default(condition, mentioned, default):
+    options = {"request": "杭州一天，" + condition, "preferences": {**DEFAULTS, "preferredTransport": default}}
+    route = check(applied(preferredTransport={"status": "default", "value": default}), **options)
+    assert route.trip.transport_mode == default
+    with pytest.raises(ModelError, match="市内交通"):
+        check(applied(preferredTransport=user_value(mentioned, condition)), **options)
+
+
 def test_confirmed_transport_and_budget_beat_new_defaults_after_clarification():
     history = [{"role": "user", "content": "去杭州，这次预算 5000 元，坐公交"}, {"role": "assistant", "content": "玩几天？"}]
     preferences = {**DEFAULTS, "budgetAmountFen": 800000, "preferredTransport": "driving"}
