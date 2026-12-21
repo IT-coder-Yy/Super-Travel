@@ -62,6 +62,8 @@ export default function App() {
   }
   const [toast, setToast] = useState<{ message: string; error?: boolean } | null>(null)
   function notify(message: string, error = false) { setToast({ message, error }) }
+  // undefined 表示启动尚未完成，null 表示用户正在编辑尚未建档的新会话。
+  const inputOwner = useRef<string | null | undefined>(undefined)
   const {
     workspace, dataRef, currentRef, queueRef, dirtyRef,
     current, history, setHistory, recoveryOptions, scanning, recovering,
@@ -70,7 +72,7 @@ export default function App() {
   } = useConversations(notify, () => {
     setPanel(null)
     if (tripView) switchMap(false)
-  })
+  }, id => { inputOwner.current = id })
   const closeSaveRef = useRef<() => Promise<void | false>>(async () => undefined)
   const placeFlowRef = useRef(false)
   const placeFocusRef = useRef<string | null>(null)
@@ -106,8 +108,11 @@ export default function App() {
   const [chatDraft, setChatDraft] = useState<ChatDraft>({ input: '' })
   const { input } = chatDraft
   const chatInput = useRef<HTMLInputElement>(null)
-  function setInput(input: string) { setChatDraft({ ...chatDraft, input, messageId: undefined }) }
-  const inputOwner = useRef(current?.id)
+  function setInput(input: string) {
+    // 回执丢失时原消息可能已经受理，只有原样重试才能复用其授权。
+    const changed = chatDraft.messageId && input.trim() !== chatDraft.input.trim()
+    setChatDraft(changed ? { ...chatDraft, input, messageId: undefined, includeAccessibility: false } : { ...chatDraft, input })
+  }
   const heldInputs = useRef(new globalThis.Map<string, { draft: ChatDraft; fields: Record<string, string> }>())
   function syncProfileRevision(revision: string | null) {
     const review = (draft: ChatDraft) => {
@@ -184,16 +189,17 @@ export default function App() {
 
   useEffect(() => { void getAppVersion().then(setVersion).catch(() => undefined) }, [])
   useLayoutEffect(() => {
+    if (!ready) return
     const previous = inputOwner.current
-    const id = current?.id
+    const id = current?.id ?? null
     inputOwner.current = id
-    if (!previous || previous === id) return
-    if (input || chatDraft.off || chatDraft.revision || chatDraft.stale || chatDraft.lastAccessRevision || Object.keys(invalidInputs).length) heldInputs.current.set(previous, { draft: chatDraft, fields: invalidInputs })
+    if (previous === undefined || previous === id) return
+    if (previous && (input || chatDraft.off || chatDraft.revision || chatDraft.stale || chatDraft.lastAccessRevision || Object.keys(invalidInputs).length)) heldInputs.current.set(previous, { draft: chatDraft, fields: invalidInputs })
     const saved = id && heldInputs.current.get(id)
     setChatDraft(saved ? saved.draft : { input: '' })
     setInvalidInputs(saved ? saved.fields : {})
     if (id) heldInputs.current.delete(id)
-  }, [current?.id])
+  }, [current?.id, ready])
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(null), 6500); return () => window.clearTimeout(timer) }, [toast])
   useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [workspace.messages.length, chatOpen])
   useEffect(() => {

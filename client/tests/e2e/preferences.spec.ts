@@ -519,14 +519,17 @@ test('新版本或过大文件只能重读，不泄露原文或用空画像覆�
   await expect(form.getByRole('alert')).toHaveCount(0);
 });
 
-async function prepareChat(page: Page, localApp: LocalApp, title: string, preferences: TravelPreferences | null = chosen) {
+async function prepareChat(page: Page, localApp: LocalApp, title: string | null, preferences: TravelPreferences | null = chosen) {
   const { revision } = preferences ? await createProfile(localApp, preferences) : { revision: 'missing' };
   await localApp.request('/model/configure', 'POST', { base_url: 'https://fixture.invalid/v1', model: 'fixture-model', api_key: 'fixture-key-not-real' });
-  const document = await localApp.request('/conversations', 'POST', { title, data: createWorkspace() });
+  const document = title ? await localApp.request('/conversations', 'POST', { title, data: createWorkspace() }) : null;
+  // 同一夹具可能已有其他用例的会话，仅首次加载时模拟空列表。
+  if (!document) await page.route('**/api/conversations', route => route.fulfill({ json: [] }), { times: 1 });
   await page.reload();
-  await expect(page.locator('.trip-title')).toHaveText(document.title);
+  if (document) await expect(page.locator('.trip-title')).toHaveText(document.title);
+  else await expect(page.getByText('本地服务已连接', { exact: true })).toBeVisible();
   await expect(page.locator('.startup-intro')).toHaveCount(0);
-  return { id: document.id, revision, input: page.getByLabel('旅行对话输入'),
+  return { id: document?.id, revision, input: page.getByLabel('旅行对话输入'),
     mode: page.getByRole('button', { name: /^本条偏好/ }), panel: page.getByRole('dialog', { name: '本条偏好' }) };
 }
 
@@ -809,6 +812,60 @@ for (const choice of ['本条不带', '另带无障碍']) test(`窄屏键盘选�
   await expect(input).toHaveValue(/3,?000.*，杭州$/);
   const { data } = await localApp.request('/conversations/' + id);
   expect(data.messages.filter((m: { role: string }) => m.role === 'user')).toHaveLength(1);
+});
+
+async function authorizeFirstDraft(page: Page, localApp: LocalApp) {
+  const draft = await prepareChat(page, localApp, null, { ...chosen, accessibilityNeeds: ['少走楼梯'] });
+  await draft.input.fill('缺少城市，请先确认');
+  await draft.mode.click();
+  await consent(draft.panel).check();
+  await button(page, '完成').click();
+  await expect(draft.mode).toHaveAccessibleName(/无障碍$/);
+  return draft;
+}
+
+test('首条草稿未建档时打开另一窗口创建的会话，正文和无障碍授权不串用', async ({ page, localApp }) => {
+  const { input, mode } = await authorizeFirstDraft(page, localApp);
+  const target = await localApp.request('/conversations', 'POST', { title: '另一窗口的会话', data: createWorkspace() });
+  await open(page);
+  await button(page, '扫描本地备份').click();
+  await expect(button(page, '扫描本地备份')).toBeEnabled();
+  await button(page, '关闭窗口').click();
+  await button(page, '历史旅行').click();
+  await page.getByText(target.title, { exact: true }).click();
+  await expect(page.locator('.trip-title')).toHaveText(target.title);
+  await expect(input).toHaveValue('');
+  await expect(mode).toHaveAccessibleName(/常规$/);
+  await input.fill('你好');
+  expect(await submitMessage(page, 202)).not.toHaveProperty('include_accessibility');
+  expect((await localApp.request('/conversations/' + target.id)).data.messages[0].content).toBe('你好');
+});
+
+test('首次发送自动建档保留授权，受理后回执丢失再改写正文须重新授权', async ({ page, localApp }) => {
+  const { input, revision } = await authorizeFirstDraft(page, localApp);
+  async function loseReceipt() {
+    let status = 0;
+    await page.route('**/messages', async route => {
+      status = (await route.fetch()).status();
+      await route.abort('failed');
+    }, { times: 1 });
+    const lost = page.waitForEvent('requestfailed', r => r.url().endsWith('/messages'));
+    await button(page, '发送消息').click();
+    const request = await lost;
+    expect(status).toBe(202);
+    return request.postDataJSON();
+  }
+  const created = page.waitForResponse(r => r.url().endsWith('/conversations') && r.request().method() === 'POST');
+  const first = await loseReceipt();
+  const { id } = await (await created).json();
+  expect(first).toMatchObject({ message_id: expect.any(String), preference_revision: revision, include_accessibility: true });
+  await expect.poll(async () => (await localApp.request('/conversations/' + id)).data.messages.at(-1)?.content)
+    .toBe('你准备查询哪个城市？');
+  expect(await loseReceipt()).toEqual(first);
+  await input.fill('你好');
+  const next = await submitMessage(page, 202);
+  expect(next.message_id).not.toBe(first.message_id);
+  expect(next).not.toHaveProperty('include_accessibility');
 });
 
 test('授权后画像被更改，拒绝旧版本且不追加消息，重读再发送采用新值并取消授权', async ({ page, localApp }) => {
