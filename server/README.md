@@ -11,6 +11,7 @@ Python 后端负责本地 API、会话存储、双 Agent 和只读工具接入�
 | `src/app.py` | FastAPI 应用与路由组合 |
 | `src/access.py` | 来源、访问令牌与请求大小校验 |
 | `src/conversations.py` | 会话模型、原子保存、修订与备份恢复 |
+| [`src/preferences.py`](src/preferences.py) | 旅行画像读写、版本冲突与每条消息可用的偏好 |
 | `tests/` | 后端业务、存储和工具回归 |
 | `scripts/` | 资源准备、PyInstaller 冻结、工具服务启动与验证 |
 | `pyproject.toml`、`uv.lock`、`.python-version` | Python 3.13、运行/dev 依赖及锁定版本 |
@@ -29,6 +30,16 @@ npm run dev
 添加运行依赖使用 `uv add --project server 包名`，开发依赖使用 `uv add --project server --dev 包名`，一起提交 `pyproject.toml` 和 `uv.lock`。不再维护 requirements 文件。
 
 pytest 将 `DeprecationWarning` 视为失败；更新依赖后运行完整后端与桥接回归，确认官方兼容修复生效。Starlette 的 TestClient 复用锁文件中已有的 HTTPX2，应用自身的 HTTPX 客户端保持独立。
+
+## 旅行画像与消息
+
+每个数据目录独立使用 `travel-profile.json`，不读写旧的 `travel-preferences.json` 或其备份。成功改写前保留一份 `.previous`。清空会保存停用的空画像，已有会话和行程保持原样。
+
+- `GET /api/travel-preferences` 返回 `preferences` 和 `revision`。首次读取的版本是 `missing`，此时不建文件。读取异常时检查 `error`。只有 `repairable=true` 才能确认修复，保存时附 `repair=true`，先备份损坏原件。
+- `PUT /api/travel-preferences` 提交 `expected_revision` 和[完整表单](src/preferences.py)，包括 `schema=1`、`enabled` 及所有偏好字段。金额按分保存，与消费档次互斥。版本冲突返回 409，重新读取后由用户确认。缺字段或格式错误返回 422，保存结果超过 16 KiB 返回 413，原件不可安全读写时返回 503。
+- [发送消息](src/agent_service.py)沿用 `POST /api/conversations/{identifier}/messages`。相同 `message_id` 和正文重试不会重复启动任务。`preference_mode` 默认为 `default`，设为 `off` 跳过读取。预览后传 `preference_revision`，版本变化返回 409，不追加消息。单条无障碍授权还需 `include_accessibility=true`，不能与 `off` 同用。
+
+普通消息在画像不可用时可不带偏好继续。执行和重规划沿用受理时的偏好，补答会重新读取。常住城市和住宿提示不自动传给模型。模型可能先看到常规偏好再判断文字退出，阻止首次附带应使用 `off`。
 
 ## 本机工具服务
 
