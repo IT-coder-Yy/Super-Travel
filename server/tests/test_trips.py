@@ -350,7 +350,13 @@ def test_trip_rejects_hidden_tool_before_validating_its_arguments_when_budget_is
     asyncio.run(run())
 
 
-@pytest.mark.parametrize(("message", "date"), [("改去杭州玩一天", None), ("换个城市，2027-01-16去杭州玩一天", "2027-01-16")])
+@pytest.mark.parametrize(("message", "date"), [
+    ("改去杭州玩一天", None), ("换个城市，2027-01-16去杭州玩一天", "2027-01-16"),
+    ("2027年1月16日去苏州，另开一趟杭州一日游", None),
+    ("2027年1月16日出发去苏州，另开一趟杭州一日游", None),
+    ("2027年1月16日出发去苏州，2027年2月1日出发去杭州市游玩", "2027-02-01"),
+    ("2027年1月16日从苏州出发去杭州玩一天", "2027-01-16"),
+])
 def test_new_destination_only_uses_its_own_departure(message, date):
     async def run():
         session, _ = session_for(FakeModel([trip_route()], execute_trip), Maps())

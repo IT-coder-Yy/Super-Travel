@@ -475,8 +475,10 @@ def _trip_length_reply(request: str, history: list[dict[str, Any]]) -> re.Match[
 def _departure_on_turn(text: str, city: str, inherited: str | None = None) -> str | None:
     """Keep the previous date only if this turn makes no new departure decision."""
     # Bind “日期 + 去 + 目的地” to the whole city, never to a venue such as 杭州博物馆.
+    city = city.removesuffix("市")
+    to_city = rf"(?:去|到|前往|赴){re.escape(city)}市?(?:游?玩|待|旅游)?(?:[1-7一二两三四五六七][天日]游?)?"
     visit = re.compile(rf"(?:{_PLAN_INTENT}从[^\W\d_]{{1,40}}出发)?(?P<when>{_DAY_PREFIX}(?:{_FULL_DATE}|\d{{1,2}}[日号]))"
-                       rf"(?:去|到|前往|赴){re.escape(city.removesuffix('市'))}市?(?:(?:游?玩|待)?[1-7一二两三四五六七][天日]游?)?(?P<maybe>也行|也可以)?")
+                       rf"{to_city}(?P<maybe>也行|也可以)?")
     proposed = None
     for clause in re.split(_CLAUSE_BREAK, text):
         clause = clause.removesuffix("吧")
@@ -511,9 +513,12 @@ def _departure_on_turn(text: str, city: str, inherited: str | None = None) -> st
                 continue
             if not origin.isalpha() or "或" in origin:
                 return None
+        if destination.startswith(("去", "到", "前往", "赴")) and city not in destination:
+            inherited = None
+            continue
         if proposed is not None or "出发" in destination:
             return None
-        if destination and not re.fullmatch(r"(?:去|到|前往|赴)[^？?吗呢]+", destination):
+        if destination and not re.fullmatch(to_city, destination):
             return None
         proposed = when
     if proposed is None:
