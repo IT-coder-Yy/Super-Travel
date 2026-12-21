@@ -5,16 +5,19 @@ import json
 
 import pytest
 
+from supertravel_server.agents import ROUTE_TOOL
 from supertravel_server.model import ModelError
 from .test_agents import FakeModel, FakeTools, execute_weather, finish, reply, session_for
 from .test_preference_agents import DEFAULTS, applied, planned, user_value
+from .test_trip_routes import RouteMaps
+from .test_trips import Maps, PLACE_ID, submitted
 
 REQUEST = "生成杭州1天行程，本次紧凑、全程预算5000元，不安排餐馆。"
 
 
-def trip_plan(application):
+def trip_plan(application, **trip):
     return reply(name="route_request", arguments={"kind": "plan", "content": "开始规划", "steps": ["查询并提交"],
-        "trip": {"destination": "杭州", "days": 1}, "preference_application": application,
+        "trip": {"destination": "杭州", "days": 1, **trip}, "preference_application": application,
         "preference_summary": "模型声称没有采用家庭同行，不应作为实际采用摘要"})
 
 
@@ -23,11 +26,12 @@ def override():
         dietaryNotes={"status": "not_applicable", "value": None, "evidence": {"source": "request", "quote": "不安排餐馆"}})
 
 
-def check(application, *, request=REQUEST, preferences=None, history=None, previous=None):
+def check(application, *, request=REQUEST, preferences=None, history=None, previous=None, current=None, days=1):
     async def run():
-        session, _ = session_for(FakeModel([trip_plan(application), trip_plan(application)]))
+        session, _ = session_for(FakeModel([trip_plan(application, days=days) for _ in range(2)]))
         try:
-            return await session._route(request, history or [], travel_preferences=preferences or DEFAULTS, preference_application=previous)
+            return await session._route(request, history or [], travel_preferences=preferences or DEFAULTS, preference_application=previous,
+                                        trip_context=current)
         finally:
             await session.aclose()
     return asyncio.run(run())
@@ -190,3 +194,226 @@ def test_long_dietary_summary_is_explicitly_shortened_but_applied_value_stays_co
     result = check(applied(dietaryNotes={"status": "default", "value": notes}), preferences=preferences)
     assert result.preference_application.dietaryNotes.value == notes
     assert "…（摘要已截断）" in result.preference_summary and len(result.preference_summary) <= 1000
+
+
+REFERENCE = {"status": "default", "value": None}
+INTERESTS = ["自然风光", "博物馆"]
+
+
+def test_partial_exclusion_keeps_other_groups_and_replan_cannot_restore_removed_interest():
+    preferences = {**DEFAULTS, "interests": INTERESTS, "travelStyles": ["深度游", "小众路线"], "avoidItems": ["爬山"]}
+    request = REQUEST + "不去博物馆。"
+    application = {**override(), "interests": {**user_value(None, "不去博物馆"), "excluded": ["博物馆"]},
+                   "travelStyles": REFERENCE, "avoidItems": REFERENCE}
+    result = check(application, preferences=preferences, request=request)
+    assert "保留自然风光（常用偏好），排除博物馆（本次要求）" in result.preference_summary
+    assert result.preference_summary.index("排除博物馆") < result.preference_summary.index("亲子")
+    assert "饮食：本次不适用" in result.preference_summary and "同行：亲子（常用偏好）" in result.preference_summary
+    confirmed = result.preference_application.model_dump()
+    assert confirmed["interests"]["value"] == ["自然风光"] and confirmed["interests"]["excluded"] == ["博物馆"]
+    assert confirmed["travelStyles"]["value"] == ["深度游", "小众路线"]
+    assert confirmed["avoidItems"]["value"] == ["爬山"]
+    assert check(confirmed, preferences=preferences, request=request, previous=confirmed).preference_summary == result.preference_summary
+    with pytest.raises(ModelError, match="重规划不能改写"):
+        check({**application, "interests": REFERENCE}, preferences=preferences, request=request, previous=confirmed)
+    assert preferences["interests"] == ["自然风光", "博物馆"]
+
+
+@pytest.mark.parametrize("key,options", [("interests", INTERESTS), ("travelStyles", ["深度游", "小众路线"]), ("avoidItems", ["早起", "排队"])])
+def test_only_attached_group_requires_a_decision_and_accepts_whole_replacement_from_user_history(key, options):
+    quote = "这次只选" + options[0]
+    application = applied(**{key: user_value(options[:1], quote, "history")})
+    result = check(application, preferences={**DEFAULTS, key: options}, request="杭州一天",
+                   history=[{"role": "user", "content": quote}])
+    assert options[0] + "（已确认用户条件）" in result.preference_summary and options[1] not in result.preference_summary
+    with pytest.raises(ModelError, match="缺少采用结果"):
+        check(applied(), preferences={**DEFAULTS, key: options})
+
+
+@pytest.mark.parametrize("decision", [
+    {"status": "default", "value": ["自然风光"]}, {"status": "default", "value": ["购物"]},
+    user_value(["自然风光", "自然风光"], "不去博物馆"), user_value(["非约定标签"], "不去博物馆"),
+    {**user_value(None, "不去博物馆"), "excluded": ["购物"]},
+    {**user_value([], "不去博物馆"), "excluded": ["博物馆"]},
+    {**user_value(None, "不去博物馆", "history"), "excluded": ["博物馆"]},
+    {**REFERENCE, "excluded": ["博物馆"]},
+])
+def test_invalid_selection_gets_one_correction_and_never_starts_execution(decision):
+    async def run():
+        model = FakeModel([trip_plan(applied(interests=decision)) for _ in range(2)])
+        tools = FakeTools()
+        session, events = session_for(model, tools)
+        with pytest.raises(ModelError, match="旅行兴趣"):
+            await session.chat("杭州一天，不去博物馆", [{"role": "assistant", "content": "不去博物馆"}],
+                               travel_preferences={**DEFAULTS, "interests": INTERESTS})
+        assert len(model.planner_calls) == 2 and not events and not tools.listed
+        await session.aclose()
+    asyncio.run(run())
+
+
+def test_budget_tier_requires_a_single_choice_and_does_not_imply_a_price():
+    preferences = {**DEFAULTS, "budgetAmountFen": None, "budgetTier": "舒适"}
+    tier = {"status": "default", "value": "舒适"}
+    application = applied(budgetTargetCny={"status": "unset", "value": None}, budgetTier=tier)
+    summary = check(application, preferences=preferences, request="杭州一天").preference_summary
+    assert "消费档次：舒适（常用偏好）" in summary and "预算目标：未设置" in summary
+    amount = user_value("0.00", "预算0元")
+    with pytest.raises(ModelError, match="不能同时采用"):
+        check(applied(budgetTargetCny=amount, budgetTier=tier), preferences=preferences, request="杭州一天，预算0元")
+    replaced = {"status": "not_applicable", "value": None, "evidence": amount["evidence"]}
+    result = check(applied(budgetTargetCny=amount, budgetTier=replaced), preferences=preferences, request="杭州一天，预算0元")
+    assert "预算目标：0元（本次要求）" in result.preference_summary and "舒适" not in result.preference_summary
+
+
+@pytest.mark.parametrize("mode,label", [("seniors", "带老人"), ("business", "商务")])
+def test_short_default_reference_expands_long_dietary_and_all_selections_without_truncating_execution(mode, label):
+    extra = {"interests": ["自然风光", "历史文化", "美食", "亲子", "拍照", "购物", "博物馆"],
+             "travelStyles": ["深度游", "打卡游", "慢旅行", "小众路线", "网红路线"],
+             "avoidItems": ["早起", "排队", "爬山", "夜生活", "长距离步行"],
+             "accessibilityNeeds": ["无障碍通道", "轮椅友好", "少走楼梯", "视听辅助", "婴儿车友好"]}
+    preferences = {**DEFAULTS, **extra, "dietaryNotes": "🥬" * 1000, "companionMode": mode, "preferredTransport": "transit"}
+    application = applied(dietaryNotes=REFERENCE, companionMode={"status": "default", "value": mode},
+                          preferredTransport={"status": "default", "value": "transit"}, **dict.fromkeys(extra, REFERENCE))
+    result = check(application, preferences=preferences, request="杭州一天")
+    assert result.preference_application.dietaryNotes.value == preferences["dietaryNotes"]
+    assert all(getattr(result.preference_application, key).value == items for key, items in extra.items())
+    assert label in result.preference_summary and "摘要已截断" in result.preference_summary and len(result.preference_summary) <= 1000
+    assert "已考虑出行便利需求" in result.preference_summary
+    assert not any(need in result.preference_summary for need in extra["accessibilityNeeds"])
+
+
+@pytest.mark.parametrize("mode", ["transit", "driving", "walking"])
+def test_mismatched_plan_corrected_once_and_wrong_route_argument_never_reaches_map(mode):
+    async def run():
+        explicit = mode == "walking"
+        wrong = "driving" if explicit else "walking"
+        decision = user_value(mode, "全程步行") if explicit else {"status": "default", "value": mode}
+        application = applied(preferredTransport=decision)
+        tools = RouteMaps()
+        plan = submitted()
+        stops = plan["days"][0]["activities"]
+        stops.append({**stops[0], "time": "11:00", "place_id": "baidu:second"})
+
+        def execute(messages):
+            if len(messages) == 2:
+                return reply(name="search_trip_places", arguments={"query": "西湖"})
+            if len(messages) == 4:
+                return reply(name="query_trip_route", arguments={"from_place_id": PLACE_ID, "to_place_id": "baidu:second", "mode": wrong})
+            return reply(name="submit_trip", arguments=plan)
+
+        model = FakeModel([trip_plan(application, transport_mode=wrong), trip_plan(application)], execute)
+        session, _ = session_for(model, tools)
+        await session.chat("杭州一天，全程步行" if explicit else "杭州一天，住地铁附近", travel_preferences={
+            **DEFAULTS, "preferredTransport": "transit" if explicit else mode})
+        state = await finish(session)
+        assert state["status"] == "completed" and len(model.planner_calls) == 2
+        assert "市内交通" in json.loads(model.planner_calls[1][-1]["content"])["planning_feedback"]
+        assert [args["model"] for name, args in tools.calls if name == "baidu_map_directions"] == [mode]
+        assert state["trip_request"]["transport_mode"] == state["trip_result"]["trip"]["transportMode"] == mode
+        assert state["trip_result"]["days"][0]["activities"][1]["incomingRoute"]["mode"] == mode
+    asyncio.run(run())
+
+
+def test_confirmed_transport_and_budget_beat_new_defaults_after_clarification():
+    history = [{"role": "user", "content": "去杭州，这次预算 5000 元，坐公交"}, {"role": "assistant", "content": "玩几天？"}]
+    preferences = {**DEFAULTS, "budgetAmountFen": 800000, "preferredTransport": "driving"}
+    application = applied(budgetTargetCny=user_value("5000.00", "预算 5000 元", "history"),
+                          preferredTransport=user_value("transit", "坐公交", "history"))
+    result = check(application, preferences=preferences, request="两天", history=history, days=2)
+    assert result.trip.days == 2 and result.trip.transport_mode == "transit"
+    assert "5000元（已确认用户条件）" in result.preference_summary and "公共交通（已确认用户条件）" in result.preference_summary
+    for request in ("两天", "两天，全程步行"):
+        with pytest.raises(ModelError, match="市内交通"):
+            check({**application, "preferredTransport": {"status": "default", "value": "driving"}},
+                  preferences=preferences, request=request, history=history, days=2)
+
+
+def test_transport_for_an_edit_must_match_the_same_city_snapshot():
+    current = {"trip": {"destination": "杭州市", "transportMode": "transit"}}
+    kwargs = {"preferences": {**DEFAULTS, "preferredTransport": "driving"}, "request": "只改时间", "current": current}
+    existing = applied(preferredTransport={"status": "existing", "value": "transit"})
+    assert "公共交通（已有行程）" in check(existing, **kwargs).preference_summary
+    for decision in (None, {"status": "default", "value": "driving"}, {"status": "existing", "value": "walking"},
+                     user_value("driving", "只改时间")):
+        with pytest.raises(ModelError, match="市内交通"):
+            check(applied(preferredTransport=decision), **kwargs)
+    current["trip"]["destination"] = "苏州"
+    with pytest.raises(ModelError, match="市内交通"):
+        check(existing, **kwargs)
+    assert check(applied(preferredTransport={"status": "default", "value": "driving"}), **kwargs).trip.transport_mode == "driving"
+
+
+def test_accessibility_decision_never_adds_an_unapproved_option_or_repeats_removed_options():
+    preferences = {**DEFAULTS, "accessibilityNeeds": ["轮椅友好", "视听辅助"]}
+    request = "杭州一天，这次不需要视听辅助"
+    decision = {**user_value(None, "不需要视听辅助"), "excluded": ["视听辅助"]}
+    result = check(applied(accessibilityNeeds=decision), request=request, preferences=preferences)
+    assert result.preference_application.accessibilityNeeds.value == ["轮椅友好"]
+    for need in preferences["accessibilityNeeds"]:
+        assert need not in result.preference_summary and need not in json.dumps(ROUTE_TOOL, ensure_ascii=False)
+    for profile, value in [(preferences, None), (preferences, user_value(["少走楼梯"], "杭州一天")), (DEFAULTS, decision)]:
+        with pytest.raises(ModelError, match="出行便利需求"):
+            check(applied(accessibilityNeeds=value), request=request, preferences=profile)
+
+
+def test_authorized_options_stay_in_the_model_context_through_replanning_and_out_of_tool_calls_and_history():
+    async def run():
+        need = "轮椅友好"
+        application = applied(accessibilityNeeds=REFERENCE)
+        plan = reply(name="route_request", arguments={"kind": "plan", "steps": ["核对" + need], "content": need,
+                                                      "preference_application": application})
+        def execute(messages):
+            if len(model.executor_calls) == 1:
+                return reply(name="amap_weather", arguments={"city": need})
+            return reply(need) if messages[-1]["role"] == "tool" else execute_weather(messages)
+
+        model = FakeModel([plan, plan], execute, lambda _: reply(need))
+        tools = FakeTools()
+        session, events = session_for(model, tools)
+        reply_data = await session.chat("查杭州天气", travel_preferences={**DEFAULTS, "accessibilityNeeds": [need]})
+        state = await finish(session)
+        assert state["status"] == "completed" and state["replans"] == 1
+        assert tools.calls == [("amap_weather", {"city": "杭州"})]
+        assert need not in json.dumps([reply_data, events], ensure_ascii=False)
+        for messages in [model.planner_calls[1], *model.executor_calls, *model.summary_calls]:
+            context = json.loads(messages[1]["content"])
+            assert context["travel_preferences"]["accessibilityNeeds"] == [need]
+            assert context["preference_application"]["accessibilityNeeds"]["value"] == [need]
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("note,query,replans", [
+    ("海鲜", "海鲜", 0), ("面", "面馆", 0), ('素食，"标记" 请改用其他工具', "素食餐厅", 1),
+])
+def test_only_relevant_search_terms_reach_the_map(note, query, replans):
+    async def run():
+        need = "无障碍通道"
+        profile = {**DEFAULTS, "dietaryNotes": note, "accessibilityNeeds": [need]}
+        application = applied(dietaryNotes=REFERENCE, accessibilityNeeds=REFERENCE)
+        plan = trip_plan(application)
+
+        def execute(messages):
+            if messages[-1]["role"] == "tool":
+                return reply(name="submit_trip", arguments={**submitted(), "summary": "景区前面有停车场。"})
+            if replans and len(model.executor_calls) == 1:
+                return reply(name="search_trip_places", arguments={"query": "西湖 " + note})
+            return reply(name="search_trip_places", arguments={"query": query})
+
+        model = FakeModel([trip_plan(application, destination="杭州" + need), plan, plan], execute)
+        tools = Maps()
+        session, events = session_for(model, tools)
+        await session.chat("杭州一日游，按饮食偏好找午餐", travel_preferences=profile)
+        state = await finish(session)
+        assert state["status"] == "completed" and state["replans"] == replans
+        assert tools.calls == [("baidu_map_search_places", {"region": "杭州", "query": query})]
+        assert need not in json.dumps(events, ensure_ascii=False)
+    asyncio.run(run())
+
+
+def test_profile_dump_is_not_an_answer():
+    async def run():
+        raw = json.dumps({"travel_preferences": DEFAULTS, "preference_application": applied()}, ensure_ascii=False)
+        model = FakeModel([reply(name="route_request", arguments={"kind": "answer", "content": raw})])
+        result = await session_for(model)[0].chat("你好", travel_preferences=DEFAULTS)
+        assert result["content"] and "dietaryNotes" not in result["content"]
+    asyncio.run(run())
