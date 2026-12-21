@@ -14,13 +14,19 @@ from supertravel_server.mcp_client import ToolError
 from supertravel_server.trip_routes import unknown_route
 from supertravel_server.trips import TripResearch, TripTimingError
 from .test_agents import FakeModel, reply, session_for
+from .test_booking_actions import stage, ticket
+from .test_booking_coordination import by_id, ok, preview
+from .test_booking_reminders import mark
 from .test_candidates import insert, park, slots
 from .test_exports import export
 from .test_leg_editing import mixed_draft
 from .test_leg_transport import set_mode
+from .test_lodging import HotelMaps, choose
 from .test_pdf_exports import compact, plain_text, read_pdf
 from .test_place_selection import SearchTools, select as replace_place, token
-from .test_trip_api import AUTH, app, save
+from .test_preference_agents import DEFAULTS, applied as apply_preferences, save_preferences
+from .test_preference_application import trip_plan
+from .test_trip_api import AUTH, app, chat_trip, save
 from .test_trip_count_constraints import send_and_finish
 from .test_trip_identity import request, submission
 from .test_trip_mutations import move, post, read
@@ -33,8 +39,8 @@ class TwoDaysLater(datetime):
         return datetime.now(tz) + timedelta(days=2)
 
 
-@pytest.mark.parametrize("planner_mode", [{}, {"transport_mode": "walking"}], ids=["omitted", "incorrect-default"])
-def test_time_edit_exports_only_applied_legs_and_restores_snapshot_after_restart(app, tmp_path, planner_mode):
+@pytest.mark.parametrize("scenario", ["omitted", "incorrect-default", "changed-profile"])
+def test_time_edit_exports_only_applied_legs_and_restores_snapshot_after_restart(app, tmp_path, scenario):
     with TestClient(app) as client:
         original, tools = mixed_draft(client)
         changed = post(client, original, "transport", mode="transit").json()
@@ -52,17 +58,25 @@ def test_time_edit_exports_only_applied_legs_and_restores_snapshot_after_restart
             assert context["current_candidates"][0]["description"] == data["draftCandidates"][0]["description"]
             if messages[-1]["role"] != "tool":
                 # Deliberate wrong-mode evidence for B -> C, which is pinned to walking.
-                return reply(name="query_trip_route", arguments={"from_place_id": "baidu:b", "to_place_id": "baidu:c", "mode": "transit"})
+                return reply(name="query_trip_route", arguments={"from_place_id": "baidu:b", "to_place_id": "baidu:c", "mode": "transit",
+                             **({"day": 1} if scenario == "changed-profile" else {})})
             return reply(name="submit_trip", arguments=submission({"days": expected}, identifiers=True))
 
-        app.state.agents.model = FakeModel([trip_route(days=2, **planner_mode)], execute)
+        if scenario == "changed-profile":
+            save_preferences(app.state.agents, preferredTransport="driving")
+            plan = trip_plan(apply_preferences(preferredTransport={"status": "existing", "value": "transit"}), days=2)
+        else:
+            plan = trip_route(days=2, transport_mode="walking") if scenario == "incorrect-default" else trip_route(days=2)
+        app.state.agents.model = FakeModel([plan], execute)
         state = client.portal.call(send_and_finish, app.state.agents, UUID(current["id"]), "只把第一天第二站改到 10:15")
         assert state["status"] == "completed", state["error"]
         pending = read(app, current)
         assert pending["data"]["draftTrip"]["transportMode"] == "transit"
         assert pending["data"]["draft"] == expected
         assert pending["data"]["draftCandidates"] == data["draftCandidates"]
-        assert len(tools.calls) == 7
+        # Under preferences the server resolves the pinned leg before the map sees the wrong mode.
+        calls = 6 if scenario == "changed-profile" else 7
+        assert len(tools.calls) == calls
         for field in ("days", "trip", "candidates", "favorites"):
             assert pending["data"][field] == original["data"][field]
         before = export(client, pending).json()["markdown"]
@@ -85,7 +99,7 @@ def test_time_edit_exports_only_applied_legs_and_restores_snapshot_after_restart
             assert "方案3号线" in second and "参考总票价：¥2.29" in second
             assert "已知费用小计（人民币，用户填写）：¥50.00" in text and "费用未知项：4项" in text
             assert "用户刚写的候选备注" not in text
-        assert read(app, applied) == applied and len(tools.calls) == 7
+        assert read(app, applied) == applied and len(tools.calls) == calls
 
     restarted = create_app(tmp_path, "trip-api-fixture")
     restarted.state.agents.tools = tools
@@ -97,7 +111,7 @@ def test_time_edit_exports_only_applied_legs_and_restores_snapshot_after_restart
         again = post(client, restored, "restore").json()
         for field in ("days", "trip", "candidates", "favorites"):
             assert again["data"][field] == applied["data"][field]
-        assert len(tools.calls) == 7
+        assert len(tools.calls) == calls
 
 
 @pytest.mark.parametrize("identifiers", [False, True])
@@ -237,6 +251,10 @@ def test_mixed_leg_timing_uses_real_walking_minutes_not_the_default_cache(app):
         target["incomingRoute"]["durationMinutes"] = 20
         target["time"] = "10:00"
         research = TripResearch(tools, "杭州", days)
+        with pytest.raises(ToolError, match="目标行程日"):
+            asyncio.run(research.route("baidu:b", "baidu:c"))
+        assert asyncio.run(research.route("baidu:c", "baidu:e")) == days[0]["activities"][3]["incomingRoute"]
+        assert len(tools.calls) == 6
         asyncio.run(research.route("baidu:b", "baidu:c", "driving"))
         with pytest.raises(TripTimingError, match="还差 5 分钟"):
             research.submit(submission({"days": days}, identifiers=True), request(transport_mode="driving"))
@@ -258,14 +276,19 @@ def test_submit_does_not_accept_model_supplied_transport_fields(app, field):
         assert read(app, original) == original and len(tools.calls) == 6
 
 
-def test_expired_choice_keeps_the_active_draft_and_requires_manual_reselection(app):
+@pytest.mark.parametrize("with_profile", [False, True])
+def test_expired_choice_keeps_the_active_draft_and_requires_manual_reselection(app, with_profile):
     with TestClient(app) as client:
         doc, tools = mixed_draft(client)
         def expire(data):
             data["draft"][0]["activities"][1]["incomingRoute"]["queriedAt"] = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
         current = app.state.store.mutate(UUID(doc["id"]), expire).model_dump(mode="json")
         planned = submission({"days": current["data"]["draft"]}, identifiers=True)
-        model = app.state.agents.model = FakeModel([trip_route(days=2, transport_mode="driving")], lambda _: reply(name="submit_trip", arguments=planned))
+        plan = trip_route(days=2, transport_mode="driving")
+        if with_profile:
+            save_preferences(app.state.agents, preferredTransport="walking")
+            plan = trip_plan(apply_preferences(preferredTransport={"status": "existing", "value": "driving"}), days=2)
+        model = app.state.agents.model = FakeModel([plan], lambda _: reply(name="submit_trip", arguments=planned))
         state = client.portal.call(send_and_finish, app.state.agents, UUID(doc["id"]), "只改时间，保留原选公交")
         assert state["status"] == "needs_input" and "重新比较" in state["content"]
         for field in ("days", "draft", "trip", "draftTrip", "candidates", "draftCandidates", "favorites"):
@@ -274,6 +297,7 @@ def test_expired_choice_keeps_the_active_draft_and_requires_manual_reselection(a
 
 
 @pytest.mark.parametrize(("message", "scope", "proposed", "kind"), [
+    ("只把公园到博物馆这段改为公共交通", "whole_trip", "transit", "answer"),
     ("只把公园到博物馆这段改为驾车", "leg", "driving", "answer"),
     ("只把公园到博物馆这段改为驾车", "whole_trip", "driving", "answer"),
     ("整程驾车，只把公园到博物馆改为步行", None, "walking", "answer"),
@@ -287,7 +311,8 @@ def test_single_leg_chat_points_to_editor_without_starting_execution(app, messag
         plan = reply(name="route_request", arguments={"kind": "plan", "content": "修改出行方式", "steps": ["提交"],
                      "trip": {"destination": "杭州", "days": 2, "transport_mode": proposed}, "transport_scope": scope})
         session, events = session_for(FakeModel([plan]), tools)
-        result = asyncio.run(session.chat(message, trip_context=context))
+        preferences = {**DEFAULTS, "preferredTransport": "transit"} if proposed == "transit" else None
+        result = asyncio.run(session.chat(message, trip_context=context, travel_preferences=preferences))
         assert result["kind"] == kind and "接驳编辑" in result["content"]
         assert not session.model.executor_calls and not events and len(tools.calls) == 6
         assert read(app, doc) == doc
@@ -426,3 +451,76 @@ def test_restoring_an_expired_mixed_snapshot_keeps_timestamps_and_exports_withou
             assert "方案2号线" not in text and "参考总票价：" not in text
             assert "用户填写）：¥50.00" in text
         assert read(app, restored) == restored and len(tools.calls) == 6
+
+
+def test_profile_edit_with_booked_last_stop_keeps_formal_trip_until_applied(app, tmp_path):
+    with TestClient(app) as client:
+        service = app.state.agents
+        save_preferences(service, preferredTransport="transit", lodgingPreference="地铁附近")
+        doc, _ = mixed_draft(client)
+        doc = ok(post(client, doc, "transport", mode="transit"))
+        doc["data"]["draftTrip"]["departureDate"] = "2027-01-16"
+        doc["data"]["draft"][1]["activities"][-1]["description"] = "末站取票备注"
+        doc["data"]["draftCandidates"][0]["description"] = "候选备注"
+        # Both visits share a place, but only the second ticket should move.
+        fixed, moving = ticket("c"), ticket("w")
+        staged = ok(stage(client, doc, [fixed, moving]))
+        tools = service.tools = HotelMaps()
+        chosen = choose(client, staged, nightly_cost_fen=12805)
+        current = ok(post(client, chosen, "apply"))
+        assert [name for name, _ in tools.calls] == ["baidu_map_search_places", "baidu_map_directions", "baidu_map_directions"]
+        tools.calls.clear()
+        current = ok(mark(client, current, moving, "complete"))["conversation"]
+        original = current["data"]
+        assert original["days"][1]["activities"][-1]["incomingRoute"]["selection"] == "user"
+        save_preferences(service, preferredTransport="driving", lodgingPreference="民宿")
+        assert read(app, current) == current
+        expected = deepcopy(original["days"])
+        expected[1]["activities"][-1]["time"] = "16:15"
+        plan = trip_plan(apply_preferences(preferredTransport={"status": "existing", "value": "transit"}), days=2)
+        update = submission({"days": expected}, identifiers=True)
+        model = FakeModel([plan, plan], lambda _: reply(name="submit_trip", arguments=update))
+
+        def check_formal(client, doc, change=None):
+            data = doc["data"]
+            assert data["days"] == (expected if change else original["days"])
+            for key in ("candidates", "favorites", "bookingActions"):
+                assert data[key] == original[key]
+            if not change:
+                assert data["trip"] == original["trip"]
+            trip = data["draftTrip"] if data.get("draft") else data["trip"]
+            for key in ("departureDate", "lodging", "transportMode"):
+                assert trip[key] == original["trip"][key]
+            tickets = by_id(client, doc)
+            assert tickets[fixed["id"]]["change"] is None
+            assert tickets[moving["id"]]["booked"] and tickets[moving["id"]]["change"] == change
+            pdf = read_pdf(ok(export(client, doc, format="pdf")))
+            for content in (ok(export(client, doc))["markdown"], plain_text(pdf)):
+                text = compact(content.replace(r"\:", ":"))
+                assert "2027-01-16" in text and "湖畔酒店" in text and "128.05" in text
+                assert "方案3号线" in text and "末站取票备注" in text and "候选备注" not in text
+                second = text.split("第2天")[-1]
+                clock = "16:15" if change else "16:00"
+                assert f"{clock}·固定地点c" in second and second.count("·固定地点c") == 1
+
+        for action in ("discard", "apply"):
+            draft = chat_trip(client, current, model, "只把第二天最后一站推迟 15 分钟")
+            context = json.loads(model.planner_calls[-1][-1]["content"])
+            assert context["travel_preferences"]["preferredTransport"] == "driving"
+            assert draft["data"]["draft"] == expected
+            assert draft["data"]["draftCandidates"] == original["candidates"]
+            item, = preview(client, draft)
+            assert item["id"] == moving["id"] and item["booked"] and item["visit"]["time"] == "16:00"
+            assert item["change"] == {"kind": "rescheduled", "current": {**item["visit"], "time": "16:15"}}
+            check_formal(client, draft)
+            current = ok(post(client, draft, action))
+            assert not current["data"].get("draft")
+            check_formal(client, current, item["change"] if action == "apply" else None)
+
+    restarted = create_app(tmp_path, "trip-api-fixture")
+    restarted.state.agents.tools = tools
+    with TestClient(restarted) as client:
+        assert ok(client.get(f"/api/conversations/{current['id']}", headers=AUTH)) == current
+        restored = ok(post(client, current, "restore"))
+        check_formal(client, restored)
+        assert not tools.calls
