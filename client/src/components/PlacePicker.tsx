@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, LoaderCircle, MapPin, Search } from 'lucide-react'
-import { searchTripPlaces } from '../api'
+import { getTravelPreferences, searchTripPlaces } from '../api'
 import { activityMinutes } from '../tripDetails'
 import type { Activity, BookingDraftChange, ConversationSummary, PlaceCategory, PlaceSelection, PlaceSearchResult } from '../types'
 
@@ -28,6 +28,8 @@ type SearchProps = {
 
 export function PlaceSearch({ conversation, initialQuery, restore, lodging, disabled, onChange, onConflict }: SearchProps) {
   const [query, setQuery] = useState(initialQuery ?? '')
+  const [lodgingHint, setLodgingHint] = useState('')
+  const queryRef = useRef<HTMLInputElement>(null)
   const [category, setCategory] = useState<PlaceCategory | ''>('')
   const [results, setResults] = useState<PlaceSearchResult[]>([])
   const [selected, setSelected] = useState('')
@@ -37,6 +39,17 @@ export function PlaceSearch({ conversation, initialQuery, restore, lodging, disa
   const requestRef = useRef<AbortController | null>(null)
 
   useEffect(() => () => requestRef.current?.abort(), [])
+  useEffect(() => {
+    if (!lodging) return
+    const request = new AbortController()
+    setLodgingHint('')
+    getTravelPreferences(request.signal).then(({ preferences, error }) => {
+      if (!request.signal.aborted && !error && preferences.enabled && preferences.lodgingPreference) {
+        setLodgingHint(preferences.lodgingPreference)
+      }
+    }).catch(() => {}) // 画像不可用时仍可手动搜索。
+    return () => request.abort()
+  }, [lodging, conversation.id])
 
   function invalidateResults() {
     requestRef.current?.abort()
@@ -69,10 +82,12 @@ export function PlaceSearch({ conversation, initialQuery, restore, lodging, disa
     <form onSubmit={event => { event.preventDefault(); void search() }}>
       <fieldset className="place-picker-fields" disabled={disabled}>
         <div className="place-search-row">
-          <label className="field-label place-query">{lodging ? '搜索住宿' : '搜索地点'}<input autoFocus required minLength={2} maxLength={100} value={query} placeholder="输入至少两个字的名称或地址" onChange={event => { invalidateResults(); setQuery(event.target.value) }} onKeyDown={event => { if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault() }} /></label>
+          <label className="field-label place-query">{lodging ? '搜索住宿' : '搜索地点'}<input ref={queryRef} autoFocus required minLength={2} maxLength={100} value={query} placeholder="输入至少两个字的名称或地址" onChange={event => { invalidateResults(); setQuery(event.target.value) }} onKeyDown={event => { if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault() }} /></label>
           {!lodging && <div className="field-label"><label htmlFor="place-picker-category">检索类别</label><select id="place-picker-category" value={category} onChange={event => { invalidateResults(); setCategory(event.target.value as PlaceCategory | '') }}><option value="">不限</option><option value="景点">景点</option><option value="餐饮">餐饮</option><option value="购物">购物</option></select></div>}
           <button className="secondary-button" type="submit" disabled={query.trim().length < 2 || searching}>{searching ? <LoaderCircle size={17} className="spin" /> : <Search size={17} />}{searching ? '搜索中…' : '搜索'}</button>
         </div>
+        {lodging && lodgingHint && <button type="button" className="text-button" disabled={!!query || searching}
+          onClick={() => { setQuery(lodgingHint); queryRef.current?.focus() }}>填入住宿偏好 {lodgingHint}</button>}
         <p className="muted-note">{lodging ? '输入酒店、民宿名称或想住的区域。请核对地址和门店，地图结果不含房价和空房信息。' : '类别用于补充搜索关键词，请根据名称和地址选择地点。'}</p>
       </fieldset>
     </form>
