@@ -149,7 +149,7 @@ export default function App() {
   const agentWorking = !!workspace.agentPending || ['running', 'replanning'].includes(agent?.status ?? '')
   // 普通回复或追问会保留上个任务，只有当前任务的回执才展示采用结果。
   const preferenceSummary = !sending && !workspace.agentPending &&
-    (agentWorking || workspace.messages.at(-1)?.id === `run-${agent?.run_id}-${agent?.status}`) && agent?.preference_summary?.trim()
+    workspace.messages.at(-1)?.id === `run-${agent?.run_id}-${agentWorking ? 'started' : agent?.status}` && agent?.preference_summary?.trim()
   const placeFlow = preparingPlace || !!placePicker || !!activityAction || !!candidateAction || !!transportAction || !!routeAction || selectingRouteDay || !!bookingEditor
   const needsReload = !!staleRevision && staleRevision.id === current?.id && staleRevision.revision === current.revision
   const hasInvalidInput = invalidInputs.departureDate !== undefined || days.some(d => d.activities.some(a =>

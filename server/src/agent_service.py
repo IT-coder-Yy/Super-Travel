@@ -343,7 +343,8 @@ class AgentService:
                     trip_context["candidates"] = pool
             reply = await session.chat(payload.content, history=history, trip_context=trip_context, travel_preferences=travel_preferences)
             if self.turns.get(identifier) is asyncio.current_task() and reply.get("content"):
-                self._write_turn(identifier, payload.message_id, lambda data: self._append(data, "reply-" + str(payload.message_id), "assistant", reply["content"]))
+                reply_id = f"run-{reply['run_id']}-started" if reply.get("kind") == "started" else "reply-" + str(payload.message_id)
+                self._write_turn(identifier, payload.message_id, lambda data: self._append(data, reply_id, "assistant", reply["content"]))
         except asyncio.CancelledError:
             raise
         except Exception as error:

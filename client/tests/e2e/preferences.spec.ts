@@ -921,8 +921,8 @@ test('授权后画像被更改，拒绝旧版本且不追加消息，重读再�
   await expect(page.getByLabel('Agent 任务进度')).toContainText('任务已取消');
 });
 
-test('运行中保存偏好不会中断任务或改变旧摘要，下个任务采用新快照', async ({ page, localApp }, info) => {
-  const { id } = await prepareChat(page, localApp, '偏好快照固定验收');
+test('运行中保存偏好不改旧摘要，普通答复不沿用旧摘要，下个任务采用新快照', async ({ page, localApp }, info) => {
+  const { id, input, mode, panel } = await prepareChat(page, localApp, '偏好快照固定验收');
   await expect(page.getByRole('heading', { name: '下一站，想去哪里？' })).toBeVisible();
   await page.getByLabel('旅行对话输入').fill('偏好验收，查询杭州天气');
   await page.getByRole('button', { name: '发送消息', exact: true }).click();
@@ -941,6 +941,14 @@ test('运行中保存偏好不会中断任务或改变旧摘要，下个任务�
   expect(after.data.days).toEqual(before.data.days);
   await page.getByRole('button', { name: '关闭窗口', exact: true }).click();
   await expect(progress).toContainText('预算目标：3000元（常用偏好）；节奏：慢节奏（常用偏好）');
+  await mode.click();
+  await panel.getByRole('radio', { name: '本条不带偏好' }).check();
+  await button(page, '完成').click();
+  await input.fill('你好');
+  expect(await submitMessage(page, 202)).toHaveProperty('preference_mode', 'off');
+  await expect(page.getByText('固定测试回复：你好，旅行者。', { exact: true })).toBeVisible();
+  await expect(progress).toContainText('正在查询');
+  await expect(progress).not.toContainText('本次规划偏好');
   await progress.getByRole('button', { name: '取消任务', exact: true }).click();
   await expect.poll(async () => (await localApp.request(`/conversations/${id}`)).data.agent.status).toBe('cancelled');
   await localApp.request('/test-fixture/release', 'POST');
