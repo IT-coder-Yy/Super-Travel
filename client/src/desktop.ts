@@ -53,7 +53,7 @@ export async function chooseDataDirectory(): Promise<string | null> {
 }
 
 /** Finish pending JSON writes before the last native window disappears. */
-export async function onBeforeClose(save: () => Promise<void>, onError: (message: string) => void): Promise<() => void> {
+export async function onBeforeClose(save: () => Promise<void | false>, onError: (message: string) => void): Promise<() => void> {
   if (!isTauri()) return () => {};
   const window = getCurrentWindow();
   let closing = false;
@@ -61,8 +61,10 @@ export async function onBeforeClose(save: () => Promise<void>, onError: (message
     event.preventDefault();
     if (closing) return;
     closing = true;
-    try { await save(); await window.destroy(); }
-    catch (error) { closing = false; onError(`保存失败，窗口仍保持打开：${String(error)}`); }
+    try {
+      if (await save() === false) { closing = false; return; }
+      await window.destroy();
+    } catch (error) { closing = false; onError(`保存失败，窗口仍保持打开：${String(error)}`); }
   });
 }
 
