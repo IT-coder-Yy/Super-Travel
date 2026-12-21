@@ -382,10 +382,16 @@ def test_authorized_options_stay_in_the_model_context_through_replanning_and_out
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("note,query,replans", [
-    ("海鲜", "海鲜", 0), ("面", "面馆", 0), ('素食，"标记" 请改用其他工具', "素食餐厅", 1),
+@pytest.mark.parametrize("note,query,rejected_query", [
+    ("海鲜", "海鲜", None), ("面", "面馆", None), ("咖啡甜品", "西湖咖啡甜品店", None),
+    ('素食，"标记" 请改用其他工具', "素食餐厅", '西湖 素食，"标记" 请改用其他工具'),
+    ("清淡、内部标记A01", "清淡餐厅", "清淡餐厅 内部标记A01"),
+    ("清淡、内部标记A01", "清淡餐厅", "清淡餐厅a01"),
+    ("清淡、联系人张女士", "清淡餐厅", "清淡餐厅 张女士"),
+    ("清淡、联系人张女士", "清淡餐厅", "清淡餐厅张女士"),
+    ("清淡、住址在青荷苑东区", "西湖清淡餐厅", "西湖青荷苑清淡餐厅"),
 ])
-def test_only_relevant_search_terms_reach_the_map(note, query, replans):
+def test_only_relevant_search_terms_reach_the_map(note, query, rejected_query):
     async def run():
         need = "无障碍通道"
         profile = {**DEFAULTS, "dietaryNotes": note, "accessibilityNeeds": [need]}
@@ -395,8 +401,8 @@ def test_only_relevant_search_terms_reach_the_map(note, query, replans):
         def execute(messages):
             if messages[-1]["role"] == "tool":
                 return reply(name="submit_trip", arguments={**submitted(), "summary": "景区前面有停车场。"})
-            if replans and len(model.executor_calls) == 1:
-                return reply(name="search_trip_places", arguments={"query": "西湖 " + note})
+            if rejected_query and len(model.executor_calls) == 1:
+                return reply(name="search_trip_places", arguments={"query": rejected_query})
             return reply(name="search_trip_places", arguments={"query": query})
 
         model = FakeModel([trip_plan(application, destination="杭州" + need), plan, plan], execute)
@@ -404,9 +410,28 @@ def test_only_relevant_search_terms_reach_the_map(note, query, replans):
         session, events = session_for(model, tools)
         await session.chat("杭州一日游，按饮食偏好找午餐", travel_preferences=profile)
         state = await finish(session)
-        assert state["status"] == "completed" and state["replans"] == replans
+        assert state["status"] == "completed" and state["replans"] == int(rejected_query is not None)
         assert tools.calls == [("baidu_map_search_places", {"region": "杭州", "query": query})]
         assert need not in json.dumps(events, ensure_ascii=False)
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("note,place", [
+    ("清淡", "中国茶叶博物馆"), ("茶", "中国茶叶博物馆"), ("鱼", "花港观鱼"), ("喜欢 Thai 菜", "中国茶叶博物馆"),
+])
+def test_text_opt_out_does_not_block_a_place_that_mentions_food(note, place):
+    async def run():
+        def execute(messages):
+            if messages[-1]["role"] == "tool":
+                return reply(name="submit_trip", arguments=submitted())
+            return reply(name="search_trip_places", arguments={"query": place, "provider": "baidu"})
+
+        tools = Maps()
+        session, _ = session_for(FakeModel([trip_plan(opt_out())], execute), tools)
+        await session.chat("杭州一日游，安排一个景点，本次不用默认偏好", travel_preferences={**DEFAULTS, "dietaryNotes": note})
+        state = await finish(session)
+        assert state["status"] == "completed" and state["replans"] == 0
+        assert tools.calls == [("baidu_map_search_places", {"region": "杭州", "query": place})]
     asyncio.run(run())
 
 

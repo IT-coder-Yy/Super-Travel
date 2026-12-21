@@ -186,12 +186,17 @@ def _preference_context(preferences, application):
 
 
 _PROFILE_DATA = re.compile(r"""(?:travel_preferences|preference_application|budgetTargetCny|dietaryNotes|global_opt_out)(?=$|["']?\s*[:：=])""")
+# 只放行可独立用于找餐馆的通用词，不能因查询里有“餐厅”就放行整段备注。
+_FOOD_TERMS = re.compile(r"清淡|少油|少盐|少糖|无糖|不辣|微辣|辣|素食|纯素|斋菜|清真|无麸质|海鲜|牛肉面|面馆?|米饭|粥|火锅|小吃|"
+                         r"甜品|咖啡|茶叶?|川菜|粤菜|湘菜|杭帮菜|本帮菜|小笼包|烤鸭|餐厅|餐馆|饭馆|饭店|菜馆")
 
 
 def _copies_preferences(value, preferences, request, tool=None):
     if not preferences:
         return False
     if isinstance(value, dict):
+        if tool == "search_trip_places":  # provider 已校验为固定枚举，只有 query 是自由文本。
+            return _copies_preferences(value["query"], preferences, request, tool)
         return any(_PROFILE_DATA.fullmatch(key) or _copies_preferences(item, preferences, request, tool)
                    for key, item in value.items())
     if isinstance(value, list):
@@ -208,9 +213,13 @@ def _copies_preferences(value, preferences, request, tool=None):
     # 本地行程描述和接驳标识可以包含普通词，不按单字误拦“前面”等内容。
     if tool in ("submit_trip", "query_trip_route"):
         return False
-    meal_search = tool == "search_trip_places" and (value == note or re.search(r"餐|食|饭|菜|面馆|咖啡|甜品", value))
-    return any(part and part not in request and part in value and not (meal_search and part.isalnum())
-               for part in re.split(r"[\s、，,；;。]+", note))
+    note, value, request = note.casefold(), value.casefold(), request.casefold()
+    if tool == "search_trip_places":
+        # 只在检查时去掉餐饮词。核对独立词及连续两字，拦截连写的姓名，避免单字误伤地名。
+        query = _FOOD_TERMS.sub(" ", value)
+        parts = re.findall(r"\w+", query) + re.findall(r"(?=(\w{2}))", query)
+        return any(part in note and part not in request for part in parts)
+    return any(part not in request and part in value for part in re.findall(r"\w+", note))
 
 
 def _public_text(text, preferences):
