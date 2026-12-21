@@ -205,6 +205,23 @@ def test_saved_trip_validator_rejects_false_place_bindings_and_corrupt_data(muta
 
 @pytest.mark.parametrize(("request_text", "departure"), [
     ("杭州一天，安排断桥残雪", None),
+    ("从上海出发，2027 年 1 月 16 日去杭州玩两天，这次预算 5000 元，不去博物馆", "2027-01-16"),
+    ("2027年1月16日去杭州两天", "2027-01-16"),
+    ("从上海出发2027-01-16上午8点前往杭州市，玩两天", "2027-01-16"),
+    ("我想2028年2月29日去杭州一日游", "2028-02-29"),
+    ("2027-02-29去杭州玩两天", None),
+    ("不要2027年1月16日去杭州玩两天", None),
+    ("2027年1月16日去杭州玩两天合适吗？", None),
+    ("2027年1月16日去杭州，日期待定", None),
+    ("2027年1月16日去杭州，或者17号也可以", None),
+    ("2027年1月16日去杭州，可能改到17号", None),
+    ("2027年1月16日去杭州，或者2027-01-18去杭州", None),
+    ("2027年1月16日去杭州，17号去杭州也行", None),
+    ("2027年1月16日去杭州，第二天去杭州博物馆，17号回家", "2027-01-16"),
+    ("2027年1月16日去杭州，2027年1月17日去杭州", None),
+    ("杭州两天，2027年1月16日去杭州博物馆，2027年1月17日返程", None),
+    ("2027年1月16日去苏州，另开一趟杭州一日游", None),
+    ("从上海出发，2027年1月16日入住杭州酒店", None),
     ("杭州一天，2027年1月16日出发，安排断桥残雪", "2027-01-16"),
     ("2027年1月16日出发去杭州玩三天", "2027-01-16"),
     ("2027年1月16日早上出发去杭州玩三天", "2027-01-16"),
@@ -270,6 +287,9 @@ def test_trip_execution_publishes_only_verified_structured_result(request_text, 
 
 
 @pytest.mark.parametrize(("first", "answer", "departure"), [
+    ("从上海出发，2027 年 1 月 16 日去杭州", "玩两天", "2027-01-16"),
+    ("2027年1月16日去杭州", "两天，改到2027-01-20去杭州", "2027-01-20"),
+    ("2027年1月16日去杭州", "两天，出发日期还没定", None),
     ("2027年1月16日出发去杭州", "玩一天", "2027-01-16"),
     ("2027年1月16日出发去杭州", "想玩三天", "2027-01-16"),
     ("2027年1月16日出发去杭州", "我打算玩三天", "2027-01-16"),
@@ -327,6 +347,15 @@ def test_trip_rejects_hidden_tool_before_validating_its_arguments_when_budget_is
         await session.chat("杭州一天")
         state = await finish(session)
         assert "未提供的工具" in state["error"] and len(tools.calls) == 1
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(("message", "date"), [("改去杭州玩一天", None), ("换个城市，2027-01-16去杭州玩一天", "2027-01-16")])
+def test_new_destination_only_uses_its_own_departure(message, date):
+    async def run():
+        session, _ = session_for(FakeModel([trip_route()], execute_trip), Maps())
+        await session.chat(message, trip_context={"trip": {"destination": "苏州", "departureDate": "2027-01-02"}})
+        assert (await finish(session))["trip_result"]["trip"].get("departureDate") == date
     asyncio.run(run())
 
 
