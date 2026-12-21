@@ -18,7 +18,7 @@ from referencing import Registry
 
 from supertravel_server.mcp_client import ToolError
 from supertravel_server.model import ModelClient, ModelError
-from supertravel_server.preferences import AvoidItem, BudgetTier, CompanionMode, Interest, TravelStyle
+from supertravel_server.preferences import MULTI_OPTIONS, AvoidItem, BudgetTier, CompanionMode, Interest, TravelStyle
 from supertravel_server.search_tools import search_payload, search_result_rows
 from supertravel_server.trip_routes import MAX_ROUTE_CHECKS, ROUTE_BUDGET_SECONDS, RouteSelectionExpired, check_selected_routes_fresh, route_cache_key, route_fresh
 from supertravel_server.trips import ROUTE_TOOL as TRIP_ROUTE_TOOL, SEARCH_TOOL, SUBMIT_TOOL, TransportMode, TripRequest, TripResearch, TripTimingError, check_transfers, lodging_legs, trip_overview
@@ -236,6 +236,16 @@ PREFERENCE_LABELS = {"budgetTargetCny": "预算目标", "pace": "节奏", "dieta
                      "preferredTransport": "市内交通", "accessibilityNeeds": "出行便利需求"}
 
 
+def _explicit_exclusions(text, key):
+    # “不去博物馆”排除兴趣，而“不爬山”是在表达避免项，不能反向去掉它。
+    verb = r"去掉|排除|取消|移除"
+    if key != "avoidItems":
+        verb += r"|避开|不想?要|(?:不想?|不要|别)(?:去|看|逛|参观|安排|选|需要)"
+    option = "(?:" + "|".join(map(re.escape, MULTI_OPTIONS[key])) + ")"
+    groups = re.findall(rf"(?:{verb})[：:\s]*({option}(?:[、和及]{option})*)(?=[了吧但并也、，,。；;！!\s]|$)", text)
+    return {item for group in groups for item in re.split("[、和及]", group)}
+
+
 def _validate_preference_application(route, preferences, request, history, previous=None, current_mode=None):
     application = route.preference_application
     if application is None:
@@ -250,10 +260,12 @@ def _validate_preference_application(route, preferences, request, history, previ
             raise ValueError(f"{label}：缺少用户原文依据")
         sources = [request] if evidence.source == "request" else user_history
         # Quotes establish provenance, not proof of arbitrary natural-language meaning.
-        if not any(evidence.quote in source for source in sources):
-            if evidence.source == "request" and any(evidence.quote in source for source in user_history):
-                raise ValueError(f"{label}：引用来自此前用户消息，source 必须为 history，不能标为 request")
-            raise ValueError(f"{label}：依据不在用户原文中")
+        for source in reversed(sources):
+            if evidence.quote in source:
+                return source
+        if evidence.source == "request" and any(evidence.quote in source for source in user_history):
+            raise ValueError(f"{label}：引用来自此前用户消息，source 必须为 history，不能标为 request")
+        raise ValueError(f"{label}：依据不在用户原文中")
 
     if application.global_opt_out is not None:
         check_evidence(application.global_opt_out, "全局偏好")
@@ -274,6 +286,19 @@ def _validate_preference_application(route, preferences, request, history, previ
         if key == "budgetTargetCny" and decision.value is not None and Decimal(decision.value) > 1000000:
             raise ValueError(f"{label}：预算超出范围")
         excluded = decision.excluded if isinstance(decision, PreferenceSelection) else []
+        # 核对整句，避免把“不去博物馆”截成“博物馆”后当作肯定要求。
+        user_text = check_evidence(decision.evidence, label) if decision.status == "user" else ""
+        if isinstance(decision, PreferenceSelection) and previous is None:
+            removed = _explicit_exclusions(request, key)
+            if not removed and user_text and user_text != request:
+                removed = _explicit_exclusions(user_text, key)
+            if removed.intersection(decision.value or ()):
+                raise ValueError(f"{label}：不能选入用户明确排除的选项")
+            if removed and not application.global_opt_out and set(excluded) != removed.intersection(default or ()):
+                # “只看自然风光”或“只逛公园”允许整组替换，但不能同时删除点名要看的选项。
+                only = key == "interests" and user_text and re.search(r"(?:只|仅)(?:想)?(?:看|逛|去(?!掉)|选)(\w+)", decision.evidence.quote)
+                if not only or set(decision.value or ()) != {item for item in MULTI_OPTIONS[key] if item in only[1]}:
+                    raise ValueError(f"{label}：只排除用户明确去掉的原选项，其余必须保留")
         if excluded:
             if (decision.status != "user" or application.global_opt_out or not default
                     or len(set(excluded)) != len(excluded) or not set(excluded).issubset(default)):
@@ -291,7 +316,6 @@ def _validate_preference_application(route, preferences, request, history, previ
             if not route.trip or not current_mode or decision.value != current_mode or decision.evidence:
                 raise ValueError("市内交通：沿用方式必须与当前行程一致，无需引用用户原文")
         elif decision.status == "user":
-            check_evidence(decision.evidence, label)
             if isinstance(decision.value, list):
                 if (not decision.value and not excluded) or len(set(decision.value)) != len(decision.value):
                     raise ValueError(f"{label}：用户选项不能为空或重复")

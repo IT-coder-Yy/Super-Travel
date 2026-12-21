@@ -230,8 +230,35 @@ def test_only_attached_group_requires_a_decision_and_accepts_whole_replacement_f
         check(applied(), preferences={**DEFAULTS, key: options})
 
 
+@pytest.mark.parametrize("quote", ["不去博物馆，也不看自然风光", "这次只逛公园", "不去博物馆，这次只逛公园"])
+def test_user_can_explicitly_replace_all_default_interests(quote):
+    decision = {**user_value(None, quote), "excluded": INTERESTS}
+    route = check(applied(interests=decision), request="杭州一天，" + quote, preferences={**DEFAULTS, "interests": INTERESTS})
+    assert route.preference_application.interests.value == []
+
+
+def test_exclusion_checks_whole_user_turn_even_with_a_short_history_quote():
+    preferences = {**DEFAULTS, "interests": INTERESTS}
+    history = [{"role": "user", "content": "去杭州，不去博物馆"}]
+    with pytest.raises(ModelError, match="旅行兴趣"):
+        check(applied(interests=user_value(["博物馆"], "博物馆", "history")),
+              preferences=preferences, request="一天", history=history)
+    route = check(applied(interests=user_value(["自然风光"], "只看自然风光")),
+                  preferences=preferences, request="不去博物馆，只看自然风光")
+    assert route.preference_application.interests.value == ["自然风光"]
+
+
+@pytest.mark.parametrize("quote", ["只安排两个景点，不去博物馆", "不去博物馆，只看自然风光", "不去博物馆、自然风光保留"])
+def test_excluding_one_interest_cannot_drop_another(quote):
+    decision = {**user_value(None, quote), "excluded": INTERESTS}
+    with pytest.raises(ModelError, match="旅行兴趣"):
+        check(applied(interests=decision), request=quote, preferences={**DEFAULTS, "interests": INTERESTS})
+
+
 @pytest.mark.parametrize("decision", [
     {"status": "default", "value": ["自然风光"]}, {"status": "default", "value": ["购物"]},
+    user_value(["博物馆"], "不去博物馆"),
+    {**user_value(None, "不去博物馆"), "excluded": INTERESTS},
     user_value(["自然风光", "自然风光"], "不去博物馆"), user_value(["非约定标签"], "不去博物馆"),
     {**user_value(None, "不去博物馆"), "excluded": ["购物"]},
     {**user_value([], "不去博物馆"), "excluded": ["博物馆"]},
