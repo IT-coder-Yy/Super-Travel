@@ -5,6 +5,7 @@ import asyncio
 from contextlib import asynccontextmanager
 import json
 import os
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter
@@ -39,6 +40,9 @@ class SendMessage(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
     message_id: UUID = Field(strict=False)
     content: str = Field(min_length=1, max_length=4000)
+    preference_mode: Literal["default", "off"] = "default"
+    preference_revision: str | None = Field(default=None, min_length=1, max_length=128)
+    include_accessibility: bool = False
 
 
 class AgentService:
@@ -296,7 +300,14 @@ class AgentService:
                 raise self.error_type(409, "model_unconfigured", "请先在设置中配置模型连接。")
             if identifier in self.turns:
                 raise self.error_type(409, "message_pending", "规划 Agent 正在处理上一条消息，请稍候。")
-            travel_preferences, preference_error = self.preferences.snapshot()
+            if payload.preference_mode == "off":
+                if payload.include_accessibility:
+                    raise self.error_type(422, "invalid_request", "本条不带偏好时不能附带无障碍需求。")
+                travel_preferences, preference_error = None, None
+            else:
+                travel_preferences, preference_error = self.preferences.snapshot(
+                    expected_revision=payload.preference_revision, include_accessibility=payload.include_accessibility,
+                )
             history = [{"role": item["role"], "content": item["content"]} for item in document.data.get("messages", [])
                        if item.get("role") in ("user", "assistant") and isinstance(item.get("content"), str)][-40:]
             def append(data):
