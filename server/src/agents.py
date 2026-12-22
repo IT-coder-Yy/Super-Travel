@@ -523,7 +523,7 @@ def _departure_on_turn(text: str, city: str, inherited: str | None = None) -> st
         before, action, text = trips[-3:]
         inherited = None
         # “某日出发，改去杭州”前面只有日期，没有另一趟行程。
-        if action in ("改去", "换去") and re.fullmatch(rf"{_DAY_PREFIX}{_FULL_DATE}出发{_CLAUSE_BREAK}?", before):
+        if action in ("改去", "换去") and re.fullmatch(rf"{_DAY_PREFIX}{_FULL_DATE}(?:从[^\W\d_]{{1,40}})?出发{_CLAUSE_BREAK}?", before):
             text = before + "\n" + text
     duration = rf"{_DAY_COUNT}[天日](?:{_DAY_COUNT}[夜晚])?游?"
     to_city = rf"(?:去|到|前往|赴){re.escape(city)}市?(?:游?玩|待|旅行|旅游)?(?:{duration})?"
