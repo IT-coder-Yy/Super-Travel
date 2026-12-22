@@ -443,6 +443,8 @@ _PLAN_INTENT = r"(?:我(?:们)?)?(?:计划|准备|打算|决定|定于|将于|�
 _CHANGE_DAY = r"[改换][为到成在]"
 _DAY_PREFIX = rf"{_PLAN_INTENT}(?:还是|那?就)?(?:在|于|{_CHANGE_DAY})?"
 _CLAUSE_BREAK = r"[，,。；;！!\n]"
+_NEW_TRIP = re.compile(r"(另[开起](?:一趟|一个)?|另外再|新行程|[改换]去|换(?:个城市|一趟)|重新规划)")
+_DAY_COUNT = r"[1-7一二两三四五六七]"
 _DEPARTURE_MODIFIERS = re.compile(r"[^\S\n]+|凌晨|清晨|早上|早晨|上午|中午|下午|傍晚|晚上|"
                                    r"(?:\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(?:点(?:半|\d{1,2}分?)?|[:：]\d{2})")
 _FULL_DATE = r"\d{4}(?:年\d{1,2}月\d{1,2}[日号]|-\d{1,2}-\d{1,2})"
@@ -462,16 +464,17 @@ _DAY_OPTION = re.compile(
 )
 
 
+def _asked_trip_length(history):
+    return (len(history) >= 2 and history[-2]["role"] == "user" and history[-1]["role"] == "assistant"
+            and re.search(r"(?:几|多少)\s*[天日]|天数|多久|多长时间", history[-1]["content"]))
+
+
 def _trip_length_reply(request: str, history: list[dict[str, Any]]) -> re.Match[str] | None:
-    if len(history) < 2 or history[-2]["role"] != "user" or history[-1]["role"] != "assistant":
-        return None
-    if not re.search(r"(?:几|多少)\s*[天日]|天数|多久|多长时间", history[-1]["content"]):
-        return None
-    if re.search(r"另[开起]|另外再|新行程|[改换]去|换(?:个城市|一趟)|重新规划", request):
+    if not _asked_trip_length(history) or _NEW_TRIP.search(request):
         return None
     reply = re.search(
         rf"(?:^|{_CLAUSE_BREAK}){_PLAN_INTENT}(?:[在去到](?P<city>\w+?)(?:{_CLAUSE_BREAK}{_PLAN_INTENT})?)?"
-        r"(?:就|一?共|总共|大概|大约)?(?:游?玩|安排|待)?[1-7一二两三四五六七]天", request)
+        rf"(?:就|一?共|总共|大概|大约)?(?:游?玩|安排|待|旅行|旅游)?{_DAY_COUNT}(?:天|日游)", request)
     if reply and reply["city"]:
         # An origin in “从上海出发去杭州” does not confirm Shanghai as the destination.
         previous = re.sub(r"从[\w\s]+?出发", "出发", history[-2]["content"])
@@ -484,7 +487,16 @@ def _departure_on_turn(text: str, city: str, inherited: str | None = None) -> st
     """Keep the previous date only if this turn makes no new departure decision."""
     # Bind “日期 + 去 + 目的地” to the whole city, never to a venue such as 杭州博物馆.
     city = city.removesuffix("市")
-    to_city = rf"(?:去|到|前往|赴){re.escape(city)}市?(?:游?玩|待|旅游)?(?:[1-7一二两三四五六七][天日]游?)?"
+    # “去苏州，某日出发。另开一趟杭州…”中，单列的日期仍属于前一趟。
+    trips = _NEW_TRIP.split(text)
+    if len(trips) > 1 and city in trips[-1]:
+        before, action, text = trips[-3:]
+        inherited = None
+        # “某日出发，改去杭州”前面只有日期，没有另一趟行程。
+        if action in ("改去", "换去") and re.fullmatch(rf"{_DAY_PREFIX}{_FULL_DATE}出发{_CLAUSE_BREAK}?", before):
+            text = before + "\n" + text
+    duration = rf"{_DAY_COUNT}[天日](?:{_DAY_COUNT}[夜晚])?游?"
+    to_city = rf"(?:去|到|前往|赴){re.escape(city)}市?(?:游?玩|待|旅行|旅游)?(?:{duration})?"
     visit = re.compile(rf"(?:{_PLAN_INTENT}从[^\W\d_]{{1,40}}出发)?(?P<when>{_DAY_PREFIX}(?:{_FULL_DATE}|\d{{1,2}}[日号]))"
                        rf"{to_city}(?P<maybe>也行|也可以)?")
     proposed = None
