@@ -38,8 +38,32 @@ export type AgentState = { preference_summary?: string; persisted?: boolean; run
 export type WorkspaceData = { schema: 1; days: TripDay[]; selectedDay: number; messages: Message[]; favorites: string[]; draft: TripDay[] | null; candidates?: Candidate[]; draftCandidates?: Candidate[] | null; trip?: TripMeta; draftTrip?: TripMeta | null; bookingActions?: BookingEdit[]; draftBookingActions?: BookingEdit[]; previousTrip?: { days: TripDay[]; trip: TripMeta; candidates?: Candidate[]; removedFavorites?: string[] } | null; agent?: AgentState; agentPending?: boolean }
 export type ConversationSummary = { id: string; title: string; revision: number; updated_at: string }
 export type Conversation = ConversationSummary & { data: WorkspaceData }
-export type TravelPreferences = { schema: 1; enabled: boolean; budgetAmountFen: number | null; pace: 'relaxed' | 'balanced' | 'packed' | null; dietaryNotes: string; companionMode: 'solo' | 'couple' | 'family' | 'friends' | null }
-export type TravelPreferencesResponse = { preferences: TravelPreferences; error?: string }
+export const preferenceOptions = {
+  budgetTier: ['经济', '标准', '舒适', '高端'],
+  interests: ['自然风光', '历史文化', '美食', '亲子', '拍照', '购物', '博物馆'],
+  travelStyles: ['深度游', '打卡游', '慢旅行', '小众路线', '网红路线'],
+  lodgingPreference: ['地铁附近', '景区附近', '亲子酒店', '民宿', '高星酒店'],
+  avoidItems: ['早起', '排队', '爬山', '夜生活', '长距离步行'],
+  accessibilityNeeds: ['无障碍通道', '轮椅友好', '少走楼梯', '视听辅助', '婴儿车友好'],
+} as const
+export type TravelPreferences = {
+  schema: 1
+  enabled: boolean
+  budgetAmountFen: number | null
+  budgetTier: typeof preferenceOptions.budgetTier[number] | null
+  pace: 'relaxed' | 'balanced' | 'packed' | null
+  dietaryNotes: string
+  companionMode: 'solo' | 'couple' | 'family' | 'friends' | 'seniors' | 'business' | null
+  homeCity: string
+  interests: typeof preferenceOptions.interests[number][]
+  travelStyles: typeof preferenceOptions.travelStyles[number][]
+  preferredTransport: TripRoute['mode'] | null
+  lodgingPreference: typeof preferenceOptions.lodgingPreference[number] | null
+  avoidItems: typeof preferenceOptions.avoidItems[number][]
+  accessibilityNeeds: typeof preferenceOptions.accessibilityNeeds[number][]
+}
+export type PreferenceChoice = { off?: boolean; revision?: string; stale?: boolean; includeAccessibility?: boolean }
+export type TravelPreferencesResponse = { preferences: TravelPreferences; revision: string | null; error?: string; repairable?: boolean }
 export type TripExportFormat = 'markdown' | 'pdf'
 export type TripExportSnapshot = { revision: number; filename: string; markdown: string; pdfBase64?: string; previewText?: string }
 export type RecoveryOption = { id: string; title: string; message: string; backup_updated_at: string | null; token: string | null }

@@ -11,7 +11,7 @@ function workspaceJSON(data: WorkspaceData) {
     value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
 }
 
-export function useConversations(notify: (message: string, error?: boolean) => void, onRecovered: () => void) {
+export function useConversations(notify: (message: string, error?: boolean) => void, onRecovered: () => void, onFirstSave: (id: string) => void) {
   const [workspace, setWorkspace] = useState<WorkspaceData>(createWorkspace)
   const dataRef = useRef(workspace)
   const currentRef = useRef<ConversationSummary | null>(null)
@@ -56,6 +56,7 @@ export function useConversations(notify: (message: string, error?: boolean) => v
       if (document.id !== base.id || document.revision !== base.revision + 1) throw new Error('保存返回的行程版本有误，请重新读取。')
     }
     if (currentRef.current?.id !== base?.id || currentRef.current?.revision !== base?.revision) throw new Error('行程已变化，请重新核对保存结果。')
+    if (!base) onFirstSave(document.id)
     setDocument(document)
     if (dataRef.current === next) { dirtyRef.current = false; setDirty(false) }
     setHistory(items => [document, ...items.filter(item => item.id !== document.id)])

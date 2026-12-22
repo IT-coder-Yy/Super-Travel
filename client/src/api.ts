@@ -1,6 +1,6 @@
 import { getBackendConnection } from './desktop'
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import type { BookingAction, BookingDraftChange, BookingReminder, BookingReminderList, HomeBookingList, LodgingEdit } from './types'
+import type { BookingAction, BookingDraftChange, BookingReminder, BookingReminderList, HomeBookingList, LodgingEdit, PreferenceChoice } from './types'
 import type { ActivityDeletePreview, ActivityMove, CandidatePlaceSelection, CandidateSlots, Conversation, ConversationSummary, DayRoutePreview, PlaceCategory, PlaceSearchResult, PlaceSelection, RecoveryOption, TravelPreferences, TravelPreferencesResponse, TripExportFormat, TripExportSnapshot, TripRoute, TripRouteOptions, WorkspaceData } from './types'
 
 export class ApiError extends Error {
@@ -37,7 +37,13 @@ export const markBooking = (id: string, ticketId: string, action: BookingAction,
 export const listRecoveryOptions = () => request<RecoveryOption[]>('/conversations/recovery')
 export const recoverConversation = (id: string, token: string) => request<Conversation>(`/conversations/${encodeURIComponent(id)}/recover`, { method: 'POST', body: JSON.stringify({ token }) })
 export const readConversation = (id: string, signal?: AbortSignal) => request<Conversation>(`/conversations/${encodeURIComponent(id)}`, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : undefined })
-export const sendAgentMessage = (id: string, content: string, messageId: string) => request<Conversation>(`/conversations/${encodeURIComponent(id)}/messages`, { method: 'POST', body: JSON.stringify({ message_id: messageId, content }) })
+export const sendAgentMessage = (id: string, content: string, messageId: string, { off, revision, includeAccessibility }: PreferenceChoice) =>
+  request<Conversation>(`/conversations/${encodeURIComponent(id)}/messages`, {
+    method: 'POST', body: JSON.stringify({
+      message_id: messageId, content, preference_mode: off ? 'off' : undefined, preference_revision: off ? undefined : revision,
+      include_accessibility: !off && revision && includeAccessibility ? true : undefined,
+    }),
+  })
 export const cancelAgent = (id: string) => request<Conversation>(`/conversations/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
 export const applyTripDraft = (current: ConversationSummary) => request<Conversation>(`/conversations/${encodeURIComponent(current.id)}/trip/apply`, { method: 'POST', signal: AbortSignal.timeout(45_000), body: JSON.stringify({ expected_revision: current.revision }) })
 export const setTripTransport = (current: ConversationSummary, mode: TripRoute['mode']) => request<Conversation>(
@@ -82,7 +88,11 @@ export const insertTripCandidate = (current: ConversationSummary, optionId: stri
 export const discardTripDraft = (current: ConversationSummary) => request<Conversation>(
   '/conversations/' + encodeURIComponent(current.id) + '/trip/discard', { method: 'POST', body: JSON.stringify({ expected_revision: current.revision }) })
 export const getTravelPreferences = (signal: AbortSignal) => request<TravelPreferencesResponse>('/travel-preferences', { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
-export const saveTravelPreferences = (preferences: TravelPreferences, signal: AbortSignal) => request<TravelPreferencesResponse>('/travel-preferences', { method: 'PUT', body: JSON.stringify(preferences), signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
+export const saveTravelPreferences = (preferences: TravelPreferences, revision: string, repair: boolean, signal: AbortSignal) =>
+  request<TravelPreferencesResponse>('/travel-preferences', {
+    method: 'PUT', body: JSON.stringify({ preferences, expected_revision: revision, repair }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+  })
 export type ModelSettings = { baseUrl: string; model: string; hasKey: boolean; storageAvailable: boolean; syncError?: string; toolsConfigured?: boolean }
 export const getModelSettings = () => isTauri() ? invoke<ModelSettings>('get_model_settings') : request<ModelSettings>('/model/settings')
 export async function saveModelSettings(settings: { baseUrl: string; model: string; apiKey: string }): Promise<ModelSettings> {

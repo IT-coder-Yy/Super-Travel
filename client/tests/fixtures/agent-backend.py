@@ -22,6 +22,35 @@ def reply(content=None, name=None, arguments=None):
     return ModelReply.model_validate({"message": message, "finish_reason": "tool_calls" if name else "stop"})
 
 
+HANGZHOU_TRIP = "从上海出发，2027 年 1 月 16 日去杭州玩两天，这次预算 5000 元，不去博物馆"
+DELAY_LAST_STOP = "只把第二天最后一站推迟 15 分钟"
+
+
+def fixture_preferences(text, preferences, trip, existing_mode, history):
+    application = {"global_opt_out": None}
+    for key, value in preferences.items():
+        if not trip and key not in ("budgetTargetCny", "pace", "dietaryNotes", "companionMode"):
+            continue
+        active = bool(value.strip() if isinstance(value, str) else value)
+        application[key] = {"status": "default" if active else "unset",
+                            "value": value if active and not isinstance(value, list) else None, "evidence": None}
+    if existing_mode and "preferredTransport" in application:
+        application["preferredTransport"] = {"status": "existing", "value": existing_mode, "evidence": None}
+    source = "request"
+    if text == DELAY_LAST_STOP and any(m["role"] == "user" and m["content"] == HANGZHOU_TRIP for m in history):
+        text, source = HANGZHOU_TRIP, "history"
+    budget = "这次预算 5000 元" if text == HANGZHOU_TRIP else "这次预算5000元"
+    if budget in text:
+        evidence = {"source": source, "quote": budget}
+        application["budgetTargetCny"] = {"status": "user", "value": "5000.00", "evidence": evidence}
+        if preferences.get("budgetTier"):
+            application["budgetTier"] = {"status": "not_applicable", "value": None, "evidence": evidence}
+    if "不去博物馆" in text and "博物馆" in preferences.get("interests", []):
+        application["interests"] = {"status": "user", "value": None, "excluded": ["博物馆"],
+                                    "evidence": {"source": source, "quote": "不去博物馆"}}
+    return application
+
+
 class FixtureModel:
     def __init__(self, config):
         self.config = config
@@ -30,8 +59,16 @@ class FixtureModel:
         if tools and tools[0]["function"]["name"] == "route_request":
             context = json.loads(messages[-1]["content"])
             text = context["request"]
-            if "固定行程" in text:
-                return reply(name="route_request", arguments={"kind": "plan", "content": "固定测试：查询地点并生成行程。", "steps": ["查询固定地点并提交两天行程"], "trip": {"destination": "杭州", "days": 2, "transport_mode": (context.get("current_trip") or {}).get("trip", {}).get("transportMode") or "walking"}})
+            preferences = context.get("travel_preferences") or {}
+            trip = "固定行程" in text or text in (HANGZHOU_TRIP, DELAY_LAST_STOP)
+            existing_mode = (context.get("current_trip") or {}).get("trip", {}).get("transportMode")
+            summary = {}
+            if preferences and (trip or "偏好验收" in text):
+                summary["preference_application"] = fixture_preferences(text, preferences, trip, existing_mode, messages[1:-1])
+            if trip:
+                return reply(name="route_request", arguments={"kind": "plan", "content": "固定测试：查询地点并生成行程。",
+                    "steps": ["查询固定地点并提交两天行程"], **summary, "trip": {"destination": "杭州", "days": 2,
+                    "transport_mode": existing_mode or preferences.get("preferredTransport") or "walking"}})
             kind, content, steps = "plan", "固定测试计划已开始。", ["查询杭州天气（固定测试工具）"]
             if "你好" in text:
                 kind, content, steps = "answer", "固定测试回复：你好，旅行者。", []
@@ -39,18 +76,15 @@ class FixtureModel:
                 kind, content, steps = "progress", "查看已有任务进度。", []
             elif "缺少" in text:
                 kind, content, steps = "clarification", "你准备查询哪个城市？", []
-            preferences = context.get("travel_preferences")
-            summary = {}
-            if kind == "plan" and preferences and "偏好验收" in text:
-                application = {"global_opt_out": None, **{key: {"status": "default" if value is not None and value != "" else "unset",
-                    "value": value if value is not None and value != "" else None, "evidence": None} for key, value in preferences.items()}}
-                summary = {"preference_application": application}
-            return reply(name="route_request", arguments={"kind": kind, "content": content, "steps": steps, "replace_active": False, **summary})
+            return reply(name="route_request", arguments={"kind": kind, "content": content, "steps": steps,
+                "replace_active": False, **(summary if kind == "plan" else {})})
         if tools:
             if any(tool["function"]["name"] == "submit_trip" for tool in tools):
                 context = json.loads(messages[1]["content"])
+                interests = (context.get("preference_application") or {}).get("interests") or {}
+                nature = "自然风光" in (interests.get("value") or [])
                 if not context.get("available_places") and messages[-1]["role"] != "tool":
-                    return reply(name="search_trip_places", arguments={"query": "固定测试公园"})
+                    return reply(name="search_trip_places", arguments={"query": "自然风光" if nature else "固定测试公园"})
                 if "把候选排入" in context["request"] and context.get("current_candidates"):
                     days = [{"day": day["day"], "title": day["title"], "subtitle": day["subtitle"],
                              "activities": [{"activity_id": activity["id"], "place_id": activity["place"]["id"],
@@ -62,13 +96,14 @@ class FixtureModel:
                                                  "time": "15:00", "duration_minutes": 15,
                                                  "description": "固定模型重述，不应覆盖候选备注或默认时长"})
                     return reply(name="submit_trip", arguments={"summary": "固定测试：用户明确要求候选排入", "days": days})
-                if "保持身份" in context["request"] and context.get("current_trip"):
+                delay_last = context["request"] == DELAY_LAST_STOP
+                if ("保持身份" in context["request"] or delay_last) and context.get("current_trip"):
                     days = []
                     for day in context["current_trip"]["days"]:
                         activities = [{"activity_id": activity["id"], "place_id": activity["place"]["id"],
                                        "time": activity["time"], "duration_minutes": int(activity["duration"].split()[1]),
                                        "description": "固定模型重述，不应覆盖已保存备注"} for activity in day["activities"]]
-                        if activities:
+                        if activities and (not delay_last or day["day"] == 2):
                             last = activities[-1]
                             minutes = int(last["time"][:2]) * 60 + int(last["time"][3:]) + 15
                             last["time"] = f"{minutes // 60:02d}:{minutes % 60:02d}"
@@ -77,6 +112,18 @@ class FixtureModel:
                         moved = days[0]["activities"].pop(0)
                         days[1]["activities"].append({**moved, "time": "10:15"})
                     return reply(name="submit_trip", arguments={"summary": "固定测试：保持身份并延后末项15分钟", "days": days})
+                if nature and "博物馆" in (interests.get("excluded") or []):
+                    visits = (("park",), ("garden",))
+                    if context["request"] == HANGZHOU_TRIP:
+                        if any(call["function"]["name"] == "search_trip_places" for call in messages[-2].get("tool_calls", [])):
+                            return reply(name="query_trip_route", arguments={"from_place_id": "baidu:fixture-park",
+                                "to_place_id": "baidu:fixture-garden", "mode": context["trip_request"]["transport_mode"]})
+                        visits = (("park", "garden"), ("lake",))
+                    return reply(name="submit_trip", arguments={"summary": "固定离线自然风光行程", "days": [
+                        {"day": day, "title": f"固定测试第{day}天", "subtitle": "固定资料", "activities": [
+                            {"place_id": f"baidu:fixture-{place}", "time": time, "duration_minutes": 60,
+                             "description": "固定测试赏景"} for place, time in zip(places, ("09:00", "11:00"))]}
+                        for day, places in enumerate(visits, 1)]})
                 description = "固定测试调整：改为慢游。" if "调整" in context["request"] else "固定测试安排，并非实时旅行建议。"
                 return reply(name="submit_trip", arguments={"summary": "固定离线测试行程", "days": [
                     {"day": day, "title": f"固定测试第{day}天", "subtitle": "固定资料", "activities": [
@@ -106,6 +153,7 @@ class FixtureTools:
         self.route_profile = None
         self.route_steps = None
         self.route_calls = []
+        self.last_place_search = None
 
     async def list_tools(self):
         routes = [{"name": "baidu_map_directions", "inputSchema": {"type": "object"}}] if self.route_profile else []
@@ -130,6 +178,7 @@ class FixtureTools:
             return {"structuredContent": {"status": 0, "result": {"routes": [
                 {"duration": duration, "distance": 1200, "price": 0, "steps": []}]}}}
         if _name == "baidu_map_search_places":
+            self.last_place_search = dict(_arguments)
             query = _arguments.get("query", "")
             if "测试额度不足" in query:
                 raise ToolError("tool_quota", False, "固定测试：地点服务额度不足，请稍后重试。")
@@ -144,11 +193,15 @@ class FixtureTools:
                     {"uid": "fixture-tea-west", "name": "固定测试同名茶馆", "address": "固定测试西岸地址", "city": "杭州市", "location": {"lat": 30.25, "lng": 120.19}},
                 ]
                 return {"isError": False, "content": [{"type": "text", "text": json.dumps({"status": 0, "results": places}, ensure_ascii=False)}]}
-            return {"isError": False, "content": [{"type": "text", "text": json.dumps({"status": 0, "results": [
+            places = [
                 {"uid": "fixture-park", "name": "固定测试公园", "address": "固定测试公园地址", "city": "杭州市", "location": {"lat": 30.25, "lng": 120.15}},
                 {"uid": "fixture-museum", "name": "固定测试博物馆", "address": "固定测试博物馆地址", "city": "杭州市", "location": {"lat": 30.27, "lng": 120.16}},
                 {"uid": "fixture-garden", "name": "固定测试花园", "address": "固定测试花园地址", "city": "杭州市", "location": {"lat": 30.28, "lng": 120.17}}
-            ]}, ensure_ascii=False)}]}
+            ]
+            if query == "自然风光":
+                places.append({"uid": "fixture-lake", "name": "固定测试湖滨", "address": "固定测试湖滨地址", "city": "杭州市",
+                               "location": {"lat": 30.26, "lng": 120.13}})
+            return {"isError": False, "content": [{"type": "text", "text": json.dumps({"status": 0, "results": places}, ensure_ascii=False)}]}
         gate = asyncio.Event()
         self.pending.append(gate)
         try:
@@ -214,7 +267,7 @@ def create_app(data_dir, token):
     @app.get("/api/test-fixture/state")
     async def state():
         return {"pending": len(fixture.pending), "cancelled": fixture.cancelled, "finished": fixture.finished,
-                "storage_errors": storage_errors, "route_calls": fixture.route_calls,
+                "storage_errors": storage_errors, "route_calls": fixture.route_calls, "last_place_search": fixture.last_place_search,
                 "sessions": [{"status": session.snapshot()["status"], "error": session.snapshot()["error"], "task_done": session._task.done() if session._task else None} for session in app.state.agents.sessions.values()]}
 
     @app.post("/api/test-fixture/routes")
