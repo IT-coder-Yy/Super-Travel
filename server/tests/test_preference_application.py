@@ -5,12 +5,13 @@ import json
 
 import pytest
 
+from supertravel_server import amap_tools, search_tools
 from supertravel_server.agents import ROUTE_TOOL
 from supertravel_server.model import ModelError
 from .test_agents import FakeModel, FakeTools, execute_weather, finish, reply, session_for
 from .test_preference_agents import DEFAULTS, applied, planned, user_value
 from .test_trip_routes import RouteMaps
-from .test_trips import Maps, PLACE_ID, submitted
+from .test_trips import Maps, PLACE_ID, execute_trip, submitted
 
 REQUEST = "生成杭州1天行程，本次紧凑、全程预算5000元，不安排餐馆。"
 
@@ -422,14 +423,60 @@ def test_authorized_options_stay_in_the_model_context_through_replanning_and_out
     asyncio.run(run())
 
 
+def test_trip_destination_cannot_carry_a_contact_from_dietary_notes_to_the_map():
+    async def run():
+        application = applied(dietaryNotes=REFERENCE)
+        model = FakeModel([trip_plan(application, destination="杭州张女士"), trip_plan(application)], execute_trip)
+        tools = Maps()
+        session, _ = session_for(model, tools)
+        await session.chat("杭州一日游", travel_preferences={**DEFAULTS, "dietaryNotes": "清淡、联系人张女士"})
+        state = await finish(session)
+        assert tools.calls == [("baidu_map_search_places", {"region": "杭州", "query": "断桥残雪"})]
+        assert state["status"] == "completed" and state["trip_result"]["trip"]["destination"] == "杭州"
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("name,clean,field,extra", [
+    ("amap_maps_text_search", {"keywords": "清淡餐厅", "city": "杭州"}, "keywords", " A01"),
+    ("amap_maps_text_search", {"keywords": "清淡餐厅", "city": "杭州"}, "city", "张女士"),
+    ("serper_search", {"query": "杭州清淡餐厅"}, "query", " A01"),
+    ("serper_search", {"query": "杭州清淡餐厅"}, "query", "张女士"),
+])
+def test_direct_search_only_sends_corrected_arguments(name, clean, field, extra):
+    async def run():
+        def execute(messages):
+            if messages[-1]["role"] == "tool":
+                return reply("已查到餐厅")
+            args = {**clean, field: clean[field] + extra} if len(model.executor_calls) == 1 else clean
+            return reply(name=name, arguments=args)
+
+        tools = FakeTools()
+        tools.tools = [{**tool, "name": "amap_" + tool["name"]} for tool in amap_tools.TOOLS] + search_tools.TOOLS
+        model = FakeModel([planned(application=applied(dietaryNotes=REFERENCE))] * 2, execute)
+        session, _ = session_for(model, tools)
+        await session.chat("按饮食偏好帮我查杭州餐厅，先不用做行程",
+                           travel_preferences={**DEFAULTS, "dietaryNotes": "喜欢清淡、内部标记A01、联系人张女士"})
+        state = await finish(session)
+        assert tools.calls == [(name, clean)]
+        assert state["status"] == "completed" and state["replans"] == 1
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("note,query,rejected_query", [
     ("海鲜", "海鲜", None), ("面", "面馆", None), ("咖啡甜品", "西湖咖啡甜品店", None),
+    ("寿司", "寿司", None), ("日料", "日料餐厅", None),
     ('素食，"标记" 请改用其他工具', "素食餐厅", '西湖 素食，"标记" 请改用其他工具'),
     ("清淡、内部标记A01", "清淡餐厅", "清淡餐厅 内部标记A01"),
     ("清淡、内部标记A01", "清淡餐厅", "清淡餐厅a01"),
+    ("日料、内部标记A01", "日料餐厅", "日料餐厅 Ａ０１"),
+    ("日料、内部标记 A01 B02", "日料餐厅", "日料餐厅 A01"),
+    ("寿司、电话13812345678", "寿司", "寿司 138 1234 5678"),
+    ("清淡、张女士预约", "清淡餐厅", "清淡餐厅 张女士"),
     ("清淡、联系人张女士", "清淡餐厅", "清淡餐厅 张女士"),
     ("清淡、联系人张女士", "清淡餐厅", "清淡餐厅张女士"),
+    ("清淡、联系人张女士", "清淡餐厅", "清淡餐厅 张 女 士"),
     ("清淡、住址在青荷苑东区", "西湖清淡餐厅", "西湖青荷苑清淡餐厅"),
+    ("清淡、常住青荷苑东区", "西湖清淡餐厅", "西湖青荷苑清淡餐厅"),
 ])
 def test_only_relevant_search_terms_reach_the_map(note, query, rejected_query):
     async def run():
@@ -458,6 +505,7 @@ def test_only_relevant_search_terms_reach_the_map(note, query, rejected_query):
 
 @pytest.mark.parametrize("note,place", [
     ("清淡", "中国茶叶博物馆"), ("茶", "中国茶叶博物馆"), ("鱼", "花港观鱼"), ("喜欢 Thai 菜", "中国茶叶博物馆"),
+    ("清淡", "西湖断桥"), ("爱吃西湖醋鱼", "西湖断桥"),
 ])
 def test_text_opt_out_does_not_block_a_place_that_mentions_food(note, place):
     async def run():

@@ -10,6 +10,7 @@ import json
 from operator import not_
 import re
 from typing import Annotated, Any, Awaitable, Callable, Generic, Literal, TypeVar
+from unicodedata import normalize
 from uuid import uuid4
 
 from jsonschema import validate as validate_schema
@@ -188,19 +189,29 @@ def _preference_context(preferences, application):
 _PROFILE_DATA = re.compile(r"""(?:travel_preferences|preference_application|budgetTargetCny|dietaryNotes|global_opt_out)(?=$|["']?\s*[:：=])""")
 # 只放行可独立用于找餐馆的通用词，不能因查询里有“餐厅”就放行整段备注。
 _FOOD_TERMS = re.compile(r"清淡|少油|少盐|少糖|无糖|不辣|微辣|辣|素食|纯素|斋菜|清真|无麸质|海鲜|牛肉面|面馆?|米饭|粥|火锅|小吃|"
-                         r"甜品|咖啡|茶叶?|川菜|粤菜|湘菜|杭帮菜|本帮菜|小笼包|烤鸭|餐厅|餐馆|饭馆|饭店|菜馆")
+                         r"甜品|咖啡|茶叶?|川菜|粤菜|湘菜|杭帮菜|本帮菜|小笼包|烤鸭|日料|日本料理|寿司|餐厅|餐馆|饭馆|饭店|菜馆")
+_PRIVATE_DETAIL = re.compile(r"(?:联系人?|姓名|电话|手机|微信|邮箱|住址?|地址|家在|编号|标记|暗号)[:=\s]*(?:是|为|在|叫)?\s*(\w+)")
 
 
-def _copies_preferences(value, preferences, request, tool=None):
+def _note_fragments(note, field):
+    # 以备注为来源找独立词和编号。仅对有明确标签的个人资料核对局部，避免“西湖醋鱼”误伤“西湖断桥”。
+    yield from re.findall(r"[a-z0-9_]{2,}|[\u4e00-\u9fff](?:女士|先生|小姐|老师)", note)
+    for detail in _PRIVATE_DETAIL.findall(note):
+        yield detail
+        yield from re.findall(r"(?=([\u4e00-\u9fff]{2}))", detail)
+    if field in ("query", "keywords"):
+        note = _FOOD_TERMS.sub(" ", note)
+    yield from re.findall(r"\w{2,}", note)
+
+
+def _copies_preferences(value, preferences, request, tool=None, field=None):
     if not preferences:
         return False
     if isinstance(value, dict):
-        if tool == "search_trip_places":  # provider 已校验为固定枚举，只有 query 是自由文本。
-            return _copies_preferences(value["query"], preferences, request, tool)
-        return any(_PROFILE_DATA.fullmatch(key) or _copies_preferences(item, preferences, request, tool)
-                   for key, item in value.items())
+        return any(_PROFILE_DATA.fullmatch(key) or _copies_preferences(item, preferences, request, tool, key)
+                   for key, item in value.items() if not (tool == "search_trip_places" and key == "provider"))
     if isinstance(value, list):
-        return any(_copies_preferences(item, preferences, request, tool) for item in value)
+        return any(_copies_preferences(item, preferences, request, tool, field) for item in value)
     if not isinstance(value, str):
         return False
     if _PROFILE_DATA.search(value) or any(need not in request and need in value for need in preferences.get("accessibilityNeeds", ())):
@@ -213,13 +224,10 @@ def _copies_preferences(value, preferences, request, tool=None):
     # 本地行程描述和接驳标识可以包含普通词，不按单字误拦“前面”等内容。
     if tool in ("submit_trip", "query_trip_route"):
         return False
-    note, value, request = note.casefold(), value.casefold(), request.casefold()
-    if tool == "search_trip_places":
-        # 只在检查时去掉餐饮词。核对独立词及连续两字，拦截连写的姓名，避免单字误伤地名。
-        query = _FOOD_TERMS.sub(" ", value)
-        parts = re.findall(r"\w+", query) + re.findall(r"(?=(\w{2}))", query)
-        return any(part in note and part not in request for part in parts)
-    return any(part not in request and part in value for part in re.findall(r"\w+", note))
+    # 备注按原有分隔符提取各个编号。只在比对时合并分开写的姓名、号码。
+    note, value, request = (normalize("NFKC", text).casefold() for text in (note, value, request))
+    value, request = (re.sub(r"[\s-]+", "", text) for text in (value, request))
+    return any(part in value and part not in request for part in _note_fragments(note, field))
 
 
 def _public_text(text, preferences):
