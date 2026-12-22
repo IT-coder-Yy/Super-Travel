@@ -113,7 +113,7 @@ export default function App() {
     const changed = chatDraft.messageId && input.trim() !== chatDraft.input.trim()
     setChatDraft(changed ? { ...chatDraft, input, messageId: undefined, includeAccessibility: false } : { ...chatDraft, input })
   }
-  const heldInputs = useRef(new globalThis.Map<string, { draft: ChatDraft; fields: Record<string, string> }>())
+  const heldInputs = useRef(new globalThis.Map<string | null, { draft: ChatDraft; fields: Record<string, string> }>())
   function syncProfileRevision(revision: string | null) {
     const review = (draft: ChatDraft) => {
       if (draft.includeAccessibility && draft.revision !== revision) return requireReview(draft)
@@ -194,11 +194,13 @@ export default function App() {
     const id = current?.id ?? null
     inputOwner.current = id
     if (previous === undefined || previous === id) return
-    if (previous && (input || chatDraft.off || chatDraft.revision || chatDraft.stale || chatDraft.lastAccessRevision || Object.keys(invalidInputs).length)) heldInputs.current.set(previous, { draft: chatDraft, fields: invalidInputs })
-    const saved = id && heldInputs.current.get(id)
-    setChatDraft(saved ? saved.draft : { input: '' })
-    setInvalidInputs(saved ? saved.fields : {})
-    if (id) heldInputs.current.delete(id)
+    if (input || chatDraft.off || chatDraft.revision || chatDraft.stale || chatDraft.lastAccessRevision || Object.keys(invalidInputs).length) {
+      heldInputs.current.set(previous, { draft: chatDraft, fields: invalidInputs })
+    }
+    const saved = heldInputs.current.get(id)
+    setChatDraft(saved?.draft ?? { input: '' })
+    setInvalidInputs(saved?.fields ?? {})
+    heldInputs.current.delete(id)
   }, [current?.id, ready])
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(null), 6500); return () => window.clearTimeout(timer) }, [toast])
   useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [workspace.messages.length, chatOpen])
@@ -809,7 +811,7 @@ export default function App() {
     } catch (error) { notify(describeError(error), true) }
     finally { setApplying(false) }
   }
-  async function openHistory(id: string, ticket?: HomeBooking, discardInput = false) {
+  async function openHistory(id: string | null, ticket?: HomeBooking, discardInput = false) {
     if (applying || locating || placeFlowRef.current) return
     openingTrip.current?.abort()
     const request = new AbortController()
@@ -819,6 +821,11 @@ export default function App() {
       request.signal.throwIfAborted()
       if (dirtyRef.current) await persist()
       request.signal.throwIfAborted()
+      if (id === null) {
+        // 首条消息还未建档，只在本窗口恢复，首次保存或发送时再创建会话。
+        setDocument(null); change(createWorkspace(), false); setPanel(null); setSelected(''); switchMap(false)
+        return
+      }
       const source = dataRef.current
       const sourceDocument = currentRef.current, queue = queueRef.current
       const document = await readConversation(id, request.signal)
@@ -1032,7 +1039,13 @@ export default function App() {
         </div>
       </div>
     </Dialog>}
-    {panel === 'history' && <Dialog title="历史旅行" onClose={() => { openingTrip.current?.abort(); setPanel(null) }}><div className="history-list">{recoveryOptions.length > 0 && <button className="recovery-notice" onClick={() => setPanel('settings')}>有 {recoveryOptions.length} 个会话无法读取，前往设置查看恢复选项。</button>}{history.length === 0 ? <div className="empty-state"><History size={34} /><h3>旅行，从这里留下足迹</h3><p>保存第一份行程后，下次打开就能继续。</p><button className="primary-button" disabled={!ready || saving || !!recovering} onClick={() => void persist().then(() => notify('第一份行程已保存。')).catch(error => notify(describeError(error), true))}>保存当前行程</button></div> : history.map(item => <button className="history-item" key={item.id} disabled={saving || !!recovering} onClick={() => void openHistory(item.id)}><span className="history-icon"><Map size={22} /></span><span><strong>{item.title}</strong><small>{new Date(item.updated_at).toLocaleString('zh-CN')} · 本地会话</small></span>{current?.id === item.id ? <span className="current-label">当前</span> : <ChevronRight size={18} />}</button>)}</div></Dialog>}
+    {panel === 'history' && <Dialog title="历史旅行" onClose={() => { openingTrip.current?.abort(); setPanel(null) }}><div className="history-list">
+      {recoveryOptions.length > 0 && <button className="recovery-notice" onClick={() => setPanel('settings')}>有 {recoveryOptions.length} 个会话无法读取，前往设置查看恢复选项。</button>}
+      {heldInputs.current.has(null) && <button className="history-item" disabled={!ready || saving || !!recovering} onClick={() => void openHistory(null)}>
+        <span className="history-icon"><Pencil size={22} /></span><span><strong>我的新旅程</strong><small>待发草稿 · 仅本窗口</small></span><ChevronRight size={18} />
+      </button>}
+      {history.length === 0 ? <div className="empty-state"><History size={34} /><h3>旅行，从这里留下足迹</h3><p>保存第一份行程后，下次打开就能继续。</p><button className="primary-button" disabled={!ready || saving || !!recovering} onClick={() => void persist().then(() => notify('第一份行程已保存。')).catch(error => notify(describeError(error), true))}>保存当前行程</button></div> : history.map(item => <button className="history-item" key={item.id} disabled={saving || !!recovering} onClick={() => void openHistory(item.id)}><span className="history-icon"><Map size={22} /></span><span><strong>{item.title}</strong><small>{new Date(item.updated_at).toLocaleString('zh-CN')} · 本地会话</small></span>{current?.id === item.id ? <span className="current-label">当前</span> : <ChevronRight size={18} />}</button>)}
+    </div></Dialog>}
     {panel === 'new' && <Dialog title="开始一段新旅程" onClose={() => setPanel(null)}><div className="new-trip-content"><p>先给这段旅程取个名字。</p><label className="field-label">会话名称<input autoFocus maxLength={80} value={newTitle} onChange={event => setNewTitle(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void newConversation() }} /></label><p className="muted-note">创建空白会话，再告诉旅伴国内目的地、1～7 天行程和你的偏好。</p><button className="primary-button" disabled={!ready || !newTitle.trim() || saving || !!recovering || applying || !!locating} onClick={() => void newConversation()}><Plus size={17} />创建本地会话</button></div></Dialog>}
     {panel === 'edit' && day && <Dialog className={routeAction ? 'dialog--route-comparison' : ''} title={placePicker?.lodging ? '安排住宿' : placePicker ? placePicker.activity ? '替换地点' : '新增地点' : activityAction ? activityAction.kind === 'move' ? '移动活动' : '删除活动' : transportAction ? (transportAction.leg ? '本段交通方式' : '整程交通方式') : routeAction ? '比较公交方案' : '编辑当天行程'} onClose={() => { if (placePicker || activityAction || transportAction || routeAction) closeEditorAction(); else setPanel(null) }} wide busy={applying || !!locating || preparingPlace || placeSaving}><div className="edit-content">
       {placePicker?.lodging ? <>{editorRecovery}<LodgingEditor trip={trip!} nights={nights} conversation={placePicker.conversation} blocked={needsReload}

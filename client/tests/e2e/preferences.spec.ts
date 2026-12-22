@@ -825,7 +825,7 @@ async function authorizeFirstDraft(page: Page, localApp: LocalApp) {
 }
 
 test('首条草稿未建档时打开另一窗口创建的会话，正文和无障碍授权不串用', async ({ page, localApp }) => {
-  const { input, mode } = await authorizeFirstDraft(page, localApp);
+  const { input, mode, revision } = await authorizeFirstDraft(page, localApp);
   const target = await localApp.request('/conversations', 'POST', { title: '另一窗口的会话', data: createWorkspace() });
   await open(page);
   await button(page, '扫描本地备份').click();
@@ -839,6 +839,55 @@ test('首条草稿未建档时打开另一窗口创建的会话，正文和无�
   await input.fill('你好');
   expect(await submitMessage(page, 202)).not.toHaveProperty('include_accessibility');
   expect((await localApp.request('/conversations/' + target.id)).data.messages[0].content).toBe('你好');
+  await button(page, '历史旅行').press('Enter');
+  await page.getByRole('button', { name: /我的新旅程.*仅本窗口/ }).press('Enter');
+  await expect(input).toHaveValue('缺少城市，请先确认');
+  await expect(mode).toHaveAccessibleName(/无障碍$/);
+  const created = page.waitForResponse(r => r.url().endsWith('/conversations') && r.request().method() === 'POST');
+  expect(await submitMessage(page, 202)).toMatchObject({
+    content: '缺少城市，请先确认', preference_revision: revision, include_accessibility: true,
+  });
+  const first = await created;
+  expect(first.request().postDataJSON()).toEqual({ title: '我的新旅程', data: createWorkspace() });
+  const { id } = await first.json();
+  expect((await localApp.request('/conversations/' + id)).data.messages[0].content).toBe('缺少城市，请先确认');
+});
+
+test('新建会话失败不清空首条草稿，成功后两份待发内容只在本窗口保留', async ({ page, localApp }) => {
+  const { input, mode } = await authorizeFirstDraft(page, localApp);
+  const before = await localApp.request('/conversations');
+  await button(page, '旅程').press('Enter');
+  await page.getByLabel('会话名称').fill('新开的旅程');
+  await page.route('**/api/conversations', route => route.fulfill({ status: 503, json: { detail: '创建失败' } }), { times: 1 });
+  await button(page, '创建本地会话').press('Enter');
+  await expect(page.getByText('创建失败', { exact: true })).toBeVisible();
+  await expect(input).toHaveValue('缺少城市，请先确认');
+  await expect(mode).toHaveAccessibleName(/无障碍$/);
+  await button(page, '创建本地会话').press('Enter');
+  await expect(page.getByRole('dialog', { name: '开始一段新旅程' })).toHaveCount(0);
+  await expect(page.locator('.trip-title')).toHaveText('新开的旅程');
+  await expect(input).toHaveValue('');
+  await expect(mode).toHaveAccessibleName(/常规$/);
+  await input.fill('新旅程自己的文字');
+  await button(page, '历史旅行').press('Enter');
+  await page.getByRole('button', { name: /我的新旅程.*仅本窗口/ }).press('Enter');
+  await expect(input).toHaveValue('缺少城市，请先确认');
+  await expect(mode).toHaveAccessibleName(/无障碍$/);
+  await button(page, '历史旅行').press('Enter');
+  await page.getByRole('button', { name: /新开的旅程/ }).press('Enter');
+  await expect(input).toHaveValue('新旅程自己的文字');
+  await expect(mode).toHaveAccessibleName(/常规$/);
+  const after = await localApp.request('/conversations');
+  expect(after).toHaveLength(before.length + 1);
+  const saved = await readFile(resolve(localApp.dataDir, 'conversations', after[0].id + '.json'), 'utf8');
+  expect(saved).not.toMatch(/缺少城市|新旅程自己的文字|includeAccessibility|include_accessibility|preference_revision/);
+  await page.reload();
+  await expect(page.locator('.trip-title')).toHaveText('新开的旅程');
+  await expect(page.locator('.startup-intro')).toHaveCount(0);
+  await expect(input).toHaveValue('');
+  await button(page, '历史旅行').press('Enter');
+  await expect(page.getByRole('button', { name: /新开的旅程/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /仅本窗口/ })).toHaveCount(0);
 });
 
 test('首次发送自动建档保留授权，受理后回执丢失再改写正文须重新授权', async ({ page, localApp }) => {
