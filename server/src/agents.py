@@ -746,14 +746,18 @@ def _with_search_links(content, results, request):
     return content
 
 
+_MODE_WORDS = {"walking": r"步行|走路|徒步|walk(?:ing)?", "driving": r"驾车|自驾|开车|driv(?:e|ing)",
+               "transit": r"公交车?|公共交通|地铁|transit|public\s*transport"}
+_ANY_MODE = "(?:" + "|".join(_MODE_WORDS.values()) + ")"
+
+
 def _mentioned_modes(text):
-    # 避免项和地名不是交通选择，引用原文与判断整程范围使用相同规则。
-    text = re.sub(r"步行街|(?:地铁|公交)(?:站|附近|沿线|口)|(?:步行|走路|徒步)(?:距离|时间)?(?:尽量)?(?:少|短)|"
-                  r"(?:避免|避开|减少|少|不要|不想|不)\s*(?:需要)?(?:长距离|长时间|过多|乘坐|坐)?\s*"
-                  r"(?:步行|走路|徒步|驾车|自驾|开车|公交|公共交通|地铁)", "", text)
-    names = {"walking": ("步行", "走路", "徒步", "walk"), "driving": ("驾车", "自驾", "开车", "driv"),
-             "transit": ("公交", "公共交通", "地铁", "transit", "public transport")}
-    return {mode for mode, words in names.items() if any(word in text.lower() for word in words)}
+    # 先剔除站点、街名和步行量限制，再核对方式，保留同句另选的公交等方式。
+    text = re.sub(r"[^\S\n]+", "", text.lower())
+    text = re.sub(rf"步行街|(?:{_MODE_WORDS['transit']})(?:站|附近|沿线|口)|"
+                  rf"(?:{_MODE_WORDS['walking']})(?:距离|时间|时长|路程|里程|步数|量|(?:尽量|尽可能|最好|越)?(?:少|短)|不要太多)|"
+                  rf"(?:避免|避开|减少|缩短|限制|少|不要|不想|不)(?:需要)?(?:长距离|长时间|过多|乘坐|坐)?{_ANY_MODE}", "", text)
+    return {mode for mode, words in _MODE_WORDS.items() if re.search(words, text)}
 
 
 def _requested_transport_scope(request, mode):
@@ -775,7 +779,7 @@ def _stated_transport(text):
     # Keep ordinary mentions such as “地铁附近” and “不去步行街” out of transport decisions.
     modes = {mode for mode in _mentioned_modes(text) if _requested_transport_scope(text, mode) == "whole_trip"}
     for clause in re.split(_CLAUSE_BREAK, re.sub(r"[^\S\n]+", "", text)):
-        if re.fullmatch(r"(?:这次|市内)?(?:乘坐|坐|用|选择)?(?:公交车?|公共交通|地铁|步行|走路|徒步|自驾|开车|驾车)(?:出行|吧)?", clause):
+        if re.fullmatch(rf"(?:这次|市内)?(?:乘坐|坐|用|选择)?{_ANY_MODE}(?:出行|吧)?", clause):
             modes.update(_mentioned_modes(clause))
     return modes.pop() if len(modes) == 1 else None
 

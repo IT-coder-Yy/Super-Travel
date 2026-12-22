@@ -345,6 +345,9 @@ def test_mismatched_plan_corrected_once_and_wrong_route_argument_never_reaches_m
 @pytest.mark.parametrize("condition,mentioned,default", [
     ("全程避免长距离步行", "walking", "transit"), ("全程尽量少走路", "walking", "transit"),
     ("全程走路少一些", "walking", "transit"),
+    ("全程走路越少越好", "walking", "transit"), ("全程尽量缩短步行距离", "walking", "transit"),
+    ("全程走路 越少越好", "walking", "transit"), ("全程步行尽可能少", "walking", "transit"),
+    ("全程住公交站附近", "transit", "driving"), ("全程住公交车站附近", "transit", "driving"),
     ("全程逛步行街", "walking", "transit"), ("全程住地铁附近", "transit", "driving"),
 ])
 def test_mentioning_transport_without_choosing_it_keeps_the_default(condition, mentioned, default):
