@@ -841,6 +841,7 @@ export default function App() {
       if (planned || tripView) switchMap(planned)
       setDocument(document); change(document.data, false); setPanel(null); setSelected(document.data.days[0]?.activities[0]?.id ?? '')
       if (ticket) {
+        setHistory(items => items.some(item => item.id === id) ? items : [document, ...items])
         setHomeTicket(ticket)
         if (!ready) void connect()
       }

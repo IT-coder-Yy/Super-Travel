@@ -646,6 +646,46 @@ homeTest('回执中断时票面相同而行程备注不同，核对后保住另�
   expect(await read()).toEqual(written)
 })
 
+homeTest('未建档时打开预约，读取失败保留输入，成功后可返回草稿或明确放弃', async ({ page, localApp, seedHome }) => {
+  const read = await seedHome(data => existingTicket(data, '2081-03-02'), '另一窗口的预约')
+  await setClock(localApp, '2081-03-01T01:00:00Z')
+  await page.route('**/api/conversations', route => route.fulfill({ json: [] }), { times: 1 })
+  await page.goto('/')
+  await expect(page.getByText('本地服务已连接', { exact: true })).toBeVisible()
+  await expect(page.locator('.startup-intro')).toHaveCount(0)
+  const input = page.getByLabel('旅行对话输入')
+  const button = (name: string | RegExp) => page.getByRole('button', { name })
+  const entry = homeBookings(page).getByRole('button', { name: /另一窗口的预约.*离线门票/ })
+  const draft = button(/我的新旅程.*仅本窗口/)
+  await input.fill('未建档的消息')
+  await button(/^本条偏好/).press('Enter')
+  await page.getByRole('radio', { name: '本条不带偏好' }).check()
+  await button('完成').press('Enter')
+  await page.route('**/api/conversations/' + (await read()).id, route => route.fulfill({ status: 503 }), { times: 1 })
+  await entry.press('Enter')
+  await button('放弃输入并打开').press('Enter')
+  await expect(page.getByRole('alert')).toContainText('503')
+  await expect(input).toHaveValue('未建档的消息')
+  await expect(button(/^本条偏好/)).toHaveAccessibleName(/不带$/)
+  for (const choice of ['保留输入并打开', '放弃输入并打开']) {
+    await entry.press('Enter')
+    await button(choice).press('Enter')
+    await expect(page.getByRole('dialog', { name: '另一窗口的预约 · 预约提醒' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(input).toHaveValue('')
+    await expect(button(/^本条偏好/)).toHaveAccessibleName(/常规$/)
+    await button('历史旅行').press('Enter')
+    await expect(page.getByRole('dialog', { name: '历史旅行' }).getByText('另一窗口的预约')).toBeVisible()
+    if (choice === '放弃输入并打开') await expect(draft).toHaveCount(0)
+    else {
+      await draft.press('Enter')
+      await expect(input).toHaveValue('未建档的消息')
+      await expect(button(/^本条偏好/)).toHaveAccessibleName(/不带$/)
+    }
+  }
+  expect((await read()).data.messages).toEqual([])
+})
+
 homeTest('跨行程保留半截输入，取消慢读取也不会串到另一趟行程', async ({ page, localApp, seedHome }) => {
   const b = await seedHome(data => existingTicket(data, '2081-03-03'), '乙的门票')
   const a = await seedHome(data => existingTicket(data, '2081-03-02'), '甲的门票')
