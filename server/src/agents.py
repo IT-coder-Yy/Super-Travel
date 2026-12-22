@@ -6,6 +6,7 @@ import asyncio
 from copy import deepcopy
 from datetime import date
 from decimal import Decimal
+from itertools import pairwise
 import json
 from operator import not_
 import re
@@ -244,14 +245,37 @@ PREFERENCE_LABELS = {"budgetTargetCny": "预算目标", "pace": "节奏", "dieta
                      "preferredTransport": "市内交通", "accessibilityNeeds": "出行便利需求"}
 
 
-def _explicit_exclusions(text, key):
-    # “不去博物馆”排除兴趣，而“不爬山”是在表达避免项，不能反向去掉它。
-    verb = r"去掉|排除|取消|移除"
+def _selection_intent(text, key):
+    # 按原文顺序处理改口。“不爬山”是在表达避免项，不能反向去掉它。
+    text = re.sub(r"[^\S\n]+", "", text)
+    cancel = r"去掉|排除|取消|移除|删除"
+    remove = cancel
     if key != "avoidItems":
-        verb += r"|避开|不想?要|(?:不想?|不要|别)(?:去|看|逛|参观|安排|选|需要)"
+        remove += r"|避开|(?:不要|不想|不|别)(?:去|看|逛|参观|安排|选|需要|要)"
+    negative = r"(?:不(?:想要?|需要|要|用|必|能)?|别)"
+    keep = rf"{negative}(?:再)?(?:{cancel})|保留|恢复|(?:还是|改成)(?:想)?(?:去|看|逛|选|要)"
+    replace = rf"(?P<negated>{negative})?(?:只|仅)(?:想)?(?P<only>看|逛|参观|游览|去(?!掉)|选|要|保留)"
     option = "(?:" + "|".join(map(re.escape, MULTI_OPTIONS[key])) + ")"
-    groups = re.findall(rf"(?:{verb})[：:\s]*({option}(?:[、和及]{option})*)(?=[了吧但并也、，,。；;！!\s]|$)", text)
-    return {item for group in groups for item in re.split("[、和及]", group)}
+    choices = re.compile(rf"{option}(?:(?:以及|[、和与及]){option})*(?=[了吧但并也、，,。；;！!\n]|$)")
+    actions = re.finditer(rf"(?:{replace}|(?P<keep>{keep})|(?P<remove>{remove})|{_CLAUSE_BREAK}|$)[：:]*", text)
+    removed, only = set(), None
+    for action, end in pairwise(actions):
+        if action["negated"]:
+            continue
+        if action["only"]:
+            # 清单止于下个动作或分句。“只逛公园”能替换兴趣，“只去杭州一天”不能。
+            target = text[action.end():end.start()]
+            items = set(re.findall(option, target))
+            if items or (target and key == "interests" and action["only"] in ("逛", "参观", "游览")):
+                only = items
+                removed -= items
+        elif action["keep"] or action["remove"]:
+            if group := choices.match(text, action.end()):
+                items = set(re.findall(option, group[0]))
+                removed = removed - items if action["keep"] else removed | items
+                if only is not None:
+                    only = only | items if action["keep"] else only - items
+    return removed, only
 
 
 def _validate_preference_application(route, preferences, request, history, previous=None, current_mode=None):
@@ -296,17 +320,6 @@ def _validate_preference_application(route, preferences, request, history, previ
         excluded = decision.excluded if isinstance(decision, PreferenceSelection) else []
         # 核对整句，避免把“不去博物馆”截成“博物馆”后当作肯定要求。
         user_text = check_evidence(decision.evidence, label) if decision.status == "user" else ""
-        if isinstance(decision, PreferenceSelection) and previous is None:
-            removed = _explicit_exclusions(request, key)
-            if not removed and user_text and user_text != request:
-                removed = _explicit_exclusions(user_text, key)
-            if removed.intersection(decision.value or ()):
-                raise ValueError(f"{label}：不能选入用户明确排除的选项")
-            if removed and not application.global_opt_out and set(excluded) != removed.intersection(default or ()):
-                # “只看自然风光”或“只逛公园”允许整组替换，但不能同时删除点名要看的选项。
-                only = key == "interests" and user_text and re.search(r"(?:只|仅)(?:想)?(?:看|逛|去(?!掉)|选)(\w+)", decision.evidence.quote)
-                if not only or set(decision.value or ()) != {item for item in MULTI_OPTIONS[key] if item in only[1]}:
-                    raise ValueError(f"{label}：只排除用户明确去掉的原选项，其余必须保留")
         if excluded:
             if (decision.status != "user" or application.global_opt_out or not default
                     or len(set(excluded)) != len(excluded) or not set(excluded).issubset(default)):
@@ -343,6 +356,18 @@ def _validate_preference_application(route, preferences, request, history, previ
                     raise ValueError(f"{label}：缺少全局退出依据")
             elif default is not None or decision.evidence:
                 raise ValueError(f"{label}：非空默认不能标记未设置")
+        if isinstance(decision, PreferenceSelection) and previous is None and decision.status in ("default", "user"):
+            prior = user_text if user_text != request else ""
+            removed, only = _selection_intent(prior + "\n" + request, key)
+            original = set(default or ()) if not application.global_opt_out else set()
+            selected = set(decision.value or ())
+            if removed & selected:
+                raise ValueError(f"{label}：不能选入用户明确排除的选项")
+            if only is not None:
+                if selected != only:
+                    raise ValueError(f"{label}：整组替换必须保留用户选定的全部选项")
+            elif set(excluded) != removed & original or original - selected != set(excluded):
+                raise ValueError(f"{label}：只排除用户明确去掉的原选项，其余必须保留")
         if key == "preferredTransport" and route.trip:
             _check_transport(route.trip, decision, current_mode, request, history, user_text)
         if key == "accessibilityNeeds" and decision.value is not None:
