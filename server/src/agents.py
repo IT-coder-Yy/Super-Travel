@@ -135,7 +135,7 @@ status=default：沿用非空默认值，value 必须完全相同，evidence=nul
 饮食或多选沿用默认时用 status=default,value=null 引用原字段，服务端展开。仅排除部分多选用 status=user,value=null,excluded=[要去掉的原选项] 并给原文依据，如“不去博物馆”只排除博物馆，其余自动保留。整组替换用 user 和新的 value 数组，如“只看自然风光”。选项外的要求按正文执行，整组都不再采用时排除该组全部原选项，不改其他组。
 status=unset：默认为空且没有用户明确值，value=null、evidence=null。status=not_applicable：本任务不涉及该字段，value=null且必须有当前请求或用户历史原文依据。具体行程中可用于用户不安排餐馆时的饮食，不能联动取消同行。明确金额覆盖消费档次或明确改用档次时，被替代项填 not_applicable 并引用同一依据。
 本次明确全局不用默认时填写 global_opt_out={source,quote}，其余情况为null；退出后原默认字段 status=opt_out、value=null、evidence=null，用户本次另行明确的条件仍用user，不得残留default。没有全局退出依据不可用opt_out。原文引用只允许本次request或history中role=user的内容，不引用模型自己、工具、偏好字段或执行反馈。
-紧接着回答同一需求的澄清问题时，沿用用户先前明确的退出意图，global_opt_out 用 history 引用该用户原话。用户明确改变选择时听从新要求，另起需求不继承上次退出。
+紧接着回答同一需求的澄清问题时，保留先前明确的排除项并合并新增排除；沿用用户先前明确的退出意图，global_opt_out 用 history 引用该用户原话。用户明确改口时听从新要求，另起需求不继承。
 若上下文已有 preference_application，逐项原样返回已确认结果；不能因缺数据或计划问题取消偏好，确实无法继续则clarification。"""
 EXECUTOR_PROMPT = """你是旅行执行 Agent，只完成规划 Agent 指定的当前步骤。
 按需使用提供的工具，真实信息必须来自本轮工具返回或已完成步骤，不得编造天气、交通、价格、开放时间、坐标或预订结果。
@@ -305,6 +305,7 @@ def _validate_preference_application(route, preferences, request, history, previ
               "family": "亲子", "friends": "朋友同行", "seniors": "带老人", "business": "商务",
               "walking": "步行", "driving": "驾车", "transit": "公共交通"}
     changed, remaining = [], []
+    clarification = _trip_length_reply(_DEPARTURE_MODIFIERS.sub("", request), history)
     for key, label in PREFERENCE_LABELS.items():
         default = defaults.get(key)
         decision = getattr(application, key)
@@ -358,6 +359,10 @@ def _validate_preference_application(route, preferences, request, history, previ
                 raise ValueError(f"{label}：非空默认不能标记未设置")
         if isinstance(decision, PreferenceSelection) and previous is None and decision.status in ("default", "user"):
             prior = user_text if user_text != request else ""
+            if clarification:
+                prior = history[-2]["content"]
+            elif _asked_trip_length(history) or _NEW_TRIP.search(request):
+                prior = ""
             removed, only = _selection_intent(prior + "\n" + request, key)
             original = set(default or ()) if not application.global_opt_out else set()
             selected = set(decision.value or ())

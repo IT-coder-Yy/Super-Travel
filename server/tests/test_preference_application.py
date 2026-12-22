@@ -282,6 +282,28 @@ def test_whole_replacement_keeps_every_named_interest(separator):
             check(applied(interests=incomplete), **options)
 
 
+@pytest.mark.parametrize("answer,accepted,rejected,kept", [
+    ("一天", {**user_value(None, "不去博物馆", "history"), "excluded": ["博物馆"]}, REFERENCE, ["自然风光"]),
+    ("一天，也不看自然风光", {**user_value(None, "不看自然风光"), "excluded": INTERESTS},
+     {**user_value(None, "不看自然风光"), "excluded": ["自然风光"]}, []),
+])
+def test_clarification_keeps_and_extends_interest_exclusions(answer, accepted, rejected, kept):
+    history = [{"role": "user", "content": "去杭州，不去博物馆"}, {"role": "assistant", "content": "打算玩几天？"}]
+    options = {"request": answer, "history": history, "preferences": {**DEFAULTS, "interests": INTERESTS}}
+    assert check(applied(interests=accepted), **options).preference_application.interests.value == kept
+    with pytest.raises(ModelError, match="旅行兴趣"):
+        check(applied(interests=rejected), **options)
+
+
+@pytest.mark.parametrize("answer", ["一天，还是去博物馆", "一天，保留博物馆", "去苏州玩一天", "另开一趟杭州一日游"])
+def test_clarification_does_not_reapply_revoked_or_unrelated_exclusions(answer):
+    history = [{"role": "user", "content": "去杭州，不去博物馆"}, {"role": "assistant", "content": "打算玩几天？"}]
+    options = {"request": answer, "history": history, "preferences": {**DEFAULTS, "interests": INTERESTS}}
+    assert check(applied(interests=REFERENCE), **options).preference_application.interests.value == INTERESTS
+    with pytest.raises(ModelError, match="旅行兴趣"):
+        check(applied(interests={**user_value(None, "不去博物馆", "history"), "excluded": ["博物馆"]}), **options)
+
+
 def test_exclusion_checks_whole_user_turn_even_with_a_short_history_quote():
     preferences = {**DEFAULTS, "interests": INTERESTS}
     history = [{"role": "user", "content": "去杭州，不去博物馆"}]
