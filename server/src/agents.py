@@ -256,7 +256,7 @@ def _selection_intent(text, key):
     keep = rf"{negative}(?:再)?(?:{cancel})|保留|恢复|(?:还是|改成)(?:想)?(?:去|看|逛|选|要)"
     replace = rf"(?P<negated>{negative})?(?:只|仅)(?:想)?(?P<only>看|逛|参观|游览|去(?!掉)|选|要|保留)"
     option = "(?:" + "|".join(map(re.escape, MULTI_OPTIONS[key])) + ")"
-    choices = re.compile(rf"{option}(?:(?:以及|[、和与及]){option})*(?=[了吧但并也、，,。；;！!\n]|$)")
+    choices = re.compile(rf"{option}(?:(?:以及|[、和与及]){option})*(?=以及|[了吧但并也、和与及，,。；;！!\n]|$)")
     actions = re.finditer(rf"(?:{replace}|(?P<keep>{keep})|(?P<remove>{remove})|{_CLAUSE_BREAK}|$)[：:]*", text)
     removed, only = set(), None
     for action, end in pairwise(actions):
