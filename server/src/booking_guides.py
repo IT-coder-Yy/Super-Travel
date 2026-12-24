@@ -1,0 +1,176 @@
+"""Read-only, per-venue booking guidance. No model, remote discovery or booking writes."""
+from collections import Counter
+from datetime import date, timedelta, timezone
+from pathlib import Path
+import re
+import tomllib
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
+
+from pydantic import Field, field_validator
+
+from supertravel_server.bookings import BEIJING_OFFSET, ClockTime, booking_now
+from supertravel_server.trips import StrictModel
+
+
+CATALOG = Path(__file__).with_name("booking_guides.toml")
+Name = Annotated[str, Field(min_length=1, max_length=200, pattern=r"^[\w ·•（）()【】、-]+$")]
+PlaceID = Annotated[str, Field(pattern=r"^(baidu|amap):[A-Za-z0-9_-]{1,180}$")]
+Text = Annotated[str, Field(min_length=1, max_length=500)]
+
+
+class Venue(StrictModel, frozen=True):
+    name: Name
+    place_id: PlaceID | None = None
+    branch: Name | None = None
+    ticket: Name | None = None
+    visit_date: str | None = None
+
+    @field_validator("visit_date")
+    @classmethod
+    def calendar_day(cls, value):
+        if value is not None and date.fromisoformat(value).isoformat() != value:
+            raise ValueError("到访日应为 YYYY-MM-DD 格式的公历日期。")
+        return value
+
+
+class BookingGuideQuery(StrictModel):
+    city: Name
+    venues: list[Venue] = Field(min_length=1, max_length=56)  # 7 days × 8 activities
+
+
+class Rule(StrictModel):
+    requirement: Literal["必须预约", "部分需要", "无需预约", "暂停开放", "待核实"]
+    scope: Text
+    channel: Text | None = None
+    release: Text | None = None
+    release_days: int | None = Field(default=None, ge=0)
+    release_time: ClockTime | None = None
+    admission: Text | None = None
+    admit_from: ClockTime | None = None
+    admit_until: ClockTime | None = None
+    special: Text | None = None
+    refund: Text | None = None
+    source_title: Text
+    source_url: Text
+    checked_on: date
+    review_by: date
+    valid_from: date | None = None
+    valid_through: date | None = None
+
+    def valid_record(self, hosts, today):
+        url = urlsplit(self.source_url)
+        return (url.scheme == "https" and url.netloc in hosts
+                and re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,}", url.netloc)
+                and not re.search(r"[\s\\\x00-\x1f\x7f]", self.source_url)
+                and self.checked_on <= min(self.review_by, today)
+                and (self.release_days is None) == (self.release_time is None)
+                and (not self.admit_from or not self.admit_until or self.admit_from < self.admit_until)
+                and (self.valid_from or date.min) <= (self.valid_through or date.max))
+
+
+class Guide(StrictModel):
+    id: Annotated[str, Field(pattern=r"^[a-z0-9-]{1,64}$")]
+    version: int = Field(ge=1)
+    city: Name
+    name: Name
+    aliases: list[Name] = []
+    place_ids: list[PlaceID] = []
+    branch: Name | None = None
+    ticket: Name | None = None
+    rule: Rule | None = None  # A named venue awaiting review cannot assert a policy.
+
+
+def _today():
+    return booking_now().astimezone(timezone(timedelta(minutes=BEIJING_OFFSET))).date()
+
+
+def _load(today):
+    try:
+        data = tomllib.loads(CATALOG.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return [], 0
+    rows, hosts = data.get("guide"), data.get("source_hosts")
+    if not isinstance(rows, list) or not isinstance(hosts, list):
+        return [], 0
+    # Quarantine every occurrence of a duplicate ID, independent of file order.
+    ids = Counter(row["id"].strip() for row in rows if isinstance(row, dict) and isinstance(row.get("id"), str))
+    guides = []
+    for row in rows:
+        try:
+            guide = Guide.model_validate(row)
+            if ids[guide.id] == 1 and (guide.rule is None or guide.rule.valid_record(hosts, today)):
+                guides.append(guide)
+        except ValueError:
+            continue
+    return guides, len(rows) - len(guides)
+
+
+def _status(rule, today, visit):
+    if rule is None:
+        return "pending"
+    if today > rule.review_by or (rule.valid_through and today > rule.valid_through):
+        return "expired"
+    if rule.valid_from and today < rule.valid_from:
+        return "not_yet_valid"
+    if visit and not (rule.valid_from or date.min) <= visit <= (rule.valid_through or date.max):
+        return "out_of_range"
+    return "matched"
+
+
+def _lookup(guides, city, venue, today):
+    if not guides:
+        return {"status": "unavailable"}
+    # A known provider ID must agree with the city, name and any explicit branch.
+    identified = [g for g in guides if venue.place_id in g.place_ids]
+    possible = [g for g in identified or guides if g.city == city
+                and (identified or not venue.place_id or not g.place_ids)
+                and (not venue.branch or g.branch == venue.branch)
+                and (not venue.ticket or g.ticket == venue.ticket)]
+    name = venue.name.replace("（", "(").replace("）", ")")
+    qualified = [g for g in possible if g.branch and (
+        name == f"{g.name}({g.branch})" or (name in g.aliases and g.branch in name)
+    )]
+    candidates = [g for g in possible if venue.name in (g.name, *g.aliases) or g in qualified]
+    if not candidates:
+        return {"status": "not_found"}
+    if len({g.name for g in candidates}) > 1:
+        return {"status": "ambiguous", "missing": ["name"]}
+    missing = []
+    branches = {g.branch for g in candidates}
+    if not venue.branch and (len(branches) > 1 or not (identified or qualified) and branches != {None}):
+        missing.append("branch")
+    if not venue.ticket and any(g.ticket for g in candidates):
+        missing.append("ticket")
+    if missing:
+        options = {key: sorted({getattr(g, key) for g in candidates} - {None}) for key in missing}
+        return {"status": "ambiguous", "missing": missing, "options": options}
+
+    visit = date.fromisoformat(venue.visit_date) if venue.visit_date else None
+    states = [(_status(g.rule, today, visit), g) for g in candidates]
+    active = [g for status, g in states if status == "matched"]
+    if len(active) > 1:
+        return {"status": "conflict"}
+    status, guide = ("matched", active[0]) if active else states[0]
+    identity = guide.model_dump(include={"id", "version", "name", "branch", "ticket"}, exclude_none=True)
+    rule = guide.rule.model_dump(mode="json", exclude_none=True) if active else {}
+    return {"status": status, **identity, **rule}
+
+
+def query_booking_guides(query: BookingGuideQuery):
+    """Look up each distinct visit once, preserving first occurrence order."""
+    today = _today()
+    guides, skipped = _load(today)
+    results = []
+    for venue in dict.fromkeys(query.venues):
+        result = _lookup(guides, query.city.removesuffix("市"), venue, today)
+        results.append({"query": venue.model_dump(exclude_none=True), "requirement": "待核实", **result})
+    return {"catalog": "unavailable" if not guides else "partial" if skipped else "ok",
+            "skipped": skipped, "results": results}
+
+
+BOOKING_GUIDES_TOOL = {
+    "name": "query_booking_guides",
+    "description": "按城市与具体场馆查询本地预约资料。仅 matched 有依据，待核实不能视为免约。不能查余票或办理预约。",
+    "inputSchema": BookingGuideQuery.model_json_schema(),
+}
