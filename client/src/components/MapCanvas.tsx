@@ -21,8 +21,14 @@ const roads = [
 const parks = ['M0 0H700L710 140 610 195 480 120 395 260 220 250 100 390 0 350Z', 'M0 400L210 370 390 470 480 370 620 440 640 600 545 735 400 650 260 750 0 690Z', 'M0 760L250 720 400 815 560 730 740 810 880 900H0Z', 'M660 55L770 45 850 140 900 200 790 215 690 175Z', 'M655 345L710 340 705 515 650 550 590 465Z', 'M750 665L845 700 885 775 790 820 690 735Z']
 
 export function MapCanvas({ activities, selected, zoom, layers, onSelect }: Props) {
+  let bounds = '0 0 1400 900'
+  if (activities.length) {
+    const x = activities.map(a => a.x), y = activities.map(a => a.y)
+    const left = Math.min(...x) - 64, top = Math.min(...y) - 120
+    bounds = [left, top, Math.max(...x) - left + 172, Math.max(...y) - top + 120].join(' ')
+  }
   return <div className={`map-canvas ${layers ? '' : 'map-canvas--quiet'}`}>
-    <svg className="map-art" viewBox="0 0 1400 900" preserveAspectRatio="xMidYMid slice" aria-label="杭州西湖示意地图，地点可点击" style={{ transform: `scale(${zoom})` }}>
+    <svg className="map-art" viewBox={bounds} aria-label="杭州西湖示意地图，地点可点击" style={{ transform: `scale(${zoom})` }}>
       <defs>
         <pattern id="city-blocks" width="62" height="53" patternUnits="userSpaceOnUse" patternTransform="rotate(-8)">
           <rect width="62" height="53" fill="#edf3f2" /><rect x="5" y="5" width="23" height="17" rx="2" fill="#e0ebe9" /><rect x="33" y="5" width="24" height="37" rx="2" fill="#e2eae7" /><rect x="5" y="27" width="23" height="15" rx="2" fill="#dbe8e6" /><path d="M0 49H62M0 0V53" stroke="#fff" strokeWidth="5" />
