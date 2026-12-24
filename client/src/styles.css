@@ -334,3 +334,27 @@ code,pre,kbd,samp{font-size-adjust:none;font-family:ui-monospace,SFMono-Regular,
 .route-comparison-scroll{padding:24px;overflow:auto;min-height:0}
 .route-comparison .dialog-actions{margin:0;padding:16px 24px;gap:12px;flex-wrap:wrap;flex-shrink:0;background:#fbfdff}
 @media(max-width:520px){.route-comparison-scroll{padding:18px}.route-comparison .dialog-actions{padding:14px 18px}}
+
+.activity-entry .photo-trigger{display:inline-flex;align-items:center;gap:2px;margin:0 0 6px 34px;padding:6px 4px;font-size:12px}
+.activity>img.activity-thumb,.place-card--real .place-photo>img{object-fit:cover}
+.place-card--real .place-photo:has(img){height:clamp(90px,15vh,150px)}
+.place-card--real .place-photo>img{width:100%;height:100%;border-radius:9px}
+.place-card--real .place-photo>img+.favorite-button{background:#fffffff2;border-radius:50%;padding:6px}
+.place-photos{margin-bottom:16px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;font-size:12px;color:#425f85}
+.photo-controls,.photo-credit,.photo-credit .text-button,.photo-view span{display:flex;align-items:center;gap:6px}
+.photo-controls,.photo-credit{flex-wrap:wrap}
+.photo-controls .secondary-button{margin-right:4px}
+.place-photos details[open],.place-photos figure,.place-photos .photo-search-status{grid-column:1/-1;margin:0;min-width:0}
+.place-photos summary{cursor:pointer;padding:8px 0;color:var(--blue)}
+.photo-credit{gap:3px 12px;padding-top:8px;line-height:1.7;font-size:12px;overflow-wrap:anywhere}
+.photo-credit strong{width:100%;font-size:13px;color:var(--ink)}
+.photo-credit .text-button{padding:5px 0}
+.photo-view,.photo-status{width:100%;border-radius:12px;background:#edf3fa;display:grid;place-items:center;overflow:hidden}
+.photo-status{padding:26px 10px}
+.photo-view{position:relative;padding:0;cursor:zoom-in}
+.photo-view span{position:absolute;bottom:9px;right:9px;background:#152a49d9;padding:6px 10px;border-radius:8px;color:white}
+.photo-view img{width:100%;max-height:320px;object-fit:contain}
+.dialog.photo-zoom{width:960px}
+.photo-scroll{overflow:auto;max-height:calc(100dvh - 218px)}
+.photo-scroll img{display:block;max-width:none}
+.photo-zoom .photo-credit{padding:12px 20px}
