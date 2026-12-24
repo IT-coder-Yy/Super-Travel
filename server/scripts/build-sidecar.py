@@ -36,6 +36,7 @@ def freeze(work: Path, assets: list[Path], output: Path) -> None:
                    "--name", "supertravel-backend", "--distpath", str(output),
                    "--workpath", str(work / "build"), "--specpath", str(work),
                    "--paths", temporary, "--collect-submodules", "uvicorn",
+                   "--add-data", f"{ROOT / 'server/src/booking_guides.toml'}{os.pathsep}supertravel_server",
                    *resource_args, str(package / "main.py")]
         subprocess.run(command, cwd=ROOT, check=True)
 

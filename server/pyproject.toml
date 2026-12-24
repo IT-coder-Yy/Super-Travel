@@ -33,7 +33,7 @@ packages = ["supertravel_server"]
 package-dir = { supertravel_server = "src" }
 
 [tool.setuptools.package-data]
-supertravel_server = ["assets/**/*"]
+supertravel_server = ["assets/**/*", "booking_guides.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
