@@ -804,6 +804,7 @@ for (const [width, height] of [[390, 844], [960, 640], [1440, 960]]) {
       expect(await home.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
       await expect(page.locator('.startup-intro')).toHaveCount(0)
       const composer = page.getByLabel('旅行对话输入')
+      if (width <= 760) await page.getByRole('button', { name: '对话', exact: true }).press('Enter')
       await composer.fill('还在写这句话')
       const refreshed = page.waitForResponse(resp => resp.url().endsWith('/conversations/booking-reminders') && resp.ok())
       await page.evaluate(() => window.dispatchEvent(new Event('focus')))
