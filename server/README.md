@@ -41,6 +41,29 @@ pytest 将 `DeprecationWarning` 视为失败；更新依赖后运行完整后端
 
 普通消息在画像不可用时可不带偏好继续。执行和重规划沿用受理时的偏好，补答会重新读取。常住城市和住宿提示不自动传给模型。模型可能先看到常规偏好再判断文字退出，阻止首次附带应使用 `off`。
 
+## 本地景点预约攻略
+
+`query_booking_guides` 只读随包的[场馆资料](src/booking_guides.toml)。可在仓库根目录离线试查，无需启动模型、地图或工具服务。
+
+```powershell
+@'
+from supertravel_server.booking_guides import BookingGuideQuery, query_booking_guides
+query = BookingGuideQuery(city="北京", venues=[{"name": name, "visit_date": "2027-01-17"} for name in ("故宫", "中国国家博物馆")])
+for item in query_booking_guides(query)["results"]:
+    print(item)
+'@ | & .\server\.venv\Scripts\python.exe -X utf8 -B -
+```
+
+按 2026-12-24 核对的资料，示例中的故宫可预填北京时间 2027-01-10 20:00。中国国家博物馆的公告写明预约窗口和放票时刻，但没有明确说明窗口是否包含当天，因此仅展示文字。查分馆时请给出馆区，例如 `{"name": "上海博物馆", "branch": "东馆"}`。
+
+- 本机接口 `POST /api/booking-guides/query` 沿用应用令牌。请求包含 `city` 和 `venues`（1～56 项），每项必填 `name`，可传 `place_id`、`branch`、`ticket`、`visit_date`（YYYY-MM-DD）。相同条件按首次出现顺序去重。
+- `matched` 表示有对应的官方资料。预约结论看 `requirement` 和 `scope`，仅有入园信息时仍是待核实。暂停开放、免费或可现场购票都不能推断为免约。工具不查余票，不创建待办。
+- `ambiguous` 时按 `missing` 补充条件，`options` 只列库中已有的馆区或票种。`pending` 只有场馆名录，`not_found` 未收录。过期、尚未生效、日期不适用、冲突或库不可用均返回待核实。
+- 维护时先核实官方来源域名，再补入对应的 `[guide.rule]`，修订规则时保留编号、递增版本。北京时间按日判断。内部复核期限 `review_by` 与公告适用期 `valid_from`、`valid_through` 分开记录。目录部分损坏时 `skipped` 给出隔离数量，整库不可读时 `catalog` 为 `unavailable`。
+- `admit_from`（含）和 `admit_until`（不含）约束入园时刻。`release_days` 与 `release_time` 需成对填写，只用于按到访日倒推北京时间的订票提醒。临时增票、例外和退改说明仅供展示。
+- 单问预约由规划 Agent 标记 `booking_only=true`，执行 Agent 只查本地，不连接远端工具目录。规划行程时自动匹配已有地点，模型只收到排程需要的字段。按任务记录本地批次 `guide_calls`、去重查询条数 `guide_lookups` 和外部工具调用 `external_calls`（不含目录、模型请求）。自动匹配不占显式工具调用额度 `tool_calls`。
+- 对话和行程只保留匹配条件与出处快照，详情按当前资料复核。正式行程和草稿分别保存依据。提醒可改可取消，存入草稿并应用后才生效。
+
 ## 本机工具服务
 
 工具服务复用已有官方 MCP/API 连接，只接收工具名称及查询参数；模型请求和本地会话不会经过它。四项工具密钥留在服务进程环境中，客户端只配置地址。
