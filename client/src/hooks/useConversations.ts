@@ -7,7 +7,8 @@ const describeError = (error: unknown) => error instanceof Error ? error.message
 function workspaceJSON(data: WorkspaceData) {
   // 放弃草稿时发送空列表，服务端落盘时省略这个字段。
   if (!hasTripDraft(data) && data.draftBookingActions?.length === 0) data = { ...data, draftBookingActions: undefined }
-  return JSON.stringify(data, (_key, value) =>
+  // 草稿依据由服务端随到访日期和地点重新计算，不属于客户端提交的修改。
+  return JSON.stringify({ ...data, draftBookingGuides: undefined }, (_key, value) =>
     value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
 }
 
@@ -58,7 +59,10 @@ export function useConversations(notify: (message: string, error?: boolean) => v
     if (currentRef.current?.id !== base?.id || currentRef.current?.revision !== base?.revision) throw new Error('行程已变化，请重新核对保存结果。')
     if (!base) onFirstSave(document.id)
     setDocument(document)
-    if (dataRef.current === next) { dirtyRef.current = false; setDirty(false) }
+    if (dataRef.current === next) {
+      if (next.draftBookingGuides || document.data.draftBookingGuides) change({ ...next, draftBookingGuides: document.data.draftBookingGuides }, false)
+      else { dirtyRef.current = false; setDirty(false) }
+    }
     setHistory(items => [document, ...items.filter(item => item.id !== document.id)])
   }
 
