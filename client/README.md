@@ -88,6 +88,18 @@ try { npm run test:ui } finally { Remove-Item Env:STA_UI_BUILD }
 
 每个更新包保留同名 `.sig` 文件，`latest.json` 的下载 URL 与 `SHA256SUMS.txt` 同步使用新文件名；更新清单中的平台标识保持不变，以兼容已安装客户端。
 
+## 行程地点实景
+
+生成或打开行程时，先显示文字，再自动为当天已定位的活动加载实景。切换日期时加载新一天，在「全部」视图选中其他日期的地点也会为它找图。正式行程和草稿都支持。同一会话内的相同地点复用结果，同时最多查两处。未定位活动、候选池和示例行程不会触发检索。
+
+优先显示[已核实的照片](../server/src/place_photos.py)。其他地点用城市和地点全名查中文维基百科，只采用唯一匹配的词条主图。词条须与城市和全名相符，位置相差不超过 500 米。坐标只在本机核对，不发送地址、行程或对话。没有可靠结果就留空，可在「查看实景」里重试。
+
+在线查找每处最多请求一次词条、一次 Wikimedia Commons 文件资料和一张宽 960 像素的 JPEG 缩略图。只有作者、作品页和许可信息齐全才展示，支持 CC BY-SA 3.0、CC BY-SA 4.0 和 CC0 1.0。
+
+列表和选中地点卡片会裁切显示，详情可看完整构图、放大、复制出处并核对作者与许可。「在线参考图」显示检索日期，拍摄时间可能更早。图片只在内存中复用，不写入行程、草稿、Markdown 或 PDF。
+
+目录中的五张照片核查于 2026-12-22。若来源更换了图片或重新编码，预览会暂停，维护者应重新核对画面、地点、作者及许可后更新文件校验值。
+
 ## 界面测试照片
 
 以下 JPEG 是 2026-10-26 从应用实际使用的 Wikimedia 缩略图响应缓存的原始字节，未再次编辑。只由 Playwright 业务测试返回，不进入生产应用；生产仍请求远程图片。
@@ -99,7 +111,7 @@ try { npm run test:ui } finally { Remove-Item Env:STA_UI_BUILD }
 
 照片均按 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 使用，来源与产品的 README、设置页一致。
 
-默认业务回归产生 `artifacts/workspace-fixture-*.png`，它们不证明远程图片可用。设置 `STA_LIVE_PHOTOS=1` 并仅运行标题含“真实 Wikimedia”的测试，会直接访问远程图片、记录响应/失败原因并生成 `artifacts/preview-network.png`。真实照片检查失败不会被静默替换为 fixture 成功。
+默认业务回归产生 `artifacts/workspace-fixture-*.png`，它们不证明远程图片可用。设置 `STA_LIVE_PHOTOS=1` 并仅运行标题含“真实 Wikimedia”的测试，只会验证上面的两张西湖示例照片、记录响应或失败原因并生成 `artifacts/preview-network.png`。真实照片检查失败不会被静默替换为 fixture 成功。
 
 ## 三平台原生业务界面验收
 
