@@ -18,7 +18,7 @@
 @media(max-width:1250px){.header-tagline{display:none}.topbar{gap:14px;padding:0 20px}.wordmark{font-size:20px}.trip-title{font-size:15px}.trip-meta{gap:10px}.trip-meta>span:last-child{display:none}.itinerary-card{width:326px;left:21px}.intro{left:25px}.intro h1{font-size:39px}.intro-description{font-size:15px}.activity{gap:8px}.activity-heading{gap:8px}.activity-thumb{width:52px;flex-basis:52px;height:60px}.place-card{width:220px;right:18px}.companion-area{left:374px;right:250px;width:auto;max-width:none}.travel-tip{width:100%;padding:10px}.travel-tip>span{font-size:10px}.chat-composer{padding-left:15px;gap:8px}.composer-icon{width:18px}.chat-composer input{font-size:11px}.day-tabs{left:61%}.map-disclaimer{max-width:310px}}
 @media(max-width:1060px){.sidebar{width:74px;flex-basis:74px}.wordmark{font-size:18px}.trip-meta{display:none}.save-button{margin-left:auto}.place-card{display:none}.companion-area{left:374px;right:24px;bottom:53px}.day-tabs{left:67%;top:21px}.day-tabs button{min-width:58px;padding:0 11px}.map-tools{top:85px;right:20px}.intro h1{font-size:37px}.intro-description{font-size:14px}.itinerary-card{top:212px}.map-footer{left:23px;right:20px}.map-disclaimer{font-size:9px}.map-art{width:125%;margin-left:-12%}}
 @media(max-height:760px) and (min-width:761px){.intro{top:22px}.location-line{margin-bottom:11px}.intro h1{font-size:34px;line-height:1.3}.intro-description{font-size:13px;margin-top:7px}.itinerary-card{top:174px;bottom:49px}.day-cover{height:91px}.day-cover-copy h2{font-size:20px}.day-cover-copy p{font-size:10px}.activity{padding:11px 2px;min-height:89px}.activity-thumb{height:54px;width:52px;flex-basis:52px}.itinerary-summary{margin:7px 2px}.edit-button{height:33px}.sidebar nav{gap:4px;padding-block:clamp(5px,10dvh - 55px,16px)}.nav-item{height:66px}.map-footer{bottom:11px}.place-card{bottom:53px}.companion-area{bottom:42px}.chat-messages{max-height:180px}}
-@media(max-width:760px){.app-shell{height:auto;min-height:100dvh;overflow:visible}.sidebar{width:62px;flex:0 0 62px;position:fixed;left:0;top:0;bottom:0}.brand-mark{height:63px}.brand-mark svg{width:31px}.sidebar nav{gap:4px;padding:17px 4px}.nav-item{height:61px;font-size:10px;gap:6px}.nav-item svg{width:21px}.sidebar-bottom{padding:8px 4px 18px}.travel-signature{display:none}.main-shell{margin-left:62px;min-height:100dvh}.topbar{height:63px;flex-basis:63px;padding:0 13px;gap:10px;position:sticky;top:0}.wordmark{font-size:16px;letter-spacing:-.5px}.header-divider,.trip-title{display:none}.save-button{height:34px;padding:0 10px;font-size:11px;gap:5px;border-radius:8px}.save-button svg{width:15px}.workspace{flex:none;min-height:1160px;overflow:hidden}.map-canvas{height:540px;bottom:auto}.map-art{height:540px;width:135%;margin-left:-35%;transform-origin:75% 45%}.map-wash{background:linear-gradient(90deg,#f7fcffe8,#f7fcff00 80%)}.intro{top:24px;left:18px}.location-line{font-size:9px;letter-spacing:2px;margin-bottom:11px}.intro h1{font-size:30px;line-height:1.3}.intro-description{font-size:12px;margin-top:9px}.day-tabs{left:18px;top:210px;transform:none;gap:0;padding:4px}.day-tabs button{min-width:52px;height:29px;font-size:11px;padding:0 9px}.map-tools{top:24px;right:13px}.tool-layer{width:37px;padding:9px 0 6px;font-size:10px}.zoom-tools button{width:37px;height:36px}.tool-layer svg,.zoom-tools svg{width:19px}.itinerary-card{position:relative;left:auto;top:auto;bottom:auto;width:auto;margin:410px 14px 0;padding:11px;min-height:0;height:auto;z-index:2}.day-cover{height:134px}.activities{overflow:visible}.activity{padding:14px 0;gap:10px;min-height:97px}.activity-thumb{width:59px;flex-basis:59px;height:65px}.itinerary-summary{margin:10px 2px}.edit-button{height:39px}.companion-area{position:relative;left:auto;right:auto;bottom:auto;width:auto;margin:18px 14px 58px;max-width:none}.travel-tip{font-size:10px}.chat-composer{height:52px;padding:6px 8px 6px 12px;gap:6px}.chat-composer input{font-size:12px}.send-button{width:38px;height:38px}.companion-actions button{font-size:10px}.map-footer{left:14px;right:14px;bottom:13px;flex-direction:column;align-items:flex-start;gap:4px}.map-disclaimer{font-size:8px;padding:4px 7px}.storage-indicator{font-size:9px;padding:4px 7px}.dialog{max-width:calc(100vw - 24px);max-height:calc(100dvh - 28px);border-radius:13px}.dialog-header{padding:17px 18px 14px}.dialog-header h2{font-size:17px}.settings-content,.new-trip-content,.edit-content,.detail-content{padding:18px}.editor-activity{gap:8px}.editor-number{width:21px;height:21px}.editor-inline{gap:8px}.editor-inline>.field-label:first-child{width:90px}.field-label input,.field-label textarea{font-size:12px;padding:8px}.photo-gallery{padding:18px;gap:12px;grid-template-columns:1fr}.photo-gallery .photo{height:190px}.toast{top:76px;font-size:11px}.chat-messages{max-height:230px}}
+@media(max-width:760px){.app-shell{min-height:0}.sidebar{width:58px;flex:0 0 58px}.brand-mark{height:63px}.brand-mark svg{width:31px}.sidebar nav{gap:4px;padding:17px 4px}.nav-item{height:61px;font-size:10px;gap:6px}.nav-item svg{width:21px}.sidebar-bottom{padding:8px 4px 18px}.travel-signature{display:none}.topbar{height:63px;flex-basis:63px;padding:0 13px;gap:10px;position:sticky;top:0}.wordmark{font-size:16px;letter-spacing:-.5px}.header-divider,.trip-title{display:none}.save-button{height:34px;padding:0 10px;font-size:11px;gap:5px;border-radius:8px}.save-button svg{width:15px}.workspace{background:var(--surface)}.map-art{width:100%;margin:0;transform-origin:center}.map-wash{display:none}.intro{top:24px;left:18px}.location-line{font-size:9px;letter-spacing:2px;margin-bottom:11px}.intro h1{font-size:30px;line-height:1.3}.intro-description{font-size:12px;margin-top:9px}.day-tabs{left:12px;top:9px;max-width:calc(100% - 24px);overflow-x:auto;transform:none;gap:0;padding:4px}.day-tabs button{min-width:52px;height:38px;font-size:11px;padding:0 9px}.map-tools{top:65px;right:10px}.tool-layer{width:37px;padding:9px 0 6px;font-size:10px}.zoom-tools button{width:37px;height:36px}.tool-layer svg,.zoom-tools svg{width:19px}.itinerary-card{inset:64px 10px 36px;width:auto;padding:11px;min-height:0;overflow:auto}.day-cover{height:134px}.activities{min-height:128px}.activity{padding:14px 0;gap:10px;min-height:97px}.activity-thumb{width:59px;flex-basis:59px;height:65px}.itinerary-summary{margin:10px 2px}.edit-button{height:39px}.companion-area{position:relative;left:auto;right:auto;bottom:auto;width:auto;margin:0 12px 45px;max-width:none}.travel-tip{font-size:10px}.chat-composer{height:52px;padding:6px 8px 6px 12px;gap:6px}.chat-composer input{font-size:15px}.send-button{width:38px;height:38px}.companion-actions button{font-size:10px}.map-footer{left:14px;right:14px;bottom:13px;flex-direction:column;align-items:flex-start;gap:4px}.map-disclaimer{font-size:8px;padding:4px 7px}.storage-indicator{font-size:9px;padding:4px 7px}.dialog{max-width:calc(100vw - 24px);max-height:calc(100dvh - 28px);border-radius:13px}.dialog-header{padding:17px 18px 14px}.dialog-header h2{font-size:17px}.settings-content,.new-trip-content,.edit-content,.detail-content{padding:18px}.editor-activity{gap:8px}.editor-number{width:21px;height:21px}.editor-inline{gap:8px}.editor-inline>.field-label:first-child{width:90px}.field-label input,.field-label textarea{font-size:12px;padding:8px}.photo-gallery{padding:18px;gap:12px;grid-template-columns:1fr}.photo-gallery .photo{height:190px}.toast{top:auto;bottom:2px;left:62px;right:4px;transform:none;max-width:none;padding:2px 8px;font-size:11px}.chat-messages{max-height:45dvh}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .photo img{opacity:0}.photo.photo--loaded img{opacity:1}.photo-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:7px;color:#5e8190;font-size:11px;background:#e1edf0}.activity-thumb .photo-loading span{display:none}.editor-form{border:0;margin:0;padding:0;min-width:0}.update-notice{width:100%;display:flex;align-items:center;flex-direction:column;gap:5px;border-radius:9px;padding:9px 3px;margin-bottom:7px;background:#e5efff;color:#1457d9;font-size:10px}.update-notice:hover{background:#d8e7ff}
 .recovery-item{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);overflow-wrap:anywhere}.recovery-item>strong{font-size:13px}.recovery-item summary{cursor:pointer;color:var(--blue);font-size:12px;margin:10px 0}.recovery-notice{display:block;width:100%;text-align:left;padding:12px 16px;background:#fff4dc;color:#74521f;font-size:12px;line-height:1.7;border-radius:8px;margin-bottom:10px}
@@ -38,7 +38,7 @@
   .workspace--real:not(.workspace--empty) .companion-area{right:85px}
   .real-map~.map-footer{right:350px}
 }
-@media(max-width:760px){.workspace--real .intro{left:18px;top:20px;width:calc(100% - 88px);padding:12px 14px}.workspace--real .intro h1{font-size:24px}.workspace--real .intro-description{font-size:11px}.workspace--real .itinerary-card{top:auto;margin-top:410px}.workspace--real .day-tabs{left:18px;right:18px;top:165px;max-width:calc(100% - 80px)}.workspace--real .day-tabs button{min-width:52px;padding:0 9px}.workspace--empty{min-height:760px}.workspace--empty .intro{left:18px;top:90px;width:calc(100% - 80px);max-width:none;padding:18px 14px;background:#ffffffed}.workspace--empty .intro h1{font-size:clamp(20px,10vw - 16px,28px);text-wrap:balance}.workspace--empty .intro-description{font-size:13px}.workspace--empty .companion-area{position:relative;left:auto;bottom:auto;transform:none;margin:440px 14px 100px;width:auto;max-width:none}.workspace--empty .chat-composer input{font-size:12px}.editor-location{align-items:flex-start}.day-cover--real{height:auto}}
+@media(max-width:760px){.workspace--real .intro{left:18px;top:20px;width:calc(100% - 88px);padding:12px 14px}.workspace--real .intro h1{font-size:24px}.workspace--real .intro-description{font-size:11px}.workspace--real .itinerary-card{top:64px}.workspace--real .day-tabs{left:12px;right:12px;max-width:calc(100% - 24px)}.workspace--real .day-tabs button{min-width:52px;padding:0 9px}.workspace--empty .intro{left:18px;top:10%;width:calc(100% - 36px);max-width:none;padding:18px 14px;background:#ffffffed}.workspace--empty .intro h1{font-size:clamp(20px,10vw - 16px,28px);text-wrap:balance}.workspace--empty .intro-description{font-size:13px}.workspace--empty .companion-area{left:auto;transform:none;width:auto;max-width:none}.editor-location{align-items:flex-start}.day-cover--real{height:auto}}
 
 /* Place selection shares the existing editor surface and save workflow. */
 .field-label select{width:100%;min-width:0;border:1px solid #cbdcf1;border-radius:7px;background:#fff;color:#315478;font:inherit;font-size:12px;padding:10px;outline-offset:4px}
@@ -334,3 +334,118 @@ code,pre,kbd,samp{font-size-adjust:none;font-family:ui-monospace,SFMono-Regular,
 .route-comparison-scroll{padding:24px;overflow:auto;min-height:0}
 .route-comparison .dialog-actions{margin:0;padding:16px 24px;gap:12px;flex-wrap:wrap;flex-shrink:0;background:#fbfdff}
 @media(max-width:520px){.route-comparison-scroll{padding:18px}.route-comparison .dialog-actions{padding:14px 18px}}
+.guide-reply{margin-top:6px}
+.activity-entry .guide-trigger{display:inline-flex;align-items:center;gap:2px;margin:0 0 6px 34px;padding:6px 4px;font-size:12px}
+.guide-reply summary{cursor:pointer;color:var(--blue)}
+.booking-guide{display:grid;gap:7px;padding:15px;background:var(--surface);border:1px solid var(--line);border-radius:12px;font-size:13px;line-height:1.7;color:#395376;overflow-wrap:anywhere}
+.booking-guide h3{display:flex;align-items:center;gap:7px;color:var(--ink);font-size:15px}
+.booking-guide strong,.booking-guide h3 svg,.guide-release{color:var(--blue)}
+.guide-source{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding-block:8px;border-block:1px solid var(--line);font-size:12px}
+.guide-source a{flex-basis:100%}
+.guide-source .text-button{display:inline-flex;gap:4px;align-items:center;padding:4px 0;font-size:12px}
+.booking-guide>.secondary-button{justify-self:start}
+.guide-reply .booking-guide{margin-top:5px;padding:10px}
+.place-photos{margin-bottom:16px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;font-size:12px;color:#425f85}
+.photo-controls,.photo-credit,.photo-credit .text-button,.photo-view span{display:flex;align-items:center;gap:6px}
+.photo-controls,.photo-credit{flex-wrap:wrap}
+.photo-controls .secondary-button{margin-right:4px}
+.place-photos details[open],.place-photos figure{grid-column:1/-1;margin:0;min-width:0}
+.place-photos summary{cursor:pointer;padding:8px 0;color:var(--blue)}
+.photo-credit{gap:3px 12px;padding-top:8px;line-height:1.7;font-size:12px;overflow-wrap:anywhere}
+.photo-credit strong{width:100%;font-size:13px;color:var(--ink)}
+.photo-credit .text-button{padding:5px 0}
+.photo-view,.photo-status{width:100%;border-radius:12px;background:#edf3fa;display:grid;place-items:center;overflow:hidden}
+.photo-status{padding:26px 10px}
+.photo-view{position:relative;padding:0;cursor:zoom-in}
+.photo-view span{position:absolute;bottom:9px;right:9px;background:#152a49d9;padding:6px 10px;border-radius:8px;color:white}
+.photo-view img{width:100%;max-height:320px;object-fit:contain}
+.dialog.photo-zoom{width:960px}
+.photo-scroll{overflow:auto;max-height:calc(100dvh - 218px)}
+.photo-scroll img{display:block;max-width:none}
+.photo-zoom .photo-credit{padding:12px 20px}
+
+/* 详情暂离去地图时仍保留原来的活动卡和滚动容器。 */
+.sidebar{overflow-y:auto}
+.sidebar>*{flex-shrink:0}
+.place-detail[open]{display:flex;flex-direction:column;overflow:hidden;overflow-wrap:anywhere}
+.place-detail .detail-content{overflow-y:auto;overscroll-behavior:contain}
+.place-detail .dialog-header{flex:none;gap:8px;padding-block:12px}
+.place-detail h2{flex:1;min-width:0;max-height:3em;overflow:auto;line-height:1.5}
+.place-detail .dialog-header button,.map-detail{min-height:44px;flex-shrink:0}
+.map-detail{position:absolute;right:90px;top:22px;box-shadow:var(--shadow)}
+.map-detail span{display:none}
+@media(min-width:1061px){
+  .map-detail.secondary-button{display:none}
+  .workspace:has(.map-detail.primary-button) .day-tabs{left:410px;max-width:calc(100% - 622px);transform:none;overflow-x:auto}
+}
+@media(min-width:761px) and (max-width:1060px){
+  .map-detail{right:20px}
+  .workspace .day-tabs{left:362px;max-width:calc(100% - 494px);transform:none;overflow-x:auto}
+  .workspace .day-tabs button{min-width:56px;padding-inline:8px}
+  .real-map-status,.real-map-unlocated{left:364px;max-width:calc(100% - 446px)}
+  .real-map-marker-label{max-width:128px}
+}
+@media(min-width:761px){
+  .map-art{position:absolute;overflow:visible;left:360px;top:90px;margin:0;width:calc(100% - 430px);height:calc(100% - 304px);transform-origin:center}
+}
+@media(max-width:760px){
+  .view-switch{display:flex;gap:4px;background:#f9fcff;padding:6px 10px;border-bottom:1px solid var(--line)}
+  .view-switch button{flex:1;min-width:40px;min-height:44px;display:flex;align-items:center;justify-content:center;gap:5px;border-radius:10px;font-size:14px}
+  .view-switch [aria-current]{color:var(--blue);background:var(--blue-pale);font-weight:650}
+  .workspace[data-view]:not([data-view=map]) :is(.map-tools,.map-disclaimer),
+  .workspace[data-view]:not([data-view=trip]) .itinerary-card,
+  .workspace[data-view]:not([data-view=chat]) :is(.companion-area,.intro),
+  .workspace[data-view=chat] .day-tabs{display:none}
+  .workspace[data-view] .day-tabs{left:10px;max-width:calc(100% - 20px)}
+  .workspace[data-view=map] .map-detail{top:auto;bottom:62px;left:12px;right:12px;max-width:calc(100% - 24px);white-space:nowrap}
+  .map-detail span{display:block;flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis}
+  .workspace[data-view=chat]{overflow-y:auto;display:flex;flex-direction:column;gap:16px}
+  .workspace[data-view=chat] .intro{position:static;flex:none;margin:18px;width:auto;max-width:none}
+  .workspace[data-view=chat] .companion-area{inset:auto;flex:none;margin-top:auto}
+  .workspace[data-view=chat] .map-footer{position:static;margin:-45px 12px 8px}
+  .workspace[data-view] .companion-actions{gap:4px}
+  .companion-actions button{padding:8px;min-height:40px}
+  .itinerary-summary{flex-wrap:wrap;gap:4px}
+  .activity-entry .guide-trigger,.edit-button,.booking-form button,.place-detail button{min-height:40px}
+  .place-detail .dialog-header .secondary-button{padding:6px 10px}
+  .dialog:has(.booking-form){scroll-padding-block:70px 84px}
+  .booking-form input,.booking-form select{font-size:16px}
+  .dialog-actions{flex-wrap:wrap;gap:6px}
+}
+@media(max-height:540px){
+  .topbar{position:sticky;top:0;height:46px;flex-basis:46px}
+  .home-bookings{max-height:64px}
+  .main-shell{overflow-y:auto}
+  .workspace:has(.map-detail){min-height:min(344px,100dvh - 46px)}
+  .dialog{max-height:calc(100dvh - 16px)}
+  .dialog-header{padding-block:8px}
+  .booking-form .editor-form>.dialog-actions{position:static}
+  .day-cover--real{min-height:0;padding:4px}
+  .map-tools{top:8px;right:8px}
+  .map-tools .tool-layer,.map-tools .zoom-tools button{width:36px;padding:4px;min-height:32px;height:auto}
+  .map-tools .tool-layer span{display:none}
+  .workspace:not(.workspace--empty) .intro,.workspace .travel-tip{display:none}
+}
+@media(min-width:761px) and (max-height:540px){
+  .map-art{top:60px;height:calc(100% - 180px)}
+  .workspace .itinerary-card,.home-bookings ~ .workspace .itinerary-card{top:8px;bottom:8px;min-height:0;overflow:auto}
+  .workspace .day-tabs,.map-detail{top:8px}
+  .workspace .map-detail{right:56px}
+  .workspace:has(.map-detail) .day-tabs{max-width:calc(100% - 534px)}
+  .real-map-status{top:56px;padding-block:4px}
+  .workspace .companion-area{bottom:38px;max-height:calc(100% - 100px);overflow:auto}
+  .workspace .chat-composer{height:44px}
+  .workspace .send-button{height:34px;width:34px}
+  .workspace .companion-actions{margin-top:3px;gap:3px}
+  .workspace .companion-actions button{padding:6px}
+  .workspace .map-footer{display:none}
+}
+@media(max-width:760px) and (max-height:540px){
+  .map-art{position:absolute;overflow:visible;top:54px;height:calc(100% - 128px)}
+  .workspace[data-view=map]:has(.map-detail){min-height:min(264px,100dvh - 95px)}
+  .view-switch{position:sticky;top:46px;z-index:7;padding-block:2px}
+  .workspace[data-view=map] .day-tabs{max-width:calc(100% - 64px)}
+  .workspace[data-view=map] .map-detail{bottom:28px;right:60px;scroll-margin-bottom:28px}
+  .workspace[data-view=map] .map-footer{display:none}
+  .map-tools{max-height:calc(100% - 16px);overflow-y:auto}
+}
