@@ -39,6 +39,13 @@ class BookingGuideQuery(StrictModel):
     venues: list[Venue] = Field(min_length=1, max_length=56)  # 7 days × 8 activities
 
 
+class AdmissionPeriod(StrictModel):
+    start: date
+    end: date
+    admit_from: ClockTime
+    admit_until: ClockTime
+
+
 class Rule(StrictModel):
     requirement: Literal["必须预约", "部分需要", "无需预约", "暂停开放", "待核实"]
     scope: Text
@@ -49,6 +56,7 @@ class Rule(StrictModel):
     admission: Text | None = None
     admit_from: ClockTime | None = None
     admit_until: ClockTime | None = None
+    admission_periods: list[AdmissionPeriod] = Field(default_factory=list, exclude=True)
     special: Text | None = None
     refund: Text | None = None
     source_title: Text
@@ -59,6 +67,12 @@ class Rule(StrictModel):
     valid_through: date | None = None
 
     def valid_record(self, hosts, today):
+        previous_end = None
+        for period in self.admission_periods:
+            if (period.start > period.end or period.admit_from >= period.admit_until
+                    or previous_end and period.start <= previous_end):
+                return False
+            previous_end = period.end
         url = urlsplit(self.source_url)
         return (url.scheme == "https" and url.netloc in hosts
                 and re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,}", url.netloc)
@@ -67,6 +81,13 @@ class Rule(StrictModel):
                 and (self.release_days is None) == (self.release_time is None)
                 and (not self.admit_from or not self.admit_until or self.admit_from < self.admit_until)
                 and (self.valid_from or date.min) <= (self.valid_through or date.max))
+
+    def for_visit(self, visit):
+        rule = self.model_dump(mode="json", exclude_none=True)
+        for period in self.admission_periods:
+            if visit and period.start <= visit <= period.end:
+                rule.update(admit_from=period.admit_from, admit_until=period.admit_until)
+        return rule
 
 
 class Guide(StrictModel):
@@ -156,7 +177,7 @@ def _lookup(guides, city, venue, today):
         return {"status": "conflict"}
     status, guide = ("matched", active[0]) if active else states[0]
     identity = guide.model_dump(include={"id", "version", "name", "branch", "ticket"}, exclude_none=True)
-    rule = guide.rule.model_dump(mode="json", exclude_none=True) if active else {}
+    rule = guide.rule.for_visit(visit) if active else {}
     return {"status": status, **identity, **rule}
 
 

@@ -237,6 +237,19 @@ def test_verified_default_ticket_is_optional_and_exact(monkeypatch, city, name, 
     assert all(row["status"] == "not_found" and "source_url" not in row for row in others)
 
 
+def test_mogao_admission_follows_the_dated_notice(monkeypatch):
+    monkeypatch.setattr(guides, "_today", lambda: date(2026, 12, 24))
+    rows = lookup(*({"name": "莫高窟", "visit_date": day} for day in (
+        "2026-03-31", "2026-04-01", "2026-11-30", "2026-12-01", "2027-03-31", "2027-04-01",
+    )), city="敦煌")["results"]
+    assert [(row.get("admit_from"), row.get("admit_until")) for row in rows[1:-1]] == [
+        ("08:00", "16:10"), ("08:00", "16:10"), ("09:00", "15:10"), ("09:00", "15:10"),
+    ]
+    assert all("admission_periods" not in row for row in rows)
+    for row in (rows[0], rows[-1]):
+        assert row["status"] == "out_of_range" and "admit_until" not in row
+
+
 def test_only_the_verified_ticket_and_branch_can_match(monkeypatch):
     monkeypatch.setattr(guides, "_today", lambda: date(2026, 12, 24))
     unspecified, school, adult, front, back = lookup(
@@ -260,6 +273,10 @@ def test_only_the_verified_ticket_and_branch_can_match(monkeypatch):
 @pytest.mark.parametrize("extra", [
     "release_days = 7", 'release_time = "08:00"', 'release_time = "24:00"\nrelease_days = 7',
     'admit_from = "13:00"\nadmit_until = "12:00"', 'admit_from = "7:00"',
+    'admission_periods = [{start=2027-01-02, end=2027-01-01, admit_from="08:00", admit_until="15:00"}]',
+    'admission_periods = [{start=2027-01-01, end=2027-01-02, admit_from="15:00", admit_until="15:00"}]',
+    'admission_periods = [{start=2027-01-01, end=2027-01-02, admit_from="08:00", admit_until="15:00"},'
+    '{start=2027-01-02, end=2027-01-03, admit_from="09:00", admit_until="16:00"}]',
 ])
 def test_malformed_times_cannot_supply_booking_or_admission_advice(catalog, extra):
     catalog(entry(rule=RULE + extra), entry("b", name="模拟乙园"))
