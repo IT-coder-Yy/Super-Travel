@@ -110,7 +110,7 @@ type Props = {
 export function BookingGuide({ activity, city, date, saved, disabled, onAdd }: Props) {
   const { name, id } = activity.place!
   const previous = saved?.query.place_id === id && saved.query.name === name && saved.query.visit_date === date ? saved : undefined
-  const rows = useGuides(city, [{ name, place_id: id, visit_date: date }])
+  const rows = useGuides(city, [previous?.query ?? { name, place_id: id, visit_date: date }])
   const row = rows?.[0]
   const current = historical(previous, row) ? undefined : row
   const release = releaseFor(current, date)

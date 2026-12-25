@@ -74,6 +74,17 @@ test('放弃已改期且仍在编辑的草稿，立即恢复正式行程的历�
   expect(data.bookingGuides?.['visit-2']).toEqual(pinned)
 })
 
+test('按同一次到访保存的馆区和票种核对攻略，不沿用到另一日', async ({ page, localApp }) => {
+  const policy = rule.replace('[guide.rule]', 'branch = "东馆"\nticket = "普通票"\n[guide.rule]')
+  await seed(localApp, page, undefined, policy, { ...pinned, query: { ...pinned.query, branch: '东馆', ticket: '普通票' } })
+  await entry(page).click()
+  await expect(guide(page)).toContainText('2027-01-10 20:00')
+  await page.keyboard.press('Escape')
+  await page.getByRole('tab', { name: '第 1 天' }).click()
+  await entry(page).click()
+  await expect(guide(page)).toContainText('请核对场馆、馆区或票种')
+})
+
 for (const [width, height] of [[1440, 960], [960, 640], [390, 844]]) {
   test(`仅确认后写入第二天的提醒，来源与键盘回焦 ${width}×${height}`, async ({ page, localApp }, info) => {
     await page.setViewportSize({ width, height })
