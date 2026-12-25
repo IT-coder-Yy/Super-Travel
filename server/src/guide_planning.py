@@ -107,7 +107,7 @@ class GuideSession:
     def check(self, days, request, previous):
         visits = _visits(days, self.departure)
         rows = self.query(self.city, visits.values())
-        free_only = re.search(r"(?<!不)(?:只|仅)(?:去|选|安排|要|看|玩|考虑)(?:明确)?(?:免|无须|无需|不用|不需要)预约", request)
+        free_only = re.search(r"(?<!不)(?:只|仅)(?:去|选|安排|要|看|玩|考虑)(?:明确)?(?:免|无须|无需|不用|不需要)(?:提前)?预约", request)
         no_museums = re.search(r"(?:不去|不想去|不安排|不要|避开|排除)(?:任何|所有)?博物馆", request)
         # Guard fixed stops affected by the new constraints. An unrelated user-requested
         # reschedule still follows the existing draft and ticket coordination flow.
@@ -125,7 +125,8 @@ class GuideSession:
                 row = rows.get(visits.get(key), {})
                 if key in fixed and fixed.pop(key) != (day["day"], time):
                     raise GuideConflict(f"{name}已固定时间，请先确认是否调整。")
-                if no_museums and re.search(r"博物[馆院]", name):
+                if no_museums and any(re.search(r"博物[馆院]", label) for label in (
+                        name, (stop.get("place") or {}).get("name", ""), row.get("name", ""))):
                     raise GuideConflict(f"{name}与不去博物馆的要求冲突，请换一个地点。")
                 if free_only and row.get("requirement") != "无需预约":
                     raise GuideConflict(f"{name}没有明确免预约的依据，请换一个地点或调整要求。")
