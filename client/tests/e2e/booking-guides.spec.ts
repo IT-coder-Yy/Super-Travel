@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { createWorkspace, type Conversation } from '../../src/types'
+import { createWorkspace, type Conversation, type GuideSource } from '../../src/types'
 import { expect, test, type LocalApp } from '../fixtures/local-app'
 
 test.use({ reducedMotion: 'reduce', timezoneId: 'America/Los_Angeles' })
@@ -29,7 +29,7 @@ review_by = 2027-02-01
 const clock = (app: LocalApp, utc: string) => app.request('/test-fixture/booking-clock', 'POST', { utc })
 const catalog = (app: LocalApp, text: string) => writeFile(resolve(app.dataDir, 'fixture-guides.toml'), text)
 
-async function seed(app: LocalApp, page: Page, departureDate: string | null = '2027-01-16', policy = rule) {
+async function seed(app: LocalApp, page: Page, departureDate: string | null = '2027-01-16', policy = rule, saved?: GuideSource) {
   await app.reset()
   await clock(app, before)
   await page.clock.setFixedTime(new Date(before))
@@ -37,6 +37,7 @@ async function seed(app: LocalApp, page: Page, departureDate: string | null = '2
   const doc: Conversation = await app.request('/conversations', 'POST', { title: '本地预约演算',
     data: { schema: 1, days: [], draft: null, selectedDay: 2, messages: [], favorites: [] } })
   doc.data.trip = { destination: '杭州', summary: '两天各参观一次', generatedAt: '2026-12-01T00:00:00Z', departureDate }
+  if (saved) doc.data.bookingGuides = { 'visit-2': saved }
   const name = '固定测试博物馆'
   doc.data.days = [1, 2].map(day => ({ day, title: '第' + day + '天', subtitle: '测试', activities: [
     { id: 'visit-' + day, title: name, time: '13:00', duration: '约 60 分钟', description: '模拟行程', x: 0, y: 0,
@@ -51,6 +52,27 @@ async function seed(app: LocalApp, page: Page, departureDate: string | null = '2
 const entry = (page: Page) => page.getByRole('button', { name: '查看固定测试博物馆的预约攻略' })
 const guide = (page: Page) => page.getByRole('region', { name: '预约攻略' })
 const form = (page: Page) => page.getByRole('dialog', { name: '添加订票待办' })
+
+const pinned = {
+  query: { name: '固定测试博物馆', place_id: 'baidu:fixture-museum', visit_date: '2027-01-17' },
+  id: 'fixture', version: 1, checked_on: '2026-12-01', source_title: '固定测试公告', source_url: source,
+}
+
+test('放弃已改期且仍在编辑的草稿，立即恢复正式行程的历史依据', async ({ page, localApp }) => {
+  const read = await seed(localApp, page, undefined, rule.replace('version = 1', 'version = 2').replaceAll('20:00', '16:30'), pinned)
+  await page.getByRole('button', { name: '编辑当天行程' }).click()
+  await page.locator('#departure-date').fill('2027-01-18')
+  await expect.poll(async () => (await read()).data.draftBookingGuides?.['visit-2']?.version).toBe(2)
+  await page.locator('#time-visit-2').fill('14:00')
+  await page.getByRole('button', { name: '放弃修改' }).click()
+  await entry(page).click()
+  await expect(guide(page)).toContainText('历史依据 · 待复核')
+  await expect(guide(page)).not.toContainText('16:30')
+  await expect(guide(page).getByRole('button', { name: '添加订票提醒' })).toHaveCount(0)
+  const { data } = await read()
+  expect(data.draftBookingGuides).toBeUndefined()
+  expect(data.bookingGuides?.['visit-2']).toEqual(pinned)
+})
 
 for (const [width, height] of [[1440, 960], [960, 640], [390, 844]]) {
   test(`仅确认后写入第二天的提醒，来源与键盘回焦 ${width}×${height}`, async ({ page, localApp }, info) => {

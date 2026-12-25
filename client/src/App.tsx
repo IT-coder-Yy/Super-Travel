@@ -805,18 +805,15 @@ export default function App() {
     setApplying(true)
     try {
       await queueRef.current.catch(() => undefined)
-      if (dirtyRef.current) {
-        const next = followSelection({ ...dataRef.current, draft: null, draftTrip: null, draftCandidates: null })
+      if (dirtyRef.current || !trip) {
+        const next = followSelection({ ...dataRef.current, draft: null, draftTrip: null, draftCandidates: null, draftBookingGuides: undefined })
         if (next.draftBookingActions) next.draftBookingActions = []
         await persist(next); change(next, false)
-      } else if (trip) {
+      } else {
         if (!currentRef.current) throw new Error('会话尚未保存，请先保存后再放弃草稿。')
         const document = await discardTripDraft(currentRef.current)
         if (!isWorkspaceData(document.data)) throw new Error('返回内容无法显示，请重新打开此会话。')
         setDocument(document); change(followSelection(document.data), false)
-      } else {
-        const next = followSelection({ ...dataRef.current, draft: null, draftTrip: null, draftCandidates: null })
-        await persist(next); change(next, false)
       }
       setInvalidInputs({}); setPanel(null); notify('已放弃日程和候选草稿，正式内容未改变。')
     } catch (error) { setPlaceError(describeError(error)); notify(describeError(error), true) }
