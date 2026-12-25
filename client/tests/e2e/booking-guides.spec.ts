@@ -163,6 +163,7 @@ test('本地咨询给出出处，不改行程，不写预约', async ({ page, lo
 
 for (const [scenario, date, policy, display] of [
   ['无出发日', null, rule, '待补出发日期'],
+  ['限期公告缺日期', null, rule + 'valid_through = 2027-01-31\n', '请补充到访日期'],
   ['跨月', '2027-01-31', rule, '2027-01-25 20:00'],
   ['已过期', '2027-01-15', rule, '已过放票时刻'],
   ['当天放票', '2027-01-16', rule.replace('days = 7', 'days = 0'), '无法用整天提前量表示'],

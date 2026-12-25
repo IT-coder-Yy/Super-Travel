@@ -40,7 +40,7 @@ export type GuideSource = { query: GuideVisit; id?: string; version?: number; so
 export type GuideResult = GuideSource & {
   status: string; requirement: string; scope?: string; channel?: string; release?: string; admission?: string
   special?: string; refund?: string; release_days?: number; release_time?: string; admit_from?: string; admit_until?: string
-  options?: Record<string, string[]>
+  missing?: string[]; options?: Record<string, string[]>
 }
 export type GuideReceipt = { city: string; items: GuideSource[] }
 export type Message = { id: string; role: 'user' | 'assistant'; content: string; bookingGuides?: GuideReceipt }

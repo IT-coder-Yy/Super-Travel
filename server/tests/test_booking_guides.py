@@ -111,6 +111,9 @@ def test_ambiguous_alias_does_not_select_the_only_reviewed_record(catalog):
 
 def test_dates_conflicts_and_unknown_rules(catalog, monkeypatch):
     catalog(entry(rule=RULE + "valid_from = 2026-12-22\nvalid_through = 2027-01-17\n"))
+    undated, = lookup(VENUE)["results"]
+    assert undated["status"] == "ambiguous" and undated["missing"] == ["visit_date"]
+    assert undated["requirement"] == "待核实" and "release" not in undated
     rows = lookup(*(dict(VENUE, visit_date=d) for d in ("2026-12-21", "2026-12-22", "2027-01-17", "2027-01-18")))["results"]
     assert [r["status"] for r in rows] == ["out_of_range", "matched", "matched", "out_of_range"]
     assert "release" not in rows[-1]
@@ -211,6 +214,8 @@ def test_shipped_rules_stay_within_their_city_branch_and_season(monkeypatch):
 
 def test_closure_is_not_an_exemption_or_a_promise_to_reopen(monkeypatch):
     monkeypatch.setattr(guides, "_today", lambda: date(2026, 12, 24))
+    undated, = lookup({"name": "金沙遗址博物馆"}, city="成都")["results"]
+    assert undated["requirement"] == "待核实" and undated["missing"] == ["visit_date"]
     closed, later = lookup({"name": "金沙遗址博物馆", "visit_date": "2027-04-30"},
                            {"name": "金沙遗址博物馆", "visit_date": "2027-05-01"}, city="成都")["results"]
     assert closed["requirement"] == "暂停开放" and "release" not in closed

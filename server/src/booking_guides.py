@@ -149,6 +149,8 @@ def _lookup(guides, city, venue, today):
     visit = date.fromisoformat(venue.visit_date) if venue.visit_date else None
     states = [(_status(g.rule, today, visit), g) for g in candidates]
     active = [g for status, g in states if status == "matched"]
+    if not visit and any(g.rule.valid_through for g in active):
+        return {"status": "ambiguous", "missing": ["visit_date"]}
     if len(active) > 1:
         return {"status": "conflict"}
     status, guide = ("matched", active[0]) if active else states[0]

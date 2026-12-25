@@ -92,7 +92,7 @@ class GuideSession:
         for row in rows:
             name = row["query"]["name"]
             if row["status"] == "ambiguous":
-                labels = {"ticket": "票种", "branch": "馆区", "name": "场馆全名"}
+                labels = {"ticket": "票种", "branch": "馆区", "name": "场馆全名", "visit_date": "到访日期"}
                 fields = "、".join(labels[key] for key in row["missing"])
                 options = "、".join(v for values in row.get("options", {}).values() for v in values)
                 lines.append(f"{name}请补充{fields}" + (f"（{options}）" if options else "") + "。")

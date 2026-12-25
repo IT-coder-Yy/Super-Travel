@@ -393,3 +393,9 @@ def test_fixed_visit_cannot_be_silently_moved_for_admission(catalog):
         assert state["status"] == "needs_input" and "已固定" in state["content"] and "trip_result" not in state
         assert trip["days"][0]["activities"][0]["time"] == "09:00"
     asyncio.run(run())
+
+
+def test_time_limited_consultation_requests_visit_date(catalog):
+    catalog(entry(rule=RULE + "valid_through = 2027-01-31\n"))
+    reply_text = GuideSession().explicit({"city": "杭州", "venues": [{"name": "模拟园"}]})
+    assert "请补充到访日期" in reply_text

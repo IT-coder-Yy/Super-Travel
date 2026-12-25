@@ -54,7 +54,7 @@ function Rule({ row, saved }: { row?: GuideResult; saved?: GuideSource }) {
   </>
   if (row?.status !== 'matched') return <>
     <strong>预约待核实</strong>
-    <div>{pending[row?.status ?? 'unavailable']}。{Object.values(row?.options ?? {}).flat().join('、')}</div>
+    <div>{row?.missing?.includes('visit_date') ? '请补充到访日期以核对公告适用期' : pending[row?.status ?? 'unavailable']}。{Object.values(row?.options ?? {}).flat().join('、')}</div>
   </>
   return <>
     <strong>{row.requirement}</strong>
