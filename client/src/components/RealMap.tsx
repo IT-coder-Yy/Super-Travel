@@ -43,7 +43,7 @@ export function RealMap({ days, lodging, activities, selected, zoom, layers, onS
   const select = useRef(onSelect)
   const previousZoom = useRef(zoom)
   const moved = useRef(false)
-  const savedView = useRef<{ center: L.LatLng; zoom: number } | null>(null)
+  const savedView = useRef<{ key: string; center: L.LatLng; zoom: number } | null>(null)
   const [status, setStatus] = useState<TileStatus>('loading')
   select.current = onSelect
   const points: { id: string | null; title: string; place?: Place }[] = lodging ? [...activities, { id: null, title: lodging.name, place: lodging }] : activities
@@ -54,9 +54,10 @@ export function RealMap({ days, lodging, activities, selected, zoom, layers, onS
   // 同坐标只错开图标，地理坐标和行程数据保持不变。
   const stayOffset = showTrip && lodging && activities.some(({ place }) =>
     place?.latitude === lodging.latitude && place.longitude === lodging.longitude) ? markerSize + 6 : 0
-  const view = useRef({ area, position, showTrip, stayOffset })
-  view.current = { area, position, showTrip, stayOffset }
   const boundsKey = showTrip ? area.map(activity => `${activity.id}:${activity.place!.latitude}:${activity.place!.longitude}`).join('|') : ''
+  const viewport = { area, position, showTrip, stayOffset, key: `${fitKey}:${boundsKey}` }
+  const view = useRef(viewport)
+  view.current = viewport
 
   function padding(offset = view.current.stayOffset) {
     const size = map.current!.getSize()
@@ -77,11 +78,12 @@ export function RealMap({ days, lodging, activities, selected, zoom, layers, onS
   function fit() {
     const instance = map.current
     if (!instance) return
-    // 工作台重新显示时，沿用手动调整过的视角，直到地图首次完成布局。
-    if (savedView.current) {
+    // 隐藏期间切日、换地点或重置过地图时，按新行程取景。
+    if (savedView.current?.key === view.current.key) {
       instance.setView(savedView.current.center, savedView.current.zoom, { animate: false })
       return
     }
+    savedView.current = null
     const { area, position, showTrip } = view.current
     if (showTrip && area.length) {
       const points = area.map(activity => L.latLng(activity.place!.latitude, activity.place!.longitude))
@@ -115,7 +117,7 @@ export function RealMap({ days, lodging, activities, selected, zoom, layers, onS
     observer.observe(companion)
     return () => {
       observer.disconnect()
-      if (moved.current) savedView.current = { center: instance.getCenter(), zoom: instance.getZoom() }
+      if (moved.current) savedView.current = { key: view.current.key, center: instance.getCenter(), zoom: instance.getZoom() }
       instance.remove()
       map.current = null; markers.current = null
     }

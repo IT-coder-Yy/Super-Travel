@@ -11,7 +11,7 @@ import { Photo, PHOTO, PHOTO_TWO } from './components/Photo'
 import { PlacePhotos } from './components/PlacePhotos'
 import { useAppUpdate } from './hooks/useAppUpdate'
 import { useActivityDrag } from './hooks/useActivityDrag'
-import { Activity as Workbench, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Activity as ReactActivity, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, Check, CirclePlay, ChevronRight, Clock3, Download, FolderOpen, BookmarkPlus, GripVertical, Heart, History, Image as ImageIcon, Layers, Lightbulb, LoaderCircle, LocateFixed, Map, MapPin, MapPinned, MessageCircle, Minus, Navigation, Pencil, Plus, RotateCcw, Save, Send, Settings, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react'
 import { ApiError, exportTrip, addTripCandidate, deleteTripCandidate, discardTripDraft, insertTripCandidate, parkTripActivity, applyTripDraft, cancelAgent, createConversation, deleteTripActivity, listConversations, moveTripActivity, readConversation, resolveTripPlace, restorePreviousTrip, selectDayRoute, selectTripPlace, selectTripRoute, setTripLodging, setTripLegTransport, setTripTransport, sendAgentMessage } from './api'
 import { cancelUpdate, chooseDataDirectory, getAppVersion, onBeforeClose } from './desktop'
@@ -1103,7 +1103,7 @@ export default function App() {
     onReturn={() => { if (homeTicket) { setHomeTicket(null); returnToHomeBooking(homeTicket) } }}
     blocked={!ready || saving || dirty || applying || !!recovering || !!locating || agentWorking || sending || placeFlow} />
   // Activity 保留工作台 DOM 和输入，隐藏时清理子组件的地图、预约时钟及查询。
-  return <><Workbench mode={replay === 'playing' ? 'hidden' : 'visible'}><div className="app-shell">
+  return <><ReactActivity mode={replay === 'playing' ? 'hidden' : 'visible'}><div className="app-shell">
     <aside className="sidebar" aria-label="主导航">
       <button className="brand-mark" aria-label="返回地图首页" onClick={() => { setPanel(null); setView('map'); switchMap(false) }}><img src={appIcon} width={42} height={42} alt="" /></button>
       <nav>
@@ -1139,9 +1139,11 @@ export default function App() {
             <button className="text-button" onClick={() => openHomeBooking(openingHome.ticket, 'discard')}>放弃输入并打开</button></div></> : <p role="status">正在打开行程…</p>}</div>
       </Dialog>}
       <main data-view={narrow ? activeView : undefined} className={`workspace ${isExample ? '' : 'workspace--real'} ${day ? '' : 'workspace--empty'}`}>
-        {mapVisible && (exampleMap ? <MapCanvas activities={visibleActivities} selected={selectedActivity?.id ?? ''} zoom={zoom} layers={layers} onSelect={selectPlace} />
-          : <RealMap days={days} lodging={stay?.place} activities={visibleActivities} selected={selectedActivity?.id ?? ''} zoom={zoom} layers={layers} onSelect={selectPlace}
-            position={position} showTrip={showTrip} fitKey={showTrip ? `${current?.id}-${workspace.selectedDay}-${mapReset}` : `home-${mapReset}`} />)}
+        <ReactActivity mode={mapVisible ? 'visible' : 'hidden'}>
+          {exampleMap ? <MapCanvas activities={visibleActivities} selected={selectedActivity?.id ?? ''} zoom={zoom} layers={layers} onSelect={selectPlace} />
+            : <RealMap days={days} lodging={stay?.place} activities={visibleActivities} selected={selectedActivity?.id ?? ''} zoom={zoom} layers={layers} onSelect={selectPlace}
+              position={position} showTrip={showTrip} fitKey={showTrip ? `${current?.id}-${workspace.selectedDay}-${mapReset}` : `home-${mapReset}`} />}
+        </ReactActivity>
         {(days.length > 0 || !chatOpen && !workspace.agentPending && (!workspace.agent || workspace.agent.status === 'idle')) && <section className="intro" aria-label="旅行概览">{isExample ? <><p className="location-line">HANGZHOU <span>· 杭州</span></p><h1>在湖山之间，<br />留一点空白。</h1><p className="intro-description">三天两晚，把日子过慢一些。</p></> : <>{!day && <p className="location-line"><MapPin size={15} />{position ? '我的位置' : '北京 · 默认视角'}</p>}<h1>{trip ? `${trip.destination}，慢慢走。` : '下一站，想去哪里？'}</h1><p className="intro-description">{trip ? <>{hasDraft ? '草稿概览' : '正式概览'}：{tripOverview(days)}{trip.departureDate && ` · ${trip.departureDate} 出发`}</> : '告诉旅伴目的地、天数和偏好，开始一段自己的旅程。'}</p></>}</section>}
         {days.length > 0 && <div className="day-tabs" role="tablist" aria-label="行程日期">{[0, ...days.map(item => item.day)].map(value => <button key={value} role="tab" aria-selected={workspace.selectedDay === value} className={workspace.selectedDay === value ? 'selected' : ''} onClick={() => selectDay(value)}>{value === 0 ? '全部' : `第 ${value} 天`}</button>)}</div>}
         {narrow && activeView === 'trip' && !day && <div className="empty-state">
@@ -1328,7 +1330,7 @@ export default function App() {
         {!bookingEditor && editorRecovery}
       </>}
       <p className="muted-note">{isExample ? '照片为西湖风景参考，地图位置仅供界面演示，不作为导航或预订依据。' : '时间安排为旅行建议。地图用于查看地点，出行前请确认开放、预约和交通情况。'}</p><button className="secondary-button" onClick={() => favorite(selectedActivity.id)}><Heart size={17} />{workspace.favorites.includes(selectedActivity.id) ? '取消收藏' : '收藏这个地方'}</button></div></Dialog>}
-  </div></Workbench>
+  </div></ReactActivity>
     {replay === 'waiting' && <Dialog title="正在等待行程保存" onClose={() => setReplay(null)}>
       <p className="edit-content">保存成功后打开示例。关闭此窗口可留在工作台。</p>
     </Dialog>}
