@@ -422,6 +422,52 @@ def test_shipped_guide_constraints_at_submission(monkeypatch, city, name, depart
         assert (stop["id"] in guides.references) == (name != "金沙遗址博物馆")
 
 
+@pytest.mark.parametrize("request_text,change,allowed", [
+    ("只把良渚博物院调整到下午", "move", False),
+    ("调整固定行程，只调整良渚博物院", "move", False),
+    ("只把良渚博物院调整到下午", "remove", False),
+    ("不要调整灵隐寺，只改良渚博物院", "move", False),
+    ("灵隐寺提前预约，良渚博物院调到下午", "move", False),
+    ("取消灵隐寺的预约", "remove", False),
+    ("删除灵隐寺的门票", "remove", False),
+    ("删除灵隐寺", "move", False),
+    ("把灵隐寺改到13:00", "move", True),
+    ("把灵隐寺调到13:00", "move", True),
+    ("把第一天第一个活动的时间改到13:00", "move", True),
+    ("把第一天最后一站改到13:00", "move", True),
+    ("删除灵隐寺", "remove", True),
+    ("调整固定行程，保持身份，跨日", "cross-day", True),
+])
+def test_fixed_change_requires_the_right_target_and_action(monkeypatch, request_text, change, allowed):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    trip = existing_trip()
+    for day, name in zip(trip["days"], ("灵隐寺", "良渚博物院")):
+        stop = day["activities"][0]
+        stop["title"] = stop["place"]["name"] = name
+    first = trip["days"][0]["activities"][0]
+    first["fixedStart"] = True
+    planned = submission(trip, identifiers=True)
+    one, two = planned["days"]
+    if change == "remove":
+        one["activities"].clear()
+    elif change == "cross-day":
+        one["activities"], two["activities"] = two["activities"], one["activities"]
+    else:
+        one["activities"][0]["time"] = "13:00"
+
+    async def run():
+        model = FakeModel([trip_route(days=2)], lambda _: reply(name="submit_trip", arguments=planned))
+        session, _ = session_for(model, Maps(names=[]))
+        await session.chat(request_text, trip_context=trip)
+        state = await finish(session)
+        if allowed:
+            assert state["status"] == "completed", state
+        else:
+            assert state["status"] == "needs_input" and "已固定" in state["content"] and "trip_result" not in state
+        assert first["time"] == "09:00"
+    asyncio.run(run())
+
+
 def test_time_limited_consultation_requests_visit_date(catalog):
     catalog(entry(rule=RULE + "valid_through = 2027-01-31\n"))
     reply_text = GuideSession().explicit({"city": "杭州", "venues": [{"name": "模拟园"}]})

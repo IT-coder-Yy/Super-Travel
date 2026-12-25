@@ -32,6 +32,26 @@ def _hint(row):
     return {**row["query"], **{key: row[key] for key in ("requirement", "admit_from", "admit_until") if key in row}}
 
 
+def _fixed_change_requested(request, stop, day, index, *, removing):
+    numbers = "零一二三四五六七八"
+    number = day["day"]
+    ordinal = rf"第[{index}{numbers[index]}](?:站|个活动)"
+    if index == len(day["activities"]):
+        ordinal += "|最后一站|末站|末项"
+    position = rf"第[{number}{numbers[number]}][天日](?:{ordinal})"
+    target = rf"(?:{re.escape(stop['title'])}|{position})"
+    action = r"删除|删掉|移除|取消|去掉" if removing else r"调整|[改调挪移][到至为成]|改个?时|推迟|延后|提前"
+    for clause in re.split(r"[，,。；;！!？?\n]", request):
+        if re.search(r"不|别|禁止|保留|备注|费用|时长|提醒|门票|提前预约", clause) or (removing and "预约" in clause):
+            continue
+        if (not removing and re.fullmatch(r"(?:请|帮我)?调整固定(?:行程|安排|活动)", clause.strip())
+                and not re.search(r"只|仅|不|别|保留|第", request)):
+            return True
+        if re.search(rf"(?:{action})(?:一下)?{target}|{target}(?:的?(?:开始时间|时间|预约))?(?:{action})", clause):
+            return True
+    return False
+
+
 class GuideSession:
     def __init__(self, city=None, departure=None, stats=None):
         self.city = city
@@ -109,22 +129,20 @@ class GuideSession:
         rows = self.query(self.city, visits.values())
         free_only = re.search(r"(?<!不)(?:只|仅)(?:去|选|安排|要|看|玩|考虑)(?:明确)?(?:免|无须|无需|不用|不需要)(?:提前)?预约", request)
         no_museums = re.search(r"(?:不去|不想去|不安排|不要|避开|排除)(?:任何|所有)?博物馆", request)
-        # Guard fixed stops affected by the new constraints. An unrelated user-requested
-        # reschedule still follows the existing draft and ticket coordination flow.
-        fixed = {}
+        starts = {stop["id"]: (day["day"], stop["time"]) for day in days for stop in day["activities"]}
         for day in previous or []:
-            for stop in day["activities"]:
-                if stop.get("fixedStart"):
-                    old = self.cache.get(_venue(stop.get("place"), self.departure, day["day"]), {})
-                    if free_only or no_museums or old.get("admit_from") or old.get("admit_until") or old.get("requirement") == "暂停开放":
-                        fixed[stop["id"]] = (day["day"], stop["time"])
+            for index, stop in enumerate(day["activities"], 1):
+                if not stop.get("fixedStart") or starts.get(stop["id"]) == (day["day"], stop["time"]):
+                    continue
+                removing = stop["id"] not in starts
+                if not _fixed_change_requested(request, stop, day, index, removing=removing):
+                    action = "移除" if removing else "调整"
+                    raise GuideConflict(f"{stop['title']}已固定时间，请先确认是否{action}。")
         selected = {}
         for day in days:
             for stop in day["activities"]:
                 key, name, time = stop["id"], stop["title"], stop["time"]
                 row = rows.get(visits.get(key), {})
-                if key in fixed and fixed.pop(key) != (day["day"], time):
-                    raise GuideConflict(f"{name}已固定时间，请先确认是否调整。")
                 if no_museums and any(re.search(r"博物[馆院]", label) for label in (
                         name, (stop.get("place") or {}).get("name", ""), row.get("name", ""))):
                     raise GuideConflict(f"{name}与不去博物馆的要求冲突，请换一个地点。")
@@ -138,8 +156,6 @@ class GuideSession:
                     raise GuideConflict(f"{name}的入园时段在 {end} 前，与 {time} 冲突，请确认是否调整。")
                 if row.get("status") == "matched":
                     selected[key] = _reference(row)
-        if fixed:
-            raise GuideConflict("新安排遗漏了已固定时间的活动，请先确认能否移除。")
         self.references = selected
 
 
