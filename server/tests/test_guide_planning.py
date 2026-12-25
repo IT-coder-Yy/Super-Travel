@@ -10,7 +10,7 @@ import pytest
 
 from supertravel_server import booking_guides
 from supertravel_server.agent_service import SendMessage
-from supertravel_server.guide_planning import GuideSession
+from supertravel_server.guide_planning import GuideConflict, GuideSession
 from .test_agents import FakeModel, FakeTools, execute_weather, finish, reply, route, session_for
 from .test_booking_actions import stage, ticket
 from .test_booking_guides import RULE, catalog, entry
@@ -393,6 +393,33 @@ def test_fixed_visit_cannot_be_silently_moved_for_admission(catalog):
         assert state["status"] == "needs_input" and "已固定" in state["content"] and "trip_result" not in state
         assert trip["days"][0]["activities"][0]["time"] == "09:00"
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("city,name,departure,time,request_text,reason", [
+    ("北京", "国博", None, "09:00", "不去博物馆", "博物馆"),
+    ("北京", "故宫", None, "09:00", "只去不需要提前预约的景点", "免预约"),
+    ("北京", "故宫", None, "09:00", "仅安排无需提前预约的景点", "免预约"),
+    ("北京", "故宫", None, "09:00", "不只去不需要提前预约的景点", ""),
+    ("成都", "金沙遗址博物馆", None, "09:00", "去金沙", ""),
+    ("成都", "金沙遗址博物馆", "2027-03-01", "09:00", "去金沙", "暂停开放"),
+    ("敦煌", "莫高窟", "2027-02-10", "15:09", "去莫高窟", ""),
+    ("敦煌", "莫高窟", "2027-02-10", "15:10", "去莫高窟", "15:10"),
+    ("敦煌", "莫高窟", "2027-02-10", "16:30", "去莫高窟", "15:10"),
+])
+def test_shipped_guide_constraints_at_submission(monkeypatch, city, name, departure, time, request_text, reason):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    stop["title"] = stop["place"]["name"] = name
+    stop["time"] = time
+    guides = GuideSession(city, departure)
+    if reason:
+        with pytest.raises(GuideConflict, match=reason):
+            guides.check(days, request_text, None)
+        assert not guides.references
+    else:
+        guides.check(days, request_text, None)
+        assert (stop["id"] in guides.references) == (name != "金沙遗址博物馆")
 
 
 def test_time_limited_consultation_requests_visit_date(catalog):
