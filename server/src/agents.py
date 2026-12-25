@@ -903,7 +903,7 @@ class AgentSession:
             current_run = {key: state[key] for key in ("run_id", "status", "tool_calls", "replans")}
             current_run.update(total_steps=len(state["plan"]), completed_steps=len(state["results"]))
         context = {"request": text, "current_run": current_run, "execution_failure": failure,
-                   "current_trip": {key: value for key, value in trip_context.items() if key != "candidates"} if trip_context else None,
+                   "current_trip": {key: value for key, value in trip_context.items() if key not in ("candidates", "guide_queries")} if trip_context else None,
                    "current_candidates": trip_context.get("candidates", []) if trip_context else []}
         if planning_feedback is not None:
             context["planning_feedback"] = planning_feedback
@@ -1110,7 +1110,7 @@ class AgentSession:
             same_city = trip and metadata.get("destination", "").removesuffix("市") == trip.destination.removesuffix("市")
             candidate_snapshot = deepcopy(existing.get("candidates", []))
             departure = metadata.get("departureDate") if same_city else trip and _explicit_departure(request, history, trip.destination)
-            guides = GuideSession(trip and trip.destination, departure, self._state)
+            guides = GuideSession(trip and trip.destination, departure, self._state, saved=existing.get("guide_queries") if same_city else None)
             research = TripResearch(_ResearchTools(self.tools, self._state), trip.destination, existing.get("days") if same_city else None,
                                     map_provider=trip.map_provider, existing_candidates=candidate_snapshot, default_mode=trip.transport_mode) if trip else None
             if not booking_only and not tools and not (research and (research.places or research.candidates)):
@@ -1226,7 +1226,7 @@ class AgentSession:
             # Keep full search evidence for the final receipt without resending it on every scheduling turn.
             context["completed_steps"] = [{"step": r["step"], "content": r["content"]} for r in results]
             context.update(is_final_step=final, remaining_tool_calls=self._tool_limit - self._state["tool_calls"],
-                           trip_request=trip.model_dump(), available_places=_place_options(research.places.values()), available_routes=list(research.routes.values()), current_trip={key: value for key, value in trip_context.items() if key != "candidates"} if trip_context else None,
+                           trip_request=trip.model_dump(), available_places=_place_options(research.places.values()), available_routes=list(research.routes.values()), current_trip={key: value for key, value in trip_context.items() if key not in ("candidates", "guide_queries")} if trip_context else None,
                            current_candidates=[{**{key: item[key] for key in ("id", "destination", "title", "duration", "description")},
                                                 "place": _place_options([item["place"]])[0], **({"cost": item["cost"]} if "cost" in item else {})}
                                                for item in (trip_context or {}).get("candidates", [])], conversation=(history or [])[-8:])
@@ -1243,7 +1243,7 @@ class AgentSession:
         while True:
             self._check(run_id)
             if research:
-                hints = guides.hints([*research.places.values(), *candidates], trip.days)
+                hints = guides.hints([*research.places.values(), *candidates], trip.days, request)
                 if hints != context.get("booking_guides"):
                     context["booking_guides"] = hints
                     messages[1]["content"] = json.dumps(context, ensure_ascii=False)

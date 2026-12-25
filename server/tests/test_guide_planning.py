@@ -468,7 +468,76 @@ def test_fixed_change_requires_the_right_target_and_action(monkeypatch, request_
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("request_text,explicit", [
+    ("去上海博物馆东馆", {"place_id": PLACE_ID}), ("就选东馆", {"place_id": PLACE_ID}),
+    ("去上海博物馆（东馆）", None), ("上海博物馆，选东馆", None), ("上海博物馆只去东馆", None),
+    ("请安排东馆", {"place_id": PLACE_ID}), ("只去东馆", {}),
+])
+def test_confirmed_branch_reaches_schedule_and_survives_date_and_chat_edits(app, monkeypatch, request_text, explicit):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    name = "上海博物馆"
+    steps = [reply(name="search_trip_places", arguments={"query": name})]
+    if explicit is not None:
+        steps.append(ask(name, "上海", branch="东馆", **explicit))
+    plan = submitted()
+    steps.extend([reply(name="submit_trip", arguments=plan)] * 2)
+    model = FakeModel([trip_route(destination="上海")] * 2, lambda _: steps.pop(0))
+    with TestClient(app) as client:
+        app.state.agents.tools = Maps({"structuredContent": {"results": [dict(BAIDU_POI, name=name, city="上海市")]}})
+        doc = chat_trip(client, create(client, real=False), model, request_text)
+        data = doc["data"]
+        key = data["days"][0]["activities"][0]["id"]
+        source = data["bookingGuides"][key]
+        query = {"name": name, "place_id": PLACE_ID, "branch": "东馆"}
+        assert source["id"] == "sh-museum-east" and source["query"] == query
+        hints = json.loads(model.executor_calls[-1][1]["content"])["booking_guides"]
+        assert hints == [{**query, "requirement": "部分需要"}]
+        assert data["agent"]["guide_lookups"] == 2
+        dated = save(client, doc, {**data, "draft": data["days"], "draftTrip": {**data["trip"], "departureDate": "2027-01-16"}}).json()
+        expected = {**query, "visit_date": "2027-01-16"}
+        assert dated["data"]["draftBookingGuides"][key]["query"] == expected
+        edited = chat_trip(client, dated, model, "保留原有安排")
+        assert edited["data"]["draftBookingGuides"][key]["query"] == expected
+        assert "shanghaimuseum.net" not in json.dumps(model.planner_calls + model.executor_calls)
+
+
+@pytest.mark.parametrize("request_text,same_place", [
+    ("安排上海博物馆", True), ("上海博物馆，不选东馆", True), ("选东馆", False),
+    ("不要去上海博物馆东馆", True), ("上海博物馆东馆不要去", True),
+    ("不打算去上海博物馆东馆", True),
+    ("上海博物馆东馆和人民广场馆都看看", True), ("去上海博物馆，另去自然博物馆东馆", True),
+])
+def test_branch_lookup_does_not_choose_an_unconfirmed_or_different_place(monkeypatch, request_text, same_place):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    stop["title"] = stop["place"]["name"] = name = "上海博物馆"
+    guides = GuideSession("上海")
+    guides.hints([stop["place"]], 1)
+    place_id = stop["place"]["id"] if same_place else "baidu:other"
+    guides.explicit({"city": "上海", "venues": [{"name": name, "branch": "东馆", "place_id": place_id}]})
+    guides.check(days, request_text, None)
+    assert not guides.references
+
+
 def test_time_limited_consultation_requests_visit_date(catalog):
     catalog(entry(rule=RULE + "valid_through = 2027-01-31\n"))
     reply_text = GuideSession().explicit({"city": "杭州", "venues": [{"name": "模拟园"}]})
     assert "请补充到访日期" in reply_text
+
+
+@pytest.mark.parametrize("request_text,expected", [
+    ("上海博物馆，选东馆", 1), ("上海博物馆改到下午", 1),
+    ("上海博物馆，改去人民广场馆", 0), ("上海博物馆（人民广场馆）", 0), ("不去东馆", 0),
+    ("不要去东馆", 0), ("东馆不要去", 0), ("不去自然博物馆", 1),
+])
+def test_saved_branch_is_scoped_to_the_confirmed_visit(monkeypatch, request_text, expected):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    stop["title"] = stop["place"]["name"] = name = "上海博物馆"
+    query = {"name": name, "place_id": stop["place"]["id"], "branch": "东馆"}
+    guides = GuideSession("上海", saved={stop["id"]: query})
+    assert len(guides.hints([stop["place"]], 1, request_text)) == expected
+    guides.check(days, request_text, days)
+    assert len(guides.references) == expected

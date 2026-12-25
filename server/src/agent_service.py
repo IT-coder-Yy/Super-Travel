@@ -344,6 +344,10 @@ class AgentService:
             trip_context = {"days": data["draft"] if data.get("draft") is not None else data.get("days"), "trip": meta} if meta else None
             if trip_context:
                 from supertravel_server.candidates import active_candidates
+                refs = data.get("draftBookingGuides", data.get("bookingGuides", {}))
+                branches = {key: ref["query"] for key, ref in refs.items() if ref["query"].get("branch")}
+                if branches:
+                    trip_context["guide_queries"] = branches
                 pool = active_candidates(data)
                 if pool:
                     trip_context["candidates"] = pool
