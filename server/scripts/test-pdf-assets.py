@@ -122,7 +122,9 @@ class AssetsTests(unittest.TestCase):
             freeze.assert_not_called()
             with patch("sys.argv", ["build-sidecar.py", "--allow-missing-pdf-assets"]):
                 builder.main()
-            self.assertNotIn("--add-data", freeze.call_args.args[0])
+            command = freeze.call_args.args[0]
+            data = [value for flag, value in zip(command, command[1:]) if flag == "--add-data"]
+            self.assertEqual(data, [f"{self.root / 'server/src/booking_guides.toml'}{os.pathsep}supertravel_server"])
             self.assertEqual((self.root / "client/src-tauri/binaries/supertravel-backend-x86_64-pc-windows-msvc.exe").read_bytes(), b"test sidecar")
 
     def test_freeze_resolves_flat_source_package_and_bundles_resources(self):
@@ -143,6 +145,7 @@ class AssetsTests(unittest.TestCase):
             self.assertEqual((package_root / "supertravel_server/app.py").read_text(), "# app.py")
             self.assertEqual(Path(command[-1]), package_root / "supertravel_server/main.py")
             self.assertIn(f"{font}{os.pathsep}supertravel_server/assets/fonts", command)
+            self.assertIn(f"{source / 'booking_guides.toml'}{os.pathsep}supertravel_server", command)
             self.assertEqual(kwargs["cwd"], self.root)
         with patch.object(builder, "ROOT", self.root), patch.object(builder.subprocess, "run", side_effect=freeze):
             builder.freeze(self.root / "build", [font], self.root / "dist")
