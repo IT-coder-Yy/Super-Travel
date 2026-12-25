@@ -193,6 +193,7 @@ id = "cd-panda-base"
 version = 2
 city = "成都"
 name = "成都大熊猫繁育研究基地"
+default_ticket = "普通日票"
 
 [guide.rule]
 requirement = "部分需要"
@@ -392,6 +393,7 @@ version = 1
 city = "北京"
 name = "故宫博物院"
 aliases = ["故宫", "北京故宫"]
+default_ticket = "普通散客"
 
 [guide.rule]
 requirement = "必须预约"

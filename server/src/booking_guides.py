@@ -78,6 +78,7 @@ class Guide(StrictModel):
     place_ids: list[PlaceID] = []
     branch: Name | None = None
     ticket: Name | None = None
+    default_ticket: Name | None = None  # Exact label for a guide that also accepts no ticket.
     rule: Rule | None = None  # A named venue awaiting review cannot assert a policy.
 
 
@@ -126,7 +127,7 @@ def _lookup(guides, city, venue, today):
     possible = [g for g in identified or guides if g.city == city
                 and (identified or not venue.place_id or not g.place_ids)
                 and (not venue.branch or g.branch == venue.branch)
-                and (not venue.ticket or g.ticket == venue.ticket)]
+                and (not venue.ticket or (g.ticket or g.default_ticket) == venue.ticket)]
     name = venue.name.replace("（", "(").replace("）", ")")
     qualified = [g for g in possible if g.branch and (
         name == f"{g.name}({g.branch})" or (name in g.aliases and g.branch in name)

@@ -223,6 +223,20 @@ def test_closure_is_not_an_exemption_or_a_promise_to_reopen(monkeypatch):
     assert later["status"] == "out_of_range" and later["requirement"] == "待核实"
 
 
+@pytest.mark.parametrize("city,name,ticket", [
+    ("北京", "故宫", "普通散客"), ("成都", "成都大熊猫繁育研究基地", "普通日票"),
+])
+def test_verified_default_ticket_is_optional_and_exact(monkeypatch, city, name, ticket):
+    monkeypatch.setattr(guides, "_today", lambda: date(2026, 12, 24))
+    default, explicit, *others = lookup(
+        {"name": name}, *({"name": name, "ticket": t} for t in (ticket, "学生票", "团体票", ticket + "团体票")),
+        city=city,
+    )["results"]
+    assert explicit["status"] == "matched" and explicit["id"] == default["id"]
+    assert explicit["requirement"] == default["requirement"]
+    assert all(row["status"] == "not_found" and "source_url" not in row for row in others)
+
+
 def test_only_the_verified_ticket_and_branch_can_match(monkeypatch):
     monkeypatch.setattr(guides, "_today", lambda: date(2026, 12, 24))
     unspecified, school, adult, front, back = lookup(
