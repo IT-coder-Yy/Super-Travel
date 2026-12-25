@@ -1,25 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Copy, Images, ZoomIn } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Images, ZoomIn } from 'lucide-react'
 import { previewPlacePhoto, queryPlacePhotos } from '../api'
 import type { Place, PlacePhoto } from '../types'
 import { Dialog } from './Dialog'
+import { CopySource } from './CopySource'
 
 // Only successfully decoded, reviewed thumbnails are reused, in this window only.
 const cache = new Map<string, string>()
 
 function Credit({ photo }: { photo: PlacePhoto }) {
-  const [feedback, setFeedback] = useState('')
   return <div className="photo-credit">
     <strong>{photo.caption}</strong>
     <span>{photo.author} ·{' '}
       <a href={photo.source_url} target="_blank" rel="noopener noreferrer">原作品</a> ·{' '}
       <a href={photo.license_url} target="_blank" rel="noopener noreferrer">{photo.license}</a></span>
     <span>核查于 {photo.checked_on} · 原图等比缩略</span>
-    <button type="button" className="text-button" onClick={async () => {
-      try { await navigator.clipboard.writeText(photo.source_url); setFeedback('已复制照片出处') }
-      catch { setFeedback('请手动复制 ' + photo.source_url) }
-    }}><Copy size={13} />复制照片出处</button>
-    <span role="status">{feedback}</span>
+    <CopySource key={photo.source_url} url={photo.source_url} photo />
   </div>
 }
 

@@ -222,6 +222,19 @@ test('地图详情跨越桌面和窄屏布局，关闭后回到当前可见入�
   }
 })
 
+test('剪贴板不可用时，照片和攻略分别显示自己的出处供手动复制', async ({ page, localApp }) => {
+  await start(page, localApp)
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await entry(page).tap()
+  await button(page, '查看实景').tap()
+  for (const [name, selector] of [['复制照片出处', '.photo-credit'], ['复制出处', '.guide-source']]) {
+    const section = page.locator(selector)
+    await button(page, name).tap()
+    const url = await section.getByRole('link').first().getAttribute('href')
+    await expect(section.getByRole('status')).toHaveText('请手动复制 ' + url)
+  }
+})
+
 test('放大到上限后切到对话再返回，地图比例和缩放按钮一致', async ({ page, localApp }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await start(page, localApp)

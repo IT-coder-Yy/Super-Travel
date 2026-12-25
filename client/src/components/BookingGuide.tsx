@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { BookOpen, Copy, ExternalLink } from 'lucide-react'
+import { BookOpen, ExternalLink } from 'lucide-react'
 import { queryBookingGuides } from '../api'
 import type { Activity, GuideReceipt, GuideResult, GuideSource, GuideVisit } from '../types'
 import type { BookingSuggestion } from './BookingEditor'
+import { CopySource } from './CopySource'
 
 const pending: Record<string, string> = {
   ambiguous: '请核对场馆、馆区或票种', conflict: '当地公告有冲突', unavailable: '本地攻略暂不可用',
@@ -26,18 +27,13 @@ function useGuides(city: string, venues: GuideVisit[]) {
 }
 
 export function Source({ source, offline }: { source: Omit<GuideSource, 'query'>; offline?: boolean }) {
-  const [feedback, setFeedback] = useState('')
   const url = source.source_url
   if (!url?.startsWith('https://')) return null
   return <div className="guide-source">
     <span>核查于 {source.checked_on} · 版本 {source.version}</span>
     {offline ? <span>{source.source_title}</span>
       : <a href={url} target="_blank" rel="noopener noreferrer">{source.source_title} <ExternalLink size={13} /></a>}
-    <button type="button" className="text-button" onClick={async () => {
-      try { await navigator.clipboard.writeText(url); setFeedback('已复制') }
-      catch { setFeedback('请手动复制 ' + url) }
-    }}><Copy size={14} />复制出处</button>
-    <span role="status">{feedback}</span>
+    <CopySource key={url} url={url} />
   </div>
 }
 
