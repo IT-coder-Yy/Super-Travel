@@ -13,6 +13,8 @@ class GuideConflict(Exception):
 
 _NUMBERS = "零一二三四五六七八"
 _DAY = re.compile(r"第\s*([1-7一二三四五六七])\s*[天日]|(首日|次日|\d{4}-\d\d-\d\d)")
+_ACTION = r"(?:去|选择?|安排|考虑|看|玩|逛|参观)"
+_EXCLUDE = rf"(?:(?:不(?:想|要)?|别)(?:给我)?{_ACTION}|不要|避开|排除)"
 _TICKET = re.compile(r"(?:学生|儿童|成人|老人|老年|团体|优待|优惠|普通日)票|普通散客")
 
 
@@ -37,6 +39,16 @@ def _day_request(request, day, departure, *, require_day=False):
         elif not require_day and (current or not _TICKET.search(part)):
             parts.append(part)
     return "，".join(parts)
+
+
+def _exclusions(request):
+    # “别只去免预约景点” removes a restriction. “不去需要预约的景点” adds one.
+    text = re.sub(r"(?:不(?:要|想|是|用|必|能)?|别|无需|无须|并非)(?:只|仅|避开|排除)", "", request)
+    required = r"(?:必须要?|需要?|要|得)(?:提前)?预约"
+    exempt = r"(?:(?:免|无须|无需|不用|不必|不需要?|不要求)(?:提前)?预约|不(?:提前)?预约也(?:能|可以)进)"
+    free_only = re.search(rf"(?:只|仅)(?:想)?(?:{_ACTION}|要)(?:明确)?{exempt}"
+                          rf"|{_EXCLUDE}(?:任何|所有)?{required}|(?:^|，){required}的(?:景点|地方|场馆)?{_EXCLUDE}", text)
+    return free_only, re.search(rf"{_EXCLUDE}(?:任何|所有)?博物馆", text)
 
 
 def _venue(place, departure, day):
@@ -205,8 +217,6 @@ class GuideSession:
     def check(self, days, request, previous):
         visits = _visits(days, self.departure, self._prior_branches(request))
         rows = self._match(visits.values(), request)
-        free_only = re.search(r"(?<!不)(?:只|仅)(?:去|选|安排|要|看|玩|考虑)(?:明确)?(?:免|无须|无需|不用|不需要)(?:提前)?预约", request)
-        no_museums = re.search(r"(?:不去|不想去|不安排|不要|避开|排除)(?:任何|所有)?博物馆", request)
         starts = {stop["id"]: (day["day"], stop["time"]) for day in days for stop in day["activities"]}
         titles = Counter(stop["title"] for day in previous or [] for stop in day["activities"])
         for day in previous or []:
@@ -220,6 +230,7 @@ class GuideSession:
                     raise GuideConflict(f"{stop['title']}已固定时间，请先确认是否{action}。")
         selected = {}
         for day in days:
+            free_only, no_museums = _exclusions(_day_request(request, day["day"], self.departure))
             for stop in day["activities"]:
                 key, name, time = stop["id"], stop["title"], stop["time"]
                 row = rows.get(visits.get(key), {})
