@@ -826,3 +826,15 @@ def test_saved_branch_is_scoped_to_the_confirmed_visit(monkeypatch, request_text
     assert len(guides.hints([stop["place"]], 1, request_text)) == expected
     guides.check(days, request_text, days)
     assert len(guides.references) == expected
+
+
+@pytest.mark.parametrize("wording", ["全程不去博物馆", "全程只去免预约景点"])
+def test_global_rule_after_day_heading_still_applies_to_day_two(monkeypatch, wording):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    day = existing_trip()["days"][1]
+    stop = day["activities"][0]
+    stop["title"] = stop["place"]["name"] = "国博"
+    guides = GuideSession("北京", "2027-01-13")
+    with pytest.raises(GuideConflict, match="博物馆|免预约"):
+        guides.check([day], "第一天去北海公园，" + wording, None)
+    guides.check([day], "第一天不去博物馆，第二天去国博", None)

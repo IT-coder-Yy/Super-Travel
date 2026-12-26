@@ -26,7 +26,7 @@ def _visit_date(departure, day):
         return None
 
 
-def _day_request(request, day, departure, *, require_day=False):
+def _day_request(request, day, departure, *, require_day=False, include_global=False):
     """A day heading scopes the following clauses until the next heading."""
     labels = (str(day), _NUMBERS[day], {1: "首日", 2: "次日"}.get(day), _visit_date(departure, day))
     parts = []
@@ -37,7 +37,7 @@ def _day_request(request, day, departure, *, require_day=False):
         if departure and departure in part and re.search(r"出发|[1-7一二两三四五六七](?:天|日游)", part):
             part = part.replace(departure, "")
         headings = list(_DAYS.finditer(part))
-        if not headings and current:
+        if not headings and (current or (include_global and part.lstrip().startswith("全程"))):
             parts.append(part)
         for index, match in enumerate(headings):
             current = any((number or label) in labels for number, label in _DAY.findall(match[0]))
@@ -310,7 +310,8 @@ class GuideSession:
                     raise GuideConflict(f"{stop['title']}已固定时间，请先确认是否{action}。")
         selected = {}
         for day in days:
-            free_only, no_museums = _exclusions(_day_request(request, day["day"], self.departure))
+            scoped = _day_request(request, day["day"], self.departure, include_global=True)
+            free_only, no_museums = _exclusions(scoped)
             for stop in day["activities"]:
                 key, name, time = stop["id"], stop["title"], stop["time"]
                 row = rows.get((day["day"], visits.get(key)), {})
