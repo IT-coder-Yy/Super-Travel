@@ -138,7 +138,7 @@ class PhotoSearch(PhotoPlace):
         name = re.sub(rf"(?<={ADDRESS_DIGIT}街){ADDRESS_DIGIT}+(?=巷)", "", self.name.replace(" ", ""))
         if (re.search(rf"(?:[路街村]|{STREET_CN})[甲乙丙丁]?{ADDRESS_DIGIT}"
                       rf"|(?:[座栋棟幢]|单元)-?{ADDRESS_DIGIT}"
-                      rf"|{ADDRESS_DIGIT}(?:[号號](?!坑|馆|展厅)|栋|棟|幢|单元|室)", name)
+                      rf"|{ADDRESS_DIGIT}(?:[号號](?!坑|馆|展厅|(?:旅游)?公路)|栋|棟|幢|单元|室)", name)
                 or re.search(rf"\d+[a-z]?\s+.*{STREET_SUFFIX}", self.name, re.I)):
             raise ValueError("请使用地点名称，不要包含门牌号")
         for term in (city, self.name):

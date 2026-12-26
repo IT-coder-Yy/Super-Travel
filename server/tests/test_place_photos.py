@@ -205,6 +205,7 @@ def test_invalid_search_never_makes_remote_requests(app, transport):
                       {"name": "测试街一巷A座301"}, {"name": "测试街一巷东门"}, {"name": "三街两巷A座301"},
                       {"city": "测试花园A座三零一东门"}, {"name": "测试花园A座三零一东门"},
                       {"name": "测试胡同 B 座 ３０１"}, {"name": "测试小区乙栋三〇一"},
+                      {"name": "太行一号旅游公路88号"}, {"name": "太行一号旅游公路A座301"},
                       {"name": "测试路八十八东门"}, {"name": "测试胡同一号院"}, {"name": "三街两巷八号"},
                       {"name": "测试路１２３号"}, {"name": "龙井路 88"}, {"name": "杭州市测试路一二三"},
                       {"city": "https://example.invalid"}, {"name": "大雁塔|其他"}, {"name": "大雁塔 intitle:其他"},
@@ -214,6 +215,7 @@ def test_invalid_search_never_makes_remote_requests(app, transport):
 
 
 @pytest.mark.parametrize("name", ["A&B 美术馆", "M＆M's 世界", "798艺术区", "三坊七巷", "中山路步行街",
+                                  "太行1号旅游公路（晋城段）", "兵马俑一号坑", "三街两巷",
                                   "三街两巷历史文化街区", "秦始皇兵马俑2号坑", "史家胡同博物馆"])
 def test_punctuation_and_numbers_in_names_stay_in_the_title_parameter(app, transport, name):
     result, calls = lookup(app, transport, pages(), target={**PAGODA, "name": name})
@@ -263,6 +265,7 @@ def test_nearby_coordinates_cannot_override_wrong_city_or_branch(app, transport,
     ("长春市", "公园", "公园位于吉林省长春市省政府附近。"),
     ("杭州", "雷峰塔", "雷峰塔位于今中华人民共和国浙江省杭州市西湖区。"),
     ("北京", "圆明园", "圆明园位于现今北京市海淀区。"),
+    ("晋城", "太行一号旅游公路", "太行一号旅游公路位于山西省晋城市。"),
 ])
 def test_article_location_accepts_city_with_or_without_suffix(app, transport, city, name, summary):
     article = {**ARTICLE, "title": name, "extract": summary}
