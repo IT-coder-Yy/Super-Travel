@@ -131,12 +131,14 @@ class PhotoSearch(PhotoPlace):
             raise ValueError("地点编号与地图来源不符")
         # The trip destination is free text. Reject address-like input before building article titles.
         city = self.city_name
-        if (re.search(rf"[市街号號室栋棟幢]|.路|单元|{STREET_CN}|{ADDRESS_DIGIT}$", city.replace(" ", ""))
+        if (re.search(rf"[市街号號室栋棟幢座]|.路|单元|{STREET_CN}|{ADDRESS_DIGIT}$", city.replace(" ", ""))
                 or re.search(rf" {STREET_SUFFIX}", city, re.I)):
             raise ValueError("请只填写城市名称")
-        # Counts in 三街两巷 and exhibit numbers such as 一号坑 are not house numbers.
-        if (re.search(rf"(?:[路村]|{STREET_CN}|街(?!{ADDRESS_DIGIT}+巷))[甲乙丙丁]?{ADDRESS_DIGIT}"
-                      rf"|{ADDRESS_DIGIT}(?:[号號](?!坑|馆|展厅)|栋|棟|幢|单元|室)", self.name.replace(" ", ""))
+        # Ignore only the alley count in names like 三街两巷. Still check any trailing address.
+        name = re.sub(rf"(?<={ADDRESS_DIGIT}街){ADDRESS_DIGIT}+(?=巷)", "", self.name.replace(" ", ""))
+        if (re.search(rf"(?:[路街村]|{STREET_CN})[甲乙丙丁]?{ADDRESS_DIGIT}"
+                      rf"|(?:[座栋棟幢]|单元)-?{ADDRESS_DIGIT}"
+                      rf"|{ADDRESS_DIGIT}(?:[号號](?!坑|馆|展厅)|栋|棟|幢|单元|室)", name)
                 or re.search(rf"\d+[a-z]?\s+.*{STREET_SUFFIX}", self.name, re.I)):
             raise ValueError("请使用地点名称，不要包含门牌号")
         for term in (city, self.name):
