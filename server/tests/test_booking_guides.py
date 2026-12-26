@@ -189,6 +189,8 @@ def test_only_explicit_release_offsets_support_reminders(monkeypatch):
         {"name": "故宫"}, {"name": "中国国家博物馆"}, {"name": "国博"}, city="北京市",
     )["results"]
     assert national["id"] == alias["id"] == "bj-national-museum"
+    assert national["admit_from"] == "09:00" and "admit_until" not in national
+    assert "seasonal_cutoff" not in national
     assert palace["id"] == "bj-palace" and (palace["release_days"], palace["release_time"]) == (7, "20:00")
     main, other = lookup({"name": "陕西历史博物馆本馆"}, {"name": "陕西历史博物馆", "branch": "秦汉馆"}, city="西安")["results"]
     assert (main["release_days"], main["release_time"]) == (5, "17:00")

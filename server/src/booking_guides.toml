@@ -410,7 +410,7 @@ review_by = 2027-03-24
 
 [[guide]]
 id = "bj-national-museum"
-version = 1
+version = 2
 city = "北京"
 name = "中国国家博物馆"
 aliases = ["国家博物馆", "国博"]
@@ -421,6 +421,9 @@ scope = "参观须先实名认证并免费预约，未预约或错过所约时�
 channel = "通过中国国家博物馆官网、官方预约小程序或微信公众号预约。每个账号每周限约 1 次，每次最多 5 人。"
 release = "馆方受理提前 7 日内的预约，每天 17:00 放票。"
 admission = "持预约证件原件和成功通知，按时段从北门核验。通常 09:00 至 17:00 开放，16:00 停止入馆。6 月 1 日至 10 月 31 日延长到 17:30，16:30 停止入馆。周一闭馆，法定节假日除外。"
+admit_from = "09:00"
+admit_until = "16:00"
+seasonal_cutoff = { start_month = 6, end_month = 10, admit_until = "16:30" }
 special = "14 周岁及以下须由成年人代约并同步核验。年满 60 周岁等符合优待条件者仍须预约，可带齐证件按预约时段走北门绿色通道。"
 refund = "最晚于参观当日 15:00 退票，退票仍计入预约次数。同一证件累计爽约 3 次，限制预约 30 天。"
 valid_from = 2025-08-01
@@ -699,7 +702,7 @@ review_by = 2027-03-24
 
 [[guide]]
 id = "ls-art-museum"
-version = 1
+version = 2
 city = "拉萨"
 name = "西藏美术馆"
 
@@ -708,6 +711,8 @@ requirement = "无需预约"
 scope = "一般展览免费，无需提前预约。特殊展览和节假日另核。"
 channel = "普通展览直接到馆。节假日可通过“西藏美术馆”微信公众号核对临时调整。"
 admission = "周二至周日 10:00 至 18:00 开放，17:30 停止入馆，周一闭馆。"
+admit_from = "10:00"
+admit_until = "17:30"
 source_title = "拉萨市文旅部门《游拉萨，文博场所预约指南请收好》"
 source_url = "https://www.lasa.gov.cn/lasa/jdjs/202609/bcbf08cd42b945a884d4d55dd0fde2c4.shtml"
 checked_on = 2026-12-24
