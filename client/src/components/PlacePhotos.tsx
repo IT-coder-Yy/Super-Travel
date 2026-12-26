@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Copy, Images, ZoomIn } from 'lucide-react'
-import { previewPlacePhoto, queryPlacePhotos, searchPlacePhoto, type OnlinePhoto } from '../api'
+import { ApiError, previewPlacePhoto, queryPlacePhotos, searchPlacePhoto, type OnlinePhoto } from '../api'
 import type { Activity, Place, PlacePhoto } from '../types'
 import { Dialog } from './Dialog'
 import { isLocated } from './RealMap'
@@ -8,8 +8,8 @@ import { isLocated } from './RealMap'
 // Only successfully decoded, reviewed thumbnails are reused, in this window only.
 const cache = new Map<string, string>()
 
-type PhotoResult = Awaited<ReturnType<typeof searchPlacePhoto>> | 'error' | undefined
-type Lookup = { result: PhotoResult; retry: () => void }
+type PhotoResult = Awaited<ReturnType<typeof searchPlacePhoto>> | 'error' | 'invalid' | undefined
+type Lookup = { result: PhotoResult; setResult: (value: PhotoResult) => void }
 
 async function loadPhoto(city: string, place: Place, signal: AbortSignal) {
   // Skip an effect discarded by React before it can start a request.
@@ -54,7 +54,9 @@ export function useTripPhotos(conversationId: string | undefined, city: string |
       if (results[id] !== undefined || pending.current.has(id)) continue
       const controller = new AbortController()
       pending.current.set(id, controller)
-      loadPhoto(city, place, controller.signal).catch(() => 'error' as const).then(result => {
+      loadPhoto(city, place, controller.signal).catch((error): PhotoResult =>
+        error instanceof ApiError && error.status === 422 ? 'invalid' : 'error'
+      ).then(result => {
         if (controller.signal.aborted) return
         setResults(items => ({ ...items, [id]: result }))
       })
@@ -63,8 +65,11 @@ export function useTripPhotos(conversationId: string | undefined, city: string |
 
   return (place?: Place): Lookup => {
     const id = place && key(place)
-    return { result: id ? results[id] : undefined,
-      retry: () => { if (id) setResults(items => ({ ...items, [id]: undefined })) } }
+    return { result: id ? results[id] : undefined, setResult(value) {
+      if (!id) return
+      pending.current.get(id)?.abort()
+      setResults(items => ({ ...items, [id]: value }))
+    } }
   }
 }
 
@@ -84,7 +89,7 @@ function Credit({ photo }: { photo: PlacePhoto | OnlinePhoto }) {
   </div>
 }
 
-export function PlacePhotos({ city, place, result, retry }: { city: string; place: Place } & Lookup) {
+export function PlacePhotos({ city, place, result, setResult }: { city: string; place: Place } & Lookup) {
   const { id, name, provider } = place
   const target = useMemo(() => ({ city, provider, place_id: id, name }), [city, provider, id, name])
   const [reviewed, setReviewed] = useState<PlacePhoto[]>()
@@ -92,7 +97,7 @@ export function PlacePhotos({ city, place, result, retry }: { city: string; plac
   const [preview, setPreview] = useState<string | null>()
   const [zoom, setZoom] = useState(false)
   const pending = useRef<AbortController | null>(null)
-  const found = result && result !== 'error' ? result : undefined
+  const found = typeof result === 'object' ? result : undefined
   const located = isLocated({ place })
   const loading = located && result === undefined
   const catalog = reviewed ?? []
@@ -139,8 +144,9 @@ export function PlacePhotos({ city, place, result, retry }: { city: string; plac
 
   return <section className="place-photos" aria-label="实景照片">
     {located && !found && <div className="photo-controls photo-search-status" role="status">
-      {result === undefined ? '正在查找实景…' : result === 'error' ? '在线查找暂时不可用' : '未找到可靠的实景照片'}
-      {result !== undefined && <button type="button" className="text-button" disabled={index === 0 && preview === undefined} onClick={retry}>重试在线查找</button>}
+      {result === undefined ? '正在查找实景…' : result === 'invalid' ? '城市或地点信息不适合在线查找'
+        : result === 'error' ? '在线查找暂时不可用' : '未找到可靠的实景照片'}
+      {result !== undefined && result !== 'invalid' && <button type="button" className="text-button" disabled={index === 0 && preview === undefined} onClick={() => setResult(undefined)}>重试在线查找</button>}
     </div>}
     {photos.length > 0 && <div className="photo-controls">
       <button type="button" className="secondary-button" aria-expanded={!!current} onClick={() => void show(current ? -1 : Math.max(0, first))}>
@@ -154,7 +160,11 @@ export function PlacePhotos({ city, place, result, retry }: { city: string; plac
     </div>}
     {current ? <figure key={current.digest}>
       {src ? <button type="button" className="photo-view" aria-label="放大实景照片" onClick={() => setZoom(true)}>
-        <img src={src} alt={current.caption} onLoad={() => { if ('checked_on' in current) cache.set(current.digest, src) }}
+        <img src={src} alt={current.caption} onLoad={() => {
+          if (!('checked_on' in current)) return
+          cache.set(current.digest, src)
+          if (located && !found) setResult({ photo: current, src })
+        }}
           onError={() => { cache.delete(current.digest); setPreview(null) }} />
         <span><ZoomIn size={16} />放大</span>
       </button> : <div className="photo-status" role="status">{src === null ? '实景照片暂时无法加载，仍可查看出处。' : '正在加载实景照片…'}</div>}

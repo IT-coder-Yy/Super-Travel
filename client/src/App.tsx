@@ -152,7 +152,7 @@ export default function App() {
     selectedActivity && visitDay !== day ? [...day.activities, selectedActivity] : day.activities)
   function thumbnail(activity: Activity, className?: string) {
     const { result } = photoFor(activity.place)
-    if (!result || result === 'error') return null
+    if (!result || typeof result === 'string') return null
     const { photo, src } = result
     return <img className={className} src={src} alt={photo.caption}
       title={`${photo.author} · ${photo.license} · 在详情中查看照片出处`} />

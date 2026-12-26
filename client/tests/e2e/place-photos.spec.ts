@@ -165,6 +165,32 @@ test('无图与网络异常可重试，窄屏看图、放大和重开都复用�
   expect(await read()).toEqual(before)
 })
 
+test('目的地含门牌号时本机拒绝检索，不误报网络异常或反复重试', async ({ page, localApp }) => {
+  await page.unroute(search)
+  await seed(localApp, page, '杭州市测试路123号', [['良渚博物院', 'museum']])
+  await open(page).press('Enter')
+  await expect(photos(page)).toContainText('城市或地点信息不适合在线查找')
+  await expect(photos(page).getByRole('button', { name: /重试/ })).toHaveCount(0)
+})
+
+test('自动检索失败后，手动查看成功会恢复列表和地点卡片', async ({ page, localApp }) => {
+  const src = await fixture(page)
+  await page.route(search, route => route.fulfill({ status: 502 }))
+  await page.route(preview, route => route.fulfill({ json: src }))
+  const { calls } = await seed(localApp, page, '杭州', [temple])
+  await page.getByRole('button', { name: '查看行程', exact: true }).click()
+  await open(page).press('Enter')
+  const panel = photos(page)
+  await expect(panel).toContainText('在线查找暂时不可用')
+  await panel.getByRole('button', { name: '查看实景' }).press('Enter')
+  await expect(panel.getByRole('img')).toHaveJSProperty('naturalWidth', 960)
+  await expect(panel.locator('.photo-search-status')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.activity img')).toHaveAttribute('src', src)
+  await expect(page.locator('.place-card .place-photo img')).toHaveAttribute('src', src)
+  expect(calls.filter(p => !p.endsWith('/query'))).toEqual(['/api/place-photos/search', '/api/place-photos/preview'])
+})
+
 test('没有 AbortSignal.any 也能自动配图、打开详情和切图，切回已核首图无需重新下载', async ({ page, localApp }) => {
   await page.addInitScript(() => Object.defineProperty(AbortSignal, 'any', { value: undefined }))
   const errors: string[] = []
@@ -237,7 +263,6 @@ for (const [width, height] of [[1440, 960], [960, 640], [390, 844]]) {
     await expect(open(page)).toBeFocused()
     await page.getByRole('tab', { name: '第 2 天' }).press('Enter')
     await open(page).press('Enter')
-    await panel.getByRole('button', { name: '查看实景' }).press('Enter')
     await expect(image).toBeVisible()
     expect(requests).toHaveLength(2)
   })
