@@ -229,12 +229,16 @@ def test_no_unique_geolocated_article_with_jpeg_stops_before_commons(app, transp
     assert result.status_code == 200 and result.json() is None
 
 
-@pytest.mark.parametrize(("target", "title", "city"), [
-    (BRANCH, "四灶儿·地道杭帮菜", "杭州"), (BRANCH, "四灶儿·地道杭帮菜(西湖景区·吴山广场店)", "杭州"),
-    ({**PAGODA, "city": "北京", "name": "故宫博物院", "latitude": 39.915556, "longitude": 116.390833}, "故宫博物院", "沈阳"),
+@pytest.mark.parametrize(("target", "title", "summary"), [
+    (BRANCH, "四灶儿·地道杭帮菜", "位于杭州市。"), (BRANCH, "四灶儿·地道杭帮菜(西湖景区·吴山广场店)", "位于杭州市。"),
+    ({**PAGODA, "city": "北京", "name": "故宫博物院", "latitude": 39.915556, "longitude": 116.390833}, "故宫博物院", "位于沈阳市。"),
+    ({**PAGODA, "city": "北京市", "name": "北京路"}, "北京路", "位于廊坊市的北京路"),
+    ({**PAGODA, "city": "北京", "name": "广场"}, "广场", "广场位于北京路与新华街交口。"),
+    ({**PAGODA, "city": "北京", "name": "广场"}, "广场", "广场位于北京东路。"),
+    ({**PAGODA, "city": "北京", "name": "广场"}, "广场", "广场位于河北省廊坊市，邻近北京市。"),
 ])
-def test_nearby_coordinates_cannot_override_wrong_city_or_branch(app, transport, target, title, city):
-    other = {**ARTICLE, "title": title, "extract": city + title,
+def test_nearby_coordinates_cannot_override_wrong_city_or_branch(app, transport, target, title, summary):
+    other = {**ARTICLE, "title": title, "extract": summary,
              "coordinates": [{"lat": target["latitude"], "lon": target["longitude"]}]}
     result, calls = lookup(app, transport, pages(other), target=target)
     assert all(target["name"] in title for title in calls[0].url.params["titles"].split("|"))
@@ -244,6 +248,9 @@ def test_nearby_coordinates_cannot_override_wrong_city_or_branch(app, transport,
 @pytest.mark.parametrize(("city", "name", "summary"), [
     ("南宁", "三街两巷", "三街两巷位于广西壮族自治区南宁市。"),
     ("西安", "秦始皇兵马俑一号坑", "一号坑位于陕西省西安市。"),
+    ("北京市", "故宫博物院", "故宫博物院是位于中华人民共和国北京紫禁城内的博物馆。"),
+    ("北京", "博物馆", "博物馆是中国重点文物保护单位，位于北京市东城区。"),
+    ("广州", "北京路", "北京路是中国广东省广州市越秀区的一条街道。"),
 ])
 def test_article_location_accepts_city_with_or_without_suffix(app, transport, city, name, summary):
     article = {**ARTICLE, "title": name, "extract": summary}

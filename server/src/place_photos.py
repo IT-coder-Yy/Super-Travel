@@ -91,6 +91,10 @@ class PhotoPlace(StrictModel):
     place_id: str
     name: str
 
+    @property
+    def city_name(self):
+        return self.city.removesuffix("市")
+
     def matches(self):
         if not self.place_id.startswith(self.provider + ":"):
             return []
@@ -213,12 +217,21 @@ async def _pages(url, **params):
     return query.get("pages", [])
 
 
+def _in_city(summary, city):
+    # Prefer the stated location over a title, road name or neighbouring city in the introduction.
+    region = rf"(?:中华人民共和国|中国)?(?:[\u4e00-\u9fff]{{2,8}}(?:省|自治区))?{re.escape(city)}"
+    location = re.search(r"(?:位于|地处|[坐座]落[在于]?)\s*", summary)
+    if not location:
+        return re.search(rf"[是为]{region}市(?!附近)", summary) is not None
+    return re.match(rf"{region}(?![东西南北中]?(?:[路街巷弄]|大街|大道|胡同)|市?附近)", summary[location.end():]) is not None
+
+
 def _matches(page, place, titles):
     """Keep the full venue name (including branch) and verify the article's location locally."""
     summary = page.get("extract")
     if (page["ns"] != 0 or page["title"] not in titles or "missing" in page
             or "disambiguation" in page.get("pageprops", {})
-            or not isinstance(summary, str) or place.city.removesuffix("市") not in summary):
+            or not isinstance(summary, str) or not _in_city(summary, place.city_name)):
         return False
     point, = page["coordinates"]
     lat, lon = point["lat"], point["lon"]
