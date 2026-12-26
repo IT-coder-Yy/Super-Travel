@@ -74,6 +74,21 @@ test('放弃已改期且仍在编辑的草稿，立即恢复正式行程的历�
   expect(data.bookingGuides?.['visit-2']).toEqual(pinned)
 })
 
+test('首次存票后攻略更新，无需刷新就能看见历史依据', async ({ page, localApp }) => {
+  const read = await seed(localApp, page)
+  await entry(page).click()
+  await guide(page).getByRole('button', { name: '添加订票提醒' }).click()
+  await form(page).getByRole('button', { name: '存入草稿' }).click()
+  await expect(form(page)).toHaveCount(0)
+  expect((await read()).data.draftBookingGuides?.['visit-2']).toEqual(pinned)
+  await page.keyboard.press('Escape')
+  await catalog(localApp, rule.replace('version = 1', 'version = 2').replaceAll('20:00', '21:00'))
+  await entry(page).click()
+  await expect(guide(page)).toContainText('历史依据 · 待复核')
+  await expect(guide(page)).not.toContainText('21:00')
+  await expect(guide(page).getByRole('button', { name: '添加订票提醒' })).toHaveCount(0)
+})
+
 test('按同一次到访保存的馆区和票种核对攻略，不沿用到另一日', async ({ page, localApp }) => {
   const policy = rule.replace('[guide.rule]', 'branch = "东馆"\nticket = "普通票"\n[guide.rule]')
   await seed(localApp, page, undefined, policy, { ...pinned, query: { ...pinned.query, branch: '东馆', ticket: '普通票' } })
