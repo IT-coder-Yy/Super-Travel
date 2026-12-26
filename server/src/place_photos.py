@@ -27,6 +27,8 @@ COMMONS = "https://commons.wikimedia.org/w/api.php"
 MAX_DISTANCE_METRES = 500
 Name = Annotated[str, Field(min_length=1, max_length=200, pattern=r"^[\w ·•（）()【】、-]+$")]
 PlaceID = Annotated[str, Field(pattern=r"^(baidu|amap):[A-Za-z0-9_-]{1,180}$")]
+ADDRESS_DIGIT = r"[\d零〇一二三四五六七八九十百千两]"
+STREET_SUFFIX = r"\b(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd)\b"
 LICENSES = {
     "CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/deed.en",
     "CC0 1.0": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
@@ -109,7 +111,7 @@ class Preview(PhotoPlace):
 
 
 class PhotoSearch(PhotoPlace):
-    city: Annotated[Name, Field(max_length=60)]
+    city: str = Field(min_length=1, max_length=60, pattern=r"^[\p{L} ·'’-]+$")
     name: Name
     place_id: PlaceID
     latitude: float = Field(ge=-85, le=85)
@@ -120,7 +122,14 @@ class PhotoSearch(PhotoPlace):
     def check_target(self):
         if not self.place_id.startswith(self.provider + ":"):
             raise ValueError("地点编号与地图来源不符")
-        for term in (self.city.removesuffix("市"), self.name):
+        # The trip destination is free text. Reject address-like input before building article titles.
+        city = self.city.removesuffix("市")
+        if re.search(rf"[市街巷弄号號室栋棟幢]|.路|单元|小区|大道| {STREET_SUFFIX}", city, re.I):
+            raise ValueError("请只填写城市名称")
+        if re.search(rf"(?:[路街巷弄]|大道)\s*[甲乙丙丁]?{ADDRESS_DIGIT}|{ADDRESS_DIGIT}\s*(?:号|號|栋|棟|幢|单元|室)"
+                     rf"|\d+[a-z]?\s+.*{STREET_SUFFIX}", self.name, re.I):
+            raise ValueError("请使用地点名称，不要包含门牌号")
+        for term in (city, self.name):
             if not any(c.isalnum() for c in term) or re.search(r"(?:^|\s)(?:-|(?:AND|OR|NOT)\b)", term):
                 raise ValueError("请使用城市和地点全名")
         return self

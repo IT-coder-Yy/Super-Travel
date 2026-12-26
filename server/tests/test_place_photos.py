@@ -194,6 +194,10 @@ def test_exact_article_leads_to_one_credited_thumbnail_without_private_fields(ap
 def test_invalid_search_never_makes_remote_requests(app, transport):
     with TestClient(app) as client:
         for patch in ({"city": ""}, {"city": "城" * 61}, {"name": " "}, {"name": "地" * 201},
+                      {"city": "杭州市测试路123号"}, {"city": "杭州市西湖区龙井路"}, {"city": "杭州文三路一百号"},
+                      {"city": "杭州文三路一百号二楼"}, {"city": "123 Main Street"}, {"name": "123 Main Street"},
+                      {"city": "杭州文二路东段"}, {"city": "Hangzhou Test Road"}, {"name": "221B Baker Street"},
+                      {"name": "测试路１２３号"}, {"name": "龙井路 88"}, {"name": "杭州市测试路一二三"},
                       {"city": "https://example.invalid"}, {"name": "大雁塔|其他"}, {"name": "大雁塔 intitle:其他"},
                       {"place_id": "baidu:"}, {"provider": "amap"}, {"latitude": 86}, {"longitude": -181},
                       {"coordinateSystem": "gcj02"}, {"address": "不能外发"}):
