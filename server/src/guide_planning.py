@@ -1,4 +1,4 @@
-"""Local, run-scoped guide matching. Only source references belong in a trip."""
+"""Local, run-scoped guide matching. Only queries and source references belong in a trip."""
 from collections import Counter
 from datetime import date, timedelta
 import re
@@ -69,13 +69,16 @@ def _visits(days, departure, saved=None):
             if not key or not stop.get("place") or not (venue := _venue(stop["place"], departure, day.get("day"))):
                 continue
             query = (saved or {}).get(key, {})
-            if query.get("branch") and (query["name"], query.get("place_id")) == (venue.name, venue.place_id):
-                venue = venue.model_copy(update={"branch": query["branch"]})
+            if (query.get("name"), query.get("place_id")) == (venue.name, venue.place_id):
+                venue = venue.model_copy(update={k: query[k] for k in ("branch", "ticket") if k in query})
             visits[key] = venue
     return visits
 
 
 def _reference(row):
+    if row["status"] != "matched":
+        # Retain the requested ticket for rechecks, never a different ticket's source.
+        return {"query": row["query"]} if row["query"].get("ticket") else None
     return {key: row[key] for key in ("query", "id", "version", "source_title", "source_url", "checked_on") if key in row}
 
 
@@ -278,8 +281,8 @@ class GuideSession:
                     raise GuideConflict(f"{name}的入园时段从 {start} 开始，与 {time} 冲突，请确认是否调整。")
                 if (end := row.get("admit_until")) and time >= end:
                     raise GuideConflict(f"{name}的入园时段在 {end} 前，与 {time} 冲突，请确认是否调整。")
-                if row.get("status") == "matched":
-                    selected[key] = _reference(row)
+                if row and (ref := _reference(row)):
+                    selected[key] = ref
         self.references = selected
 
 
@@ -299,7 +302,7 @@ def update_draft_guides(previous, data):
     added = {item["activityId"] for item in data.get("draftBookingActions", []) if item not in previous.get("draftBookingActions", [])}
     changed = {k: v for k, v in after.items() if before.get(k) != v or k in added and k not in refs}
     rows = GuideSession().query(meta["destination"], changed.values())
-    kept.update({k: _reference(rows[v]) for k, v in changed.items() if rows.get(v, {}).get("status") == "matched"})
+    kept.update({k: ref for k, v in changed.items() if v in rows and (ref := _reference(rows[v]))})
     if kept or data.get("bookingGuides"):
         data["draftBookingGuides"] = kept
     else:

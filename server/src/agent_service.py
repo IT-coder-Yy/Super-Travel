@@ -345,9 +345,9 @@ class AgentService:
             if trip_context:
                 from supertravel_server.candidates import active_candidates
                 refs = data.get("draftBookingGuides", data.get("bookingGuides", {}))
-                branches = {key: ref["query"] for key, ref in refs.items() if ref["query"].get("branch")}
-                if branches:
-                    trip_context["guide_queries"] = branches
+                queries = {key: ref["query"] for key, ref in refs.items() if ref["query"].get("branch") or ref["query"].get("ticket")}
+                if queries:
+                    trip_context["guide_queries"] = queries
                 pool = active_candidates(data)
                 if pool:
                     trip_context["candidates"] = pool
