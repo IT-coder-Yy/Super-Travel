@@ -26,6 +26,7 @@ router = APIRouter(prefix="/api/place-photos")
 WIKIPEDIA = "https://zh.wikipedia.org/w/api.php"
 COMMONS = "https://commons.wikimedia.org/w/api.php"
 MAX_DISTANCE_METRES = 500
+THUMBNAIL_WIDTH = 960
 Name = Annotated[str, Field(min_length=1, max_length=200, pattern=r"^[\w ·•（）()【】、&＆'’-]+$")]
 PlaceID = Annotated[str, Field(pattern=r"^(baidu|amap):[A-Za-z0-9_-]{1,180}$")]
 ADDRESS_DIGIT = r"[\d零〇一二三四五六七八九十百千两]"
@@ -52,7 +53,7 @@ class Photo:
 
     @property
     def thumbnail(self):
-        return f"https://thumb.wikimedia.org/wikipedia/commons/thumb/{quote(self.path)}/960px-{quote(self.filename)}"
+        return f"https://thumb.wikimedia.org/wikipedia/commons/thumb/{quote(self.path)}/{THUMBNAIL_WIDTH}px-{quote(self.filename)}"
 
 
 # Match the provider's actual place, never an itinerary activity ID or a name alone.
@@ -267,7 +268,7 @@ def _work(page, filename, place):
     if reported not in (license_url, canonical, canonical.rstrip("/")):
         return None
 
-    # Bind the work, original and 960px thumbnail to the same file. Drop tracking parameters.
+    # Bind the work, original and thumbnail to the same file. Drop tracking parameters.
     original, source, thumb = (urlsplit(info[k]) for k in ("url", "descriptionurl", "thumburl"))
     folder = re.fullmatch(r"/wikipedia/commons/([a-f0-9]/[a-f0-9]{2})/([^/]+)", unquote(original.path))
     if (original.scheme != "https" or original.netloc != "upload.wikimedia.org" or not folder or folder[2] != filename
@@ -275,7 +276,7 @@ def _work(page, filename, place):
             or unquote(source.path) != "/wiki/File:" + filename
             or thumb.scheme != "https" or thumb.netloc not in ("thumb.wikimedia.org", "upload.wikimedia.org")):
         return None
-    path = f"/wikipedia/commons/thumb/{folder[1]}/{filename}/960px-{filename}"
+    path = f"/wikipedia/commons/thumb/{folder[1]}/{filename}/{THUMBNAIL_WIDTH}px-{filename}"
     if unquote(thumb.path) != path:
         return None
     photo = {"caption": f"{place.city.removesuffix('市')} · {place.name}", "author": author, "license": license_name,
@@ -288,7 +289,7 @@ async def _lookup(place, request):
     if not filename or await request.is_disconnected():
         return None
     pages = await _pages(COMMONS, titles="File:" + filename, prop="imageinfo",
-                         iiprop="url|size|mime|thumbmime|extmetadata", iiurlwidth=960, iiextmetadatamultilang=1,
+                         iiprop="url|size|mime|thumbmime|extmetadata", iiurlwidth=THUMBNAIL_WIDTH, iiextmetadatamultilang=1,
                          iiextmetadatafilter="Artist|LicenseShortName|LicenseUrl|ImageDescription")
     for page in pages:
         try:
@@ -311,7 +312,7 @@ async def search(place: PhotoSearch, request: Request):
         url, photo = match
         data = await _fetch(url)
         with Image.open(BytesIO(data), formats=["JPEG"]) as image:
-            if image.width != 960 or image.height > 4096:
+            if image.width != THUMBNAIL_WIDTH or image.height > 4096:
                 raise ValueError
             image.load()
         photo.update(digest=sha256(data).hexdigest(), retrieved_on=date.today().isoformat())
