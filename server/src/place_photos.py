@@ -130,8 +130,10 @@ class PhotoSearch(PhotoPlace):
         if (re.search(rf"[市街号號室栋棟幢]|.路|单元|{STREET_CN}|{ADDRESS_DIGIT}$", city.replace(" ", ""))
                 or re.search(rf" {STREET_SUFFIX}", city, re.I)):
             raise ValueError("请只填写城市名称")
-        if re.search(rf"(?:[路街巷弄]|大道)\s*[甲乙丙丁]?{ADDRESS_DIGIT}|{ADDRESS_DIGIT}\s*(?:号|號|栋|棟|幢|单元|室)"
-                     rf"|\d+[a-z]?\s+.*{STREET_SUFFIX}", self.name, re.I):
+        # Counts in 三街两巷 and exhibit numbers such as 一号坑 are not house numbers.
+        if (re.search(rf"(?:[路村]|{STREET_CN}|街(?!{ADDRESS_DIGIT}+巷))[甲乙丙丁]?{ADDRESS_DIGIT}"
+                      rf"|{ADDRESS_DIGIT}(?:[号號](?!坑|馆|展厅)|栋|棟|幢|单元|室)", self.name.replace(" ", ""))
+                or re.search(rf"\d+[a-z]?\s+.*{STREET_SUFFIX}", self.name, re.I)):
             raise ValueError("请使用地点名称，不要包含门牌号")
         for term in (city, self.name):
             if not any(c.isalnum() for c in term) or re.search(r"(?:^|\s)(?:-|(?:AND|OR|NOT)\b)", term):

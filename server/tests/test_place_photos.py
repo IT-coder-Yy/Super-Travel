@@ -199,6 +199,10 @@ def test_invalid_search_never_makes_remote_requests(app, transport):
                       {"city": "杭州文三路一百号二楼"}, {"city": "123 Main Street"}, {"name": "123 Main Street"},
                       {"city": "杭州文二路东段"}, {"city": "Hangzhou Test Road"}, {"name": "221B Baker Street"},
                       {"city": "北京西城区测试胡同八十八"}, {"city": "北京西城区测试胡同"}, {"city": "北京测试村八十八"},
+                      {"name": "北京西城区测试胡同八十八"}, {"name": "测试胡同甲 八十八"}, {"name": "测试胡同８８"},
+                      {"name": "测试胡 同88"}, {"name": "测试衚衕十八"}, {"name": "测试街道八十八"},
+                      {"name": "测试路十八巷"}, {"name": "三街两巷八十八"}, {"name": "测试村八十八"},
+                      {"name": "测试路八十八东门"}, {"name": "测试胡同一号院"}, {"name": "三街两巷八号"},
                       {"name": "测试路１２３号"}, {"name": "龙井路 88"}, {"name": "杭州市测试路一二三"},
                       {"city": "https://example.invalid"}, {"name": "大雁塔|其他"}, {"name": "大雁塔 intitle:其他"},
                       {"place_id": "baidu:"}, {"provider": "amap"}, {"latitude": 86}, {"longitude": -181},
@@ -206,7 +210,8 @@ def test_invalid_search_never_makes_remote_requests(app, transport):
             assert client.post(SEARCH, json={**PAGODA, **patch}, headers=AUTH).status_code == 422, patch
 
 
-@pytest.mark.parametrize("name", ["A&B 美术馆", "M＆M's 世界", "798艺术区", "三坊七巷", "中山路步行街"])
+@pytest.mark.parametrize("name", ["A&B 美术馆", "M＆M's 世界", "798艺术区", "三坊七巷", "中山路步行街",
+                                  "三街两巷历史文化街区", "秦始皇兵马俑2号坑", "史家胡同博物馆"])
 def test_punctuation_and_numbers_in_names_stay_in_the_title_parameter(app, transport, name):
     result, calls = lookup(app, transport, pages(), target={**PAGODA, "name": name})
     assert result.status_code == 200 and result.json() is None
@@ -234,6 +239,17 @@ def test_nearby_coordinates_cannot_override_wrong_city_or_branch(app, transport,
     result, calls = lookup(app, transport, pages(other), target=target)
     assert all(target["name"] in title for title in calls[0].url.params["titles"].split("|"))
     assert result.status_code == 200 and result.json() is None
+
+
+@pytest.mark.parametrize(("city", "name", "summary"), [
+    ("南宁", "三街两巷", "三街两巷位于广西壮族自治区南宁市。"),
+    ("西安", "秦始皇兵马俑一号坑", "一号坑位于陕西省西安市。"),
+])
+def test_article_location_accepts_city_with_or_without_suffix(app, transport, city, name, summary):
+    article = {**ARTICLE, "title": name, "extract": summary}
+    image = httpx.Response(200, content=jpeg(), headers={"Content-Type": "image/jpeg"})
+    result, _ = lookup(app, transport, pages(article), commons(), image, target={**PAGODA, "city": city, "name": name})
+    assert result.json()["photo"]["caption"] == f"{city.removesuffix('市')} · {name}"
 
 
 @pytest.mark.parametrize("patch", [
