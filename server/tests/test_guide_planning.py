@@ -838,3 +838,19 @@ def test_global_rule_after_day_heading_still_applies_to_day_two(monkeypatch, wor
     with pytest.raises(GuideConflict, match="博物馆|免预约"):
         guides.check([day], "第一天去北海公园，" + wording, None)
     guides.check([day], "第一天不去博物馆，第二天去国博", None)
+
+
+def test_extra_search_result_does_not_hide_pinned_branch_conflict(monkeypatch):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    days = existing_trip(repeated=True)["days"]
+    for day in days:
+        stop = day["activities"][0]
+        stop["title"] = stop["place"]["name"] = "上海博物馆东馆"
+        stop["time"] = "11:00"
+    other = dict(stop["place"], id="baidu:other", name="上海博物馆")
+    guides = GuideSession("上海")
+    text = "第一天，去上海博物馆东馆。第二天，去人民广场馆"
+    guides.hints([stop["place"], other], 2, text)
+    with pytest.raises(GuideConflict, match="馆区"):
+        guides.check(days, text, None)
+    assert not guides.references

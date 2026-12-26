@@ -178,7 +178,7 @@ class GuideSession:
             self.cache.update(zip(batch, rows, strict=True))
         return {venue: self.cache[venue] for venue in venues}
 
-    def _choice(self, venue, field, options, text, labels):
+    def _choice(self, venue, field, options, text, labels, *, pinned_branch=False):
         # A ticket or branch for a different venue in the same sentence is not a choice here.
         current = getattr(venue, field)
         if not options and not current:
@@ -190,8 +190,9 @@ class GuideSession:
             raise GuideConflict(f"请确认{venue.name}要用的票种。")
         if current and _choice_excluded(text, name, field, current):
             venue = venue.model_copy(update={field: None})
-        ids = {v.place_id for v in self.cache if v.name in labels and v.place_id}
-        changing_branch = field == "branch" and current and len(ids) == 1
+        # Unselected map hits cannot invalidate a known branch when checking for a conflict.
+        identified = pinned_branch or len({v.place_id for v in self.cache if v.name in labels and v.place_id}) == 1
+        changing_branch = field == "branch" and current and identified
         replies = text.split("，") if field == "ticket" or changing_branch else [text.strip("， ")]
         choices = []
         for value in options:
@@ -206,7 +207,7 @@ class GuideSession:
                           and (v.branch, v.ticket) == (qualified.branch, qualified.ticket) for v in self.cache)
             confirmed = (queried or changing_branch) and any(
                 re.fullmatch(rf"(?:第\d天)?(?:我|请|请帮我)?{choice}", part) for part in replies)
-            if confirmed or (len(ids) == 1 and re.search(named, text)):
+            if confirmed or (identified and re.search(named, text)):
                 choices.append(qualified)
         return choices[0] if len(choices) == 1 else venue
 
@@ -228,7 +229,8 @@ class GuideSession:
             if branch := row.get("branch"):
                 # A place already identified as one branch cannot be relabelled as another.
                 pinned = venue.model_copy(update={"branch": branch})
-                if self._choice(pinned, "branch", row.get("other_branches", []), text, labels).branch != branch:
+                choice = self._choice(pinned, "branch", row.get("other_branches", []), text, labels, pinned_branch=True)
+                if choice.branch != branch:
                     if submitting:
                         raise GuideConflict(f"{venue.name}与指定馆区不符，请核对地点。")
                     continue
