@@ -804,6 +804,7 @@ for (const [width, height] of [[390, 844], [960, 640], [1440, 960]]) {
       expect(await home.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
       await expect(page.locator('.startup-intro')).toHaveCount(0)
       const composer = page.getByLabel('旅行对话输入')
+      if (width <= 760) await page.getByRole('button', { name: '对话', exact: true }).press('Enter')
       await composer.fill('还在写这句话')
       const refreshed = page.waitForResponse(resp => resp.url().endsWith('/conversations/booking-reminders') && resp.ok())
       await page.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -1235,4 +1236,26 @@ test('同 ID 换场馆不会显示原票已订，移入候选的票可定位到�
   await parked.getByRole('button', { name: '保留原预约，调整行程' }).press('Enter')
   await expect(page.locator('#candidate-visit-1')).toBeFocused()
   await expect(page.getByRole('button', { name: '排入草稿' })).toBeEnabled()
+})
+
+test.describe('窄屏首页提醒', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
+  for (const view of ['对话', '地图']) {
+    homeTest(`从${view}打开当前行程的票后能触控关闭并回到原视图`, async ({ page, seedHome }) => {
+      await seedHome(data => existingTicket(data, null), '窄屏当前行程')
+      await page.goto('/')
+      await expect(page.locator('.startup-intro')).toHaveCount(0)
+      const tab = page.getByRole('button', { name: view, exact: true })
+      await tab.tap()
+      const ticket = homeBookings(page).getByRole('button', { name: /窄屏当前行程.*离线门票/ })
+      await ticket.tap()
+      const dialog = page.getByRole('dialog', { name: '窄屏当前行程 · 预约提醒' })
+      await expect(dialog).toBeInViewport()
+      await dialog.getByRole('button', { name: '关闭窗口' }).tap()
+      await expect(ticket).toBeFocused()
+      await expect(tab).toHaveAttribute('aria-current', 'page')
+      await page.getByRole('button', { name: '行程', exact: true }).tap()
+      await expect(overview(page)).toBeVisible()
+    })
+  }
 })

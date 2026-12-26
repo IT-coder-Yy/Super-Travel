@@ -33,8 +33,10 @@ async function vectorLayer(map: L.Map, signal: AbortSignal, fallback: () => void
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') throw error
     }
-    if (!signal.aborted && coords.z === map.getZoom()) {
-      const size = layer.getTileSize()
+    // Leaflet 在小数缩放时取最近的整数级图块，当前视窗使用缩放后的像素。
+    const zoom = map.getZoom()
+    if (!signal.aborted && coords.z === Math.round(zoom)) {
+      const size = layer.getTileSize().multiplyBy(map.getZoomScale(zoom, coords.z))
       const corner = L.point(coords.x, coords.y).scaleBy(size)
       if (map.getPixelBounds().overlaps(L.bounds(corner, corner.add(size)))) fallback()
     }

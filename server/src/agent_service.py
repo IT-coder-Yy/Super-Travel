@@ -237,6 +237,7 @@ class AgentService:
                 def change(data):
                     previous = data.get("agent") or {}
                     result = state.get("trip_result")
+                    guides = state.pop("booking_guides", None)
                     if state.get("status") == "completed" and result and not (previous.get("run_id") == state.get("run_id") and previous.get("status") == "completed"):
                         from supertravel_server.candidates import active_candidates, validate_candidate_snapshot
                         from supertravel_server.trips import retain_lodging_routes, validate_result
@@ -269,11 +270,14 @@ class AgentService:
                                     # Only the local draft has the lodging legs, including any newly missing ones.
                                     state["content"] = session.trip_summary(result, is_draft=True)
                             data.update(draft=result["days"], draftTrip=result["trip"], draftCandidates=remaining)
+                            data["draftBookingGuides"] = guides["items"] if guides else {}
                         else:
                             data.update(days=result["days"], trip=result["trip"], candidates=remaining, draft=None, draftTrip=None, draftCandidates=None, selectedDay=1)
+                            if guides:
+                                data["bookingGuides"] = guides["items"]
                     data["agent"] = state
                     if state.get("status") in ("completed", "needs_input") and state.get("content"):
-                        self._append(data, f"run-{state['run_id']}-{state['status']}", "assistant", state["content"])
+                        self._append(data, f"run-{state['run_id']}-{state['status']}", "assistant", state["content"], guides)
                 self.store.mutate(identifier, change)
                 return state.get("content")
             session = AgentSession(self.model, self.tools, on_state)
@@ -281,10 +285,12 @@ class AgentService:
         return self.sessions[identifier]
 
     @staticmethod
-    def _append(data, identifier, role, content):
+    def _append(data, identifier, role, content, guides=None):
         messages = data.setdefault("messages", [])
         if not any(item.get("id") == identifier for item in messages):
             messages.append({"id": identifier, "role": role, "content": content})
+            if guides:
+                messages[-1]["bookingGuides"] = {"city": guides["city"], "items": list(guides["items"].values())}
 
     async def send(self, identifier, payload):
         async with self.configuration_lock:
@@ -338,6 +344,10 @@ class AgentService:
             trip_context = {"days": data["draft"] if data.get("draft") is not None else data.get("days"), "trip": meta} if meta else None
             if trip_context:
                 from supertravel_server.candidates import active_candidates
+                refs = data.get("draftBookingGuides", data.get("bookingGuides", {}))
+                queries = {key: ref["query"] for key, ref in refs.items() if ref["query"].get("branch") or ref["query"].get("ticket")}
+                if queries:
+                    trip_context["guide_queries"] = queries
                 pool = active_candidates(data)
                 if pool:
                     trip_context["candidates"] = pool

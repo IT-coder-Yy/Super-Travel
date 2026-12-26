@@ -272,6 +272,7 @@ test('窄屏切换预算方式可取消，零元与档次互斥，重启后可�
   await button(page, '取消切换').click();
   await expect(tier).toHaveValue('舒适');
   await button(page, '关闭窗口').click();
+  await button(page, '对话').click();
   await page.getByRole('button', { name: /^本条偏好/ }).click();
   await expect(button(page, '同行方式 商务')).toBeVisible();
   await button(page, '消费档次 舒适').click();
@@ -291,6 +292,7 @@ test('饮食偏好按完整字符计数，1000 个表情能保存，超限时原
   await save(page);
   await button(page, '关闭窗口').click();
   await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, '对话').click();
   await page.getByRole('button', { name: /^本条偏好/ }).click();
   await page.getByRole('button', { name: /全程预算 0 元/ }).click();
   await expect(page.getByLabel('旅行对话输入')).toHaveValue('全程预算 0 元');

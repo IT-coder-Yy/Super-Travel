@@ -1,6 +1,6 @@
 import { getBackendConnection } from './desktop'
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import type { BookingAction, BookingDraftChange, BookingReminder, BookingReminderList, HomeBookingList, LodgingEdit, PreferenceChoice } from './types'
+import type { BookingAction, BookingDraftChange, BookingReminder, BookingReminderList, GuideResult, HomeBookingList, LodgingEdit, PhotoPlace, PlacePhoto, PreferenceChoice } from './types'
 import type { ActivityDeletePreview, ActivityMove, CandidatePlaceSelection, CandidateSlots, Conversation, ConversationSummary, DayRoutePreview, PlaceCategory, PlaceSearchResult, PlaceSelection, RecoveryOption, TravelPreferences, TravelPreferencesResponse, TripExportFormat, TripExportSnapshot, TripRoute, TripRouteOptions, WorkspaceData } from './types'
 
 export class ApiError extends Error {
@@ -25,6 +25,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const listConversations = () => request<ConversationSummary[]>('/conversations')
+export const queryPlacePhotos = (place: PhotoPlace, signal: AbortSignal) => request<PlacePhoto[]>('/place-photos/query',
+  { method: 'POST', body: JSON.stringify(place), signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
+export const previewPlacePhoto = (place: PhotoPlace, digest: string, signal: AbortSignal) => request<string>('/place-photos/preview',
+  { method: 'POST', body: JSON.stringify({ ...place, digest }), signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
+export const queryBookingGuides = (body: string, signal: AbortSignal) => request<{ results: GuideResult[] }>(
+  '/booking-guides/query', { method: 'POST', body, signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
 export const readBookingReminders = (id: string, signal?: AbortSignal) => request<BookingReminderList>(
   `/conversations/${encodeURIComponent(id)}/trip/bookings`, { signal: signal && AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
 export const readHomeBookings = (signal: AbortSignal) => request<HomeBookingList>('/conversations/booking-reminders',
@@ -119,5 +125,5 @@ export const getToolStatus = (signal?: AbortSignal) => request<{ providers: Tool
 export const checkTools = (signal?: AbortSignal) => request<{ connected: boolean; toolCount: number; providers?: ToolProviderStatus[] }>('/tools/check', { method: 'POST', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(45_000)]) : AbortSignal.timeout(45_000) })
 export const createConversation = (title: string, data: WorkspaceData) => request<Conversation>('/conversations', { method: 'POST', body: JSON.stringify({ title, data }) })
 export const saveConversation = (current: ConversationSummary, data: WorkspaceData) => request<Conversation>(`/conversations/${encodeURIComponent(current.id)}`, {
-  method: 'PUT', body: JSON.stringify({ title: current.title, data, expected_revision: current.revision }),
+  method: 'PUT', body: JSON.stringify({ title: current.title, data: { ...data, draftBookingGuides: undefined }, expected_revision: current.revision }),
 })

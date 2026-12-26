@@ -7,7 +7,8 @@ const describeError = (error: unknown) => error instanceof Error ? error.message
 function workspaceJSON(data: WorkspaceData) {
   // 放弃草稿时发送空列表，服务端落盘时省略这个字段。
   if (!hasTripDraft(data) && data.draftBookingActions?.length === 0) data = { ...data, draftBookingActions: undefined }
-  return JSON.stringify(data, (_key, value) =>
+  // 草稿依据由服务端随到访日期和地点重新计算，不属于客户端提交的修改。
+  return JSON.stringify({ ...data, draftBookingGuides: undefined }, (_key, value) =>
     value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
 }
 
@@ -37,7 +38,7 @@ export function useConversations(notify: (message: string, error?: boolean) => v
   }
   function setDocument(document: ConversationSummary | null) { currentRef.current = document; setCurrent(document) }
 
-  async function writeWorkspace(next: WorkspaceData): Promise<void> {
+  async function writeWorkspace(next: WorkspaceData, expected = next): Promise<void> {
     const base = currentRef.current
     let document
     if (!base) document = await createConversation(next.trip ? `${next.trip.destination}之旅` : '我的新旅程', next)
@@ -58,15 +59,19 @@ export function useConversations(notify: (message: string, error?: boolean) => v
     if (currentRef.current?.id !== base?.id || currentRef.current?.revision !== base?.revision) throw new Error('行程已变化，请重新核对保存结果。')
     if (!base) onFirstSave(document.id)
     setDocument(document)
-    if (dataRef.current === next) { dirtyRef.current = false; setDirty(false) }
+    if (dataRef.current === expected) {
+      if (next !== expected || next.draftBookingGuides !== document.data.draftBookingGuides) {
+        change({ ...next, draftBookingGuides: document.data.draftBookingGuides }, false)
+      } else { dirtyRef.current = false; setDirty(false) }
+    }
     setHistory(items => [document, ...items.filter(item => item.id !== document.id)])
   }
 
-  async function persist(next: WorkspaceData = dataRef.current): Promise<void> {
+  async function persist(next: WorkspaceData = dataRef.current, expected = next): Promise<void> {
     if (connectionRef.current) throw new Error('本地会话仍在加载，请稍后再保存。')
     if (!ready) throw new Error('本地服务尚未连接，当前修改还没有保存。请在设置中重新连接。')
     setSaving(true)
-    const operation = queueRef.current.catch(() => undefined).then(() => writeWorkspace(next))
+    const operation = queueRef.current.catch(() => undefined).then(() => writeWorkspace(next, expected))
     queueRef.current = operation
     try { await operation } finally { if (queueRef.current === operation) setSaving(false) }
   }

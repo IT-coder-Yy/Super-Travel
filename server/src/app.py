@@ -11,12 +11,14 @@ from fastapi.responses import JSONResponse
 
 from supertravel_server.access import ALLOWED_ORIGINS, LocalAccessMiddleware
 from supertravel_server.agent_service import AgentService
+from supertravel_server.booking_guides import query_booking_guides
 from supertravel_server.conversations import (
     Conversation, ConversationInput, ConversationStore, ConversationSummary,
     ConversationUpdate, RecoveryInput, RecoveryOption, StoreError,
 )
 from supertravel_server.exports import export_router
 from supertravel_server.model import ModelError
+from supertravel_server.place_photos import router as place_photos
 from supertravel_server.preferences import preference_router
 from supertravel_server.trip_api import trip_router
 
@@ -32,9 +34,11 @@ def create_app(data_dir: Path, token: str) -> FastAPI:
     app.state.store = store
     app.state.agents = agents
     app.include_router(agents.router())
+    app.include_router(place_photos)
     app.include_router(trip_router(agents, store, StoreError))
     app.include_router(export_router(store, StoreError))
     app.include_router(preference_router(agents.preferences))
+    app.add_api_route("/api/booking-guides/query", query_booking_guides, methods=["POST"])
     app.add_middleware(LocalAccessMiddleware, token=token)
     app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_methods=["GET", "POST", "PUT"], allow_headers=["Authorization", "Content-Type"])
 

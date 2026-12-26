@@ -32,6 +32,7 @@ async function setup(page: Page, localApp: LocalApp) {
   await page.getByLabel('旅行对话输入').fill('生成固定行程，杭州两天');
   await page.getByRole('button', { name: '发送消息', exact: true }).click();
   await expect(page.locator('.activity-heading').first()).toContainText('固定测试公园');
+  if (page.viewportSize()!.width <= 760) await page.getByRole('button', { name: '行程', exact: true }).press('Enter');
   await expect(page.getByRole('button', { name: '编辑当天行程', exact: true })).toBeEnabled();
   const document = await read();
   delete document.data.trip.transportMode; // Old JSON defaults to walking without migration.

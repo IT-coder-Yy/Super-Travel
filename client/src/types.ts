@@ -1,4 +1,6 @@
 export type Place = { id: string; name: string; address: string; latitude: number; longitude: number; coordinateSystem: 'wgs84'; provider: 'baidu' | 'amap'; sourceLocation?: { latitude: number; longitude: number; coordinateSystem: 'bd09ll' | 'gcj02' } | null }
+export type PhotoPlace = { city: string; provider: Place['provider']; place_id: string; name: string }
+export type PlacePhoto = { digest: string; caption: string; author: string; license: string; license_url: string; source_url: string; checked_on: string }
 export type PlaceCategory = '景点' | '餐饮' | '购物' | '住宿'
 export type PlaceSearchResult = { selection_id: string; place_id?: string; is_current?: boolean; name: string; address: string; provider: Place['provider'] }
 export type PlaceSelection = { selection_id: string; day: number; activity_id: string | null; restore_booking_id?: string; time: string; duration_minutes: number; description: string }
@@ -33,9 +35,19 @@ export type CandidatePlaceSelection = Pick<PlaceSelection, 'selection_id' | 'dur
 export type CandidateSlot = { option_id: string; earliest_start: string; latest_start: string; position: number; warnings: string[] }
 export type CandidateSlots = { revision: number; options: CandidateSlot[]; reason?: string }
 export type TripDay = { day: number; title: string; subtitle: string; activities: Activity[] }
-export type Message = { id: string; role: 'user' | 'assistant'; content: string }
-export type AgentState = { preference_summary?: string; persisted?: boolean; run_id?: string | null; status: 'idle' | 'running' | 'replanning' | 'completed' | 'failed' | 'cancelled' | 'needs_input' | 'interrupted'; plan?: string[]; results?: { step: string; content: string }[]; content?: string; error?: string | null; tool_calls?: number }
-export type WorkspaceData = { schema: 1; days: TripDay[]; selectedDay: number; messages: Message[]; favorites: string[]; draft: TripDay[] | null; candidates?: Candidate[]; draftCandidates?: Candidate[] | null; trip?: TripMeta; draftTrip?: TripMeta | null; bookingActions?: BookingEdit[]; draftBookingActions?: BookingEdit[]; previousTrip?: { days: TripDay[]; trip: TripMeta; candidates?: Candidate[]; removedFavorites?: string[] } | null; agent?: AgentState; agentPending?: boolean }
+export type GuideVisit = { name: string; place_id?: string; visit_date?: string; branch?: string; ticket?: string }
+export type GuideSource = { query: GuideVisit; id?: string; version?: number; source_title?: string; source_url?: string; checked_on?: string }
+export type GuideResult = GuideSource & {
+  status: string; requirement: string; scope?: string; channel?: string; release?: string; admission?: string
+  special?: string; refund?: string; release_days?: number; release_time?: string; admit_from?: string; admit_until?: string
+  missing?: string[]; options?: Record<string, string[]>
+}
+export type GuideReceipt = { city: string; items: GuideSource[] }
+export type Message = { id: string; role: 'user' | 'assistant'; content: string; bookingGuides?: GuideReceipt }
+export type AgentState = { preference_summary?: string; persisted?: boolean; run_id?: string | null; status: 'idle' | 'running' | 'replanning' | 'completed' | 'failed' | 'cancelled' | 'needs_input' | 'interrupted'; plan?: string[]; results?: { step: string; content: string }[]; content?: string; error?: string | null; tool_calls?: number; guide_calls?: number; guide_lookups?: number; external_calls?: number }
+export type WorkspaceData = { schema: 1; days: TripDay[]; selectedDay: number; messages: Message[]; favorites: string[]; draft: TripDay[] | null; candidates?: Candidate[]; draftCandidates?: Candidate[] | null; trip?: TripMeta; draftTrip?: TripMeta | null; bookingActions?: BookingEdit[]; draftBookingActions?: BookingEdit[];
+  bookingGuides?: Record<string, GuideSource>; draftBookingGuides?: Record<string, GuideSource>
+  previousTrip?: { days: TripDay[]; trip: TripMeta; candidates?: Candidate[]; removedFavorites?: string[] } | null; agent?: AgentState; agentPending?: boolean }
 export type ConversationSummary = { id: string; title: string; revision: number; updated_at: string }
 export type Conversation = ConversationSummary & { data: WorkspaceData }
 export const preferenceOptions = {

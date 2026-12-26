@@ -22,7 +22,7 @@ export function useMapLocation() {
   return position
 }
 
-function isLocated(activity: { place?: Place }) {
+export function isLocated(activity: { place?: Place }) {
   return activity.place?.coordinateSystem === 'wgs84' &&
     Number.isFinite(activity.place.latitude) && Math.abs(activity.place.latitude) <= 85 &&
     Number.isFinite(activity.place.longitude) && Math.abs(activity.place.longitude) <= 180
@@ -43,6 +43,7 @@ export function RealMap({ days, lodging, activities, selected, zoom, layers, onS
   const select = useRef(onSelect)
   const previousZoom = useRef(zoom)
   const moved = useRef(false)
+  const savedView = useRef<{ key: string; center: L.LatLng; zoom: number } | null>(null)
   const [status, setStatus] = useState<TileStatus>('loading')
   select.current = onSelect
   const points: { id: string | null; title: string; place?: Place }[] = lodging ? [...activities, { id: null, title: lodging.name, place: lodging }] : activities
@@ -53,20 +54,21 @@ export function RealMap({ days, lodging, activities, selected, zoom, layers, onS
   // 同坐标只错开图标，地理坐标和行程数据保持不变。
   const stayOffset = showTrip && lodging && activities.some(({ place }) =>
     place?.latitude === lodging.latitude && place.longitude === lodging.longitude) ? markerSize + 6 : 0
-  const view = useRef({ area, position, showTrip, stayOffset })
-  view.current = { area, position, showTrip, stayOffset }
   const boundsKey = showTrip ? area.map(activity => `${activity.id}:${activity.place!.latitude}:${activity.place!.longitude}`).join('|') : ''
+  const viewport = { area, position, showTrip, stayOffset, key: `${fitKey}:${boundsKey}` }
+  const view = useRef(viewport)
+  view.current = viewport
 
   function padding(offset = view.current.stayOffset) {
     const size = map.current!.getSize()
     // 给日期栏、行程卡片、聊天框和水滴标记留出空间。
     if (window.innerWidth <= 760) {
-      return { paddingTopLeft: L.point(34 + offset, 250), paddingBottomRight: L.point(Math.min(175, size.x / 2), 166) }
+      return { paddingTopLeft: L.point(32 + offset, Math.min(146, size.y * .34)), paddingBottomRight: L.point(68, Math.min(120, size.y * .32)) }
     }
     const compact = window.innerWidth <= 1060
     const chatTop = document.querySelector('.companion-area')!.getBoundingClientRect().top
     const bottom = container.current!.getBoundingClientRect().bottom - chatTop
-    const top = 116
+    const top = window.innerHeight <= 540 ? 128 : 156
     return {
       paddingTopLeft: L.point((compact ? 374 : Math.min(430, size.x * .39)) + offset, top),
       paddingBottomRight: L.point(compact ? 224 : 290, Math.min(bottom + 16, size.y - top - markerSize)),
@@ -76,6 +78,12 @@ export function RealMap({ days, lodging, activities, selected, zoom, layers, onS
   function fit() {
     const instance = map.current
     if (!instance) return
+    // 隐藏期间切日、换地点或重置过地图时，按新行程取景。
+    if (savedView.current?.key === view.current.key) {
+      instance.setView(savedView.current.center, savedView.current.zoom, { animate: false })
+      return
+    }
+    savedView.current = null
     const { area, position, showTrip } = view.current
     if (showTrip && area.length) {
       const points = area.map(activity => L.latLng(activity.place!.latitude, activity.place!.longitude))
@@ -89,7 +97,7 @@ export function RealMap({ days, lodging, activities, selected, zoom, layers, onS
 
   useEffect(() => {
     const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const instance = L.map(container.current!, { zoomControl: false, minZoom: 3, maxZoom: 19, attributionControl: true,
+    const instance = L.map(container.current!, { zoomControl: false, zoomSnap: 0.25, minZoom: 3, maxZoom: 19, attributionControl: true,
       fadeAnimation: animate, zoomAnimation: animate, markerZoomAnimation: animate })
     map.current = instance
     instance.attributionControl.setPrefix(false)
@@ -103,11 +111,13 @@ export function RealMap({ days, lodging, activities, selected, zoom, layers, onS
       const refit = !moved.current && !companion.querySelector('.chat-history')
       if (resized) instance.invalidateSize({ animate: false })
       if (refit || (resized && view.current.showTrip)) fit()
+      savedView.current = null
     })
     observer.observe(container.current!)
     observer.observe(companion)
     return () => {
       observer.disconnect()
+      if (moved.current) savedView.current = { key: view.current.key, center: instance.getCenter(), zoom: instance.getZoom() }
       instance.remove()
       map.current = null; markers.current = null
     }
@@ -182,7 +192,7 @@ export function RealMap({ days, lodging, activities, selected, zoom, layers, onS
     previousZoom.current = zoom
   }, [zoom])
   useEffect(() => {
-    if (!showTrip) return
+    if (!showTrip || savedView.current) return
     const point = located.find(activity => activity.id === selected)?.place
     if (point && map.current) map.current.panInside([point.latitude, point.longitude], { ...padding(), animate: false })
   }, [selected, boundsKey, showTrip])
