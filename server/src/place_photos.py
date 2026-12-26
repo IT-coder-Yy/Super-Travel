@@ -98,7 +98,7 @@ class PhotoPlace(StrictModel):
     def matches(self):
         if not self.place_id.startswith(self.provider + ":"):
             return []
-        works = PHOTOS.get((self.city.removesuffix("市"), self.place_id, self.name), ())
+        works = PHOTOS.get((self.city_name, self.place_id, self.name), ())
         return [p for p in works if p.license in LICENSES and p.author and p.checked_on and p.digest][:3]
 
 
@@ -130,7 +130,7 @@ class PhotoSearch(PhotoPlace):
         if not self.place_id.startswith(self.provider + ":"):
             raise ValueError("地点编号与地图来源不符")
         # The trip destination is free text. Reject address-like input before building article titles.
-        city = self.city.removesuffix("市")
+        city = self.city_name
         if (re.search(rf"[市街号號室栋棟幢]|.路|单元|{STREET_CN}|{ADDRESS_DIGIT}$", city.replace(" ", ""))
                 or re.search(rf" {STREET_SUFFIX}", city, re.I)):
             raise ValueError("请只填写城市名称")
@@ -244,7 +244,7 @@ def _matches(page, place, titles):
 
 
 async def _main_image(place):
-    city, name = place.city.removesuffix("市"), place.name
+    city, name = place.city_name, place.name
     titles = (name, city + name, f"{name} ({city})")
     pages = await _pages(WIKIPEDIA, titles="|".join(titles), converttitles=1, variant="zh-cn",
                          prop="pageimages|coordinates|pageprops|extracts", piprop="name", pilimit=3,
@@ -296,7 +296,7 @@ def _work(page, filename, place):
     path = f"/wikipedia/commons/thumb/{folder[1]}/{filename}/{THUMBNAIL_WIDTH}px-{filename}"
     if unquote(thumb.path) != path:
         return None
-    photo = {"caption": f"{place.city.removesuffix('市')} · {place.name}", "author": author, "license": license_name,
+    photo = {"caption": f"{place.city_name} · {place.name}", "author": author, "license": license_name,
              "license_url": license_url, "source_url": "https://commons.wikimedia.org/wiki/File:" + quote(filename, safe=",")}
     return f"https://{thumb.netloc}{quote(path)}", photo
 
