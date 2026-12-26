@@ -103,11 +103,11 @@ export function PlacePhotos({ city, place, result, setResult }: { city: string; 
   const catalog = reviewed ?? []
   const photos = found && !catalog.some(p => p.digest === found.photo.digest || p.source_url === found.photo.source_url)
     ? [...catalog.slice(0, 2), found.photo] : catalog
-  const first = photos.findIndex(photo => photo.digest === found?.photo.digest)
+  const foundPhotoIndex = photos.findIndex(photo => photo.digest === found?.photo.digest)
   // A late local lookup must not change which work the user opened or collapsed.
-  const index = selection === undefined ? first : photos.findIndex(photo => photo.digest === selection)
+  const index = selection === undefined ? foundPhotoIndex : photos.findIndex(photo => photo.digest === selection)
   const current = photos[index]
-  const src = index === first ? found?.src : loading && index === 0 && !preview ? undefined : preview
+  const src = index === foundPhotoIndex ? found?.src : loading && index === 0 && !preview ? undefined : preview
 
   useEffect(() => {
     const controller = new AbortController()
@@ -123,7 +123,7 @@ export function PlacePhotos({ city, place, result, setResult }: { city: string; 
     pending.current?.abort()
     const photo = photos[next]
     setSelection(photo?.digest ?? null)
-    if (!photo || next === first || !('checked_on' in photo)) return
+    if (!photo || next === foundPhotoIndex || !('checked_on' in photo)) return
     // The automatic lookup already downloads the first reviewed thumbnail.
     const cached = cache.get(photo.digest)
     if (loading && next === 0) { setPreview(cached ?? null); return }
@@ -149,7 +149,7 @@ export function PlacePhotos({ city, place, result, setResult }: { city: string; 
       {result !== undefined && result !== 'invalid' && <button type="button" className="text-button" disabled={index === 0 && preview === undefined} onClick={() => setResult(undefined)}>重试在线查找</button>}
     </div>}
     {photos.length > 0 && <div className="photo-controls">
-      <button type="button" className="secondary-button" aria-expanded={!!current} onClick={() => void show(current ? -1 : Math.max(0, first))}>
+      <button type="button" className="secondary-button" aria-expanded={!!current} onClick={() => void show(current ? -1 : Math.max(0, foundPhotoIndex))}>
         <Images size={16} />{current ? '收起实景' : '查看实景'}
       </button>
       {current && photos.length > 1 ? <>
