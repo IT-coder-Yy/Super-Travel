@@ -437,6 +437,7 @@ test('两份示例离线展示攻略及来源，过期按北京时间提示', as
   await page.clock.setFixedTime(new Date('2027-03-22T16:00:00Z'))
   await page.goto('/')
   await expect(page.locator('.startup-intro')).toHaveCount(0)
+  await expect(page.locator('.storage-indicator .online')).toHaveCount(1)
   await button(page, '看示例').click()
   await button(page, '跳到结果').click()
   const dialog = player(page)
