@@ -461,12 +461,11 @@ export default function App() {
     }
     const next = { ...beginTripDraft(data), draftBookingActions: mergeBookings(data.draftBookingActions, [item]) }
     try {
-      await persist(next)
+      await persist(next, data)
     } catch (error) {
       showRevisionConflict(error, base, true)
       throw error
     }
-    if (dataRef.current === data) change(next, false)
     setBookingEditor(null)
   }
   function acceptBookingMark(document: Conversation, expected: number) {
