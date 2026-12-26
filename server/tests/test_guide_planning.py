@@ -464,6 +464,37 @@ def test_unknown_ticket_keeps_only_valid_venue_limits(monkeypatch):
         assert "id" not in guides.references[stop["id"]]
 
 
+@pytest.mark.parametrize("city,name,visit,before,end", [
+    ("北京", "故宫", "2027-01-13", "15:29", "15:30"),
+    ("北京", "故宫", "2027-04-01", "15:59", "16:00"),
+    ("北京", "故宫", "2027-11-01", "15:29", "15:30"),
+    ("成都", "武侯祠", "2027-01-13", "16:59", "17:00"),
+    ("西安", "陕西历史博物馆本馆", "2027-01-13", "16:29", "16:30"),
+    ("上海", "上博东馆", "2026-12-23", "19:59", "20:00"),
+    ("上海", "上博东馆", "2027-01-03", "19:59", "20:00"),
+    ("上海", "上博东馆", "2027-01-04", "16:59", "17:00"),
+    ("苏州", "苏州博物馆本馆", "2027-01-13", "15:59", "16:00"),
+    ("武汉", "湖北省博物馆", "2027-01-13", "15:59", "16:00"),
+    ("武汉", "湖北省博物馆", "2027-01-16", "19:29", "19:30"),
+    ("武汉", "湖北省博物馆", "2027-01-17", "19:29", "19:30"),
+])
+def test_cutoff_in_hint_and_submission(monkeypatch, city, name, visit, before, end):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    stop["title"] = stop["place"]["name"] = name
+    text = "去" + name + ("，选普通散客" if name == "武侯祠" else "")
+    guides = GuideSession(city, visit)
+    hint, = guides.hints([stop["place"]], 1, text)
+    assert hint["admit_until"] == end
+    stop["time"] = before
+    guides.check(days, text, None)
+    assert guides.references[stop["id"]]["source_url"]
+    stop["time"] = end
+    with pytest.raises(GuideConflict, match=end):
+        guides.check(days, text, None)
+
+
 @pytest.mark.parametrize("name,rule,reason", [
     ("国博", "不去博物馆", "博物馆"), ("故宫", "只去免预约景点", "免预约"),
 ])
