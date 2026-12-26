@@ -532,7 +532,8 @@ def test_confirmed_branch_reaches_schedule_and_survives_date_and_chat_edits(app,
     ("安排上海博物馆", True), ("上海博物馆，不选东馆", True), ("选东馆", False),
     ("不要去上海博物馆东馆", True), ("上海博物馆东馆不要去", True),
     ("不打算去上海博物馆东馆", True),
-    ("上海博物馆东馆和人民广场馆都看看", True), ("去上海博物馆，另去自然博物馆东馆", True),
+    ("上海博物馆东馆和人民广场馆都看看", True), ("上海博物馆东馆、人民广场馆都看看", True),
+    ("去上海博物馆，另去自然博物馆东馆", True),
 ])
 def test_branch_lookup_does_not_choose_an_unconfirmed_or_different_place(monkeypatch, request_text, same_place):
     monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
@@ -545,6 +546,49 @@ def test_branch_lookup_does_not_choose_an_unconfirmed_or_different_place(monkeyp
     guides.explicit({"city": "上海", "venues": [{"name": name, "branch": "东馆", "place_id": place_id}]})
     guides.check(days, request_text, None)
     assert not guides.references
+
+
+@pytest.mark.parametrize("departure", [None, "2027-01-16"])
+def test_identical_map_places_do_not_share_a_branch_between_days(app, monkeypatch, departure):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    name = "上海博物馆"
+    text = "第一天去上海博物馆东馆，第二天去人民广场馆"
+    if departure:
+        text = f"{departure}去上海，" + text
+    plan = submitted()
+    plan["days"].append(dict(deepcopy(plan["days"][0]), day=2))
+    steps = [reply(name="search_trip_places", arguments={"query": name}), reply(name="submit_trip", arguments=plan)]
+    model = FakeModel([trip_route(destination="上海", days=2)], lambda _: steps.pop(0))
+    with TestClient(app) as client:
+        app.state.agents.tools = Maps({"structuredContent": {"results": [dict(BAIDU_POI, name=name, city="上海市")]}})
+        data = chat_trip(client, create(client, real=False), model, text)["data"]
+    first, second = (day["activities"][0]["id"] for day in data["days"])
+    assert data["bookingGuides"][first]["id"] == "sh-museum-east"
+    assert data["bookingGuides"][first]["query"].get("visit_date") == departure
+    assert second not in data["bookingGuides"]
+    hint, = json.loads(model.executor_calls[-1][1]["content"])["booking_guides"]
+    assert hint["branch"] == "东馆" and hint.get("visit_date") == departure
+    if not departure:
+        assert hint["day"] == 1
+
+
+@pytest.mark.parametrize("text", ["第一天去人民广场馆，第二天去上海博物馆东馆",
+                                  "首日去人民广场馆，次日去上海博物馆东馆",
+                                  "2027-01-16去人民广场馆，2027-01-17去上海博物馆东馆"])
+def test_explicit_branch_change_invalidates_only_the_wrong_day(monkeypatch, text):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    days = existing_trip(repeated=True)["days"]
+    saved = {}
+    for day in days:
+        stop = day["activities"][0]
+        stop["title"] = stop["place"]["name"] = "上海博物馆"
+        saved[stop["id"]] = {"name": stop["title"], "place_id": stop["place"]["id"], "branch": "东馆",
+                             "visit_date": f"2027-01-{15 + day['day']}"}
+    guides = GuideSession("上海", "2027-01-16", saved=saved, previous=days)
+    hint, = guides.hints([stop["place"]], 2, text)
+    assert hint["visit_date"] == "2027-01-17"
+    guides.check(days, text, days)
+    assert list(guides.references) == ["activity-b"]
 
 
 def test_time_limited_consultation_requests_visit_date(catalog):
