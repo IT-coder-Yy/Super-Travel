@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api/place-photos")
 WIKIPEDIA = "https://zh.wikipedia.org/w/api.php"
 COMMONS = "https://commons.wikimedia.org/w/api.php"
 MAX_DISTANCE_METRES = 500
-Name = Annotated[str, Field(min_length=1, max_length=200, pattern=r"^[\w ·•（）()【】、-]+$")]
+Name = Annotated[str, Field(min_length=1, max_length=200, pattern=r"^[\w ·•（）()【】、&＆'’-]+$")]
 PlaceID = Annotated[str, Field(pattern=r"^(baidu|amap):[A-Za-z0-9_-]{1,180}$")]
 ADDRESS_DIGIT = r"[\d零〇一二三四五六七八九十百千两]"
 STREET_SUFFIX = r"\b(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd)\b"

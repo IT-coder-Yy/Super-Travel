@@ -205,6 +205,13 @@ def test_invalid_search_never_makes_remote_requests(app, transport):
             assert client.post(SEARCH, json={**PAGODA, **patch}, headers=AUTH).status_code == 422, patch
 
 
+@pytest.mark.parametrize("name", ["A&B 美术馆", "M＆M's 世界", "798艺术区", "三坊七巷", "中山路步行街"])
+def test_punctuation_and_numbers_in_names_stay_in_the_title_parameter(app, transport, name):
+    result, calls = lookup(app, transport, pages(), target={**PAGODA, "name": name})
+    assert result.status_code == 200 and result.json() is None
+    assert calls[0].url.params["titles"] == f"{name}|西安{name}|{name} (西安)"
+
+
 @pytest.mark.parametrize("candidates", [
     [], [{**ARTICLE, "pageimage": ""}], [{**ARTICLE, "pageimage": "Pagoda.svg"}],
     [{**ARTICLE, "coordinates": []}], [{**ARTICLE, "coordinates": [{"lat": 34.225, "lon": 108.95934}]}],
