@@ -612,6 +612,7 @@ def test_confirmed_branch_reaches_schedule_and_survives_date_and_chat_edits(app,
     ("安排上海博物馆", True), ("上海博物馆，不选东馆", True), ("选东馆", False),
     ("不要去上海博物馆东馆", True), ("上海博物馆东馆不要去", True),
     ("不打算去上海博物馆东馆", True),
+    ("上海博物馆东馆只是备选，最后去人民广场馆", True), ("上海博物馆东馆不选", True),
     ("上海博物馆东馆和人民广场馆都看看", True), ("上海博物馆东馆、人民广场馆都看看", True),
     ("去上海博物馆，另去自然博物馆东馆", True),
 ])
@@ -654,6 +655,22 @@ def test_identical_map_places_do_not_share_a_branch_between_days(app, monkeypatc
         assert hint["day"] == 1
 
 
+@pytest.mark.parametrize("name", ["上海博物馆东馆", "上博东馆"])
+def test_branch_specific_place_cannot_stand_in_for_another_branch(monkeypatch, name):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    days = existing_trip(repeated=True)["days"]
+    for day in days:
+        stop = day["activities"][0]
+        stop["title"] = stop["place"]["name"] = name
+    text = "第一天，去上海博物馆东馆。第二天，去人民广场馆"
+    guides = GuideSession("上海")
+    first, = guides.hints([stop["place"]], 2, text)
+    assert first["day"] == 1 and first["requirement"] == "部分需要"
+    with pytest.raises(GuideConflict, match="馆区"):
+        guides.check(days, text, None)
+    assert not guides.references
+
+
 @pytest.mark.parametrize("text", ["第一天去人民广场馆，第二天去上海博物馆东馆",
                                   "首日去人民广场馆，次日去上海博物馆东馆",
                                   "2027-01-16去人民广场馆，2027-01-17去上海博物馆东馆"])
@@ -671,6 +688,17 @@ def test_explicit_branch_change_invalidates_only_the_wrong_day(monkeypatch, text
     assert hint["visit_date"] == "2027-01-17"
     guides.check(days, text, days)
     assert list(guides.references) == ["activity-b"]
+
+
+@pytest.mark.parametrize("options", ["双峰馆区或龙井馆区", "龙井馆区或双峰馆区"])
+def test_unconfirmed_branches_do_not_depend_on_order(monkeypatch, options):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    stop["title"] = stop["place"]["name"] = "中国茶叶博物馆"
+    guides = GuideSession("杭州")
+    guides.check(days, "去中国茶叶博物馆" + options + "，还没定", None)
+    assert not guides.references
 
 
 @pytest.mark.parametrize("text", ["安排故宫学生票", "用学生票去故宫", "去故宫，买学生票", "故宫学生票，国博普通散客"])
@@ -737,6 +765,10 @@ def test_time_limited_consultation_requests_visit_date(catalog):
     ("上海博物馆，选东馆", 1), ("上海博物馆改到下午", 1),
     ("上海博物馆，改去人民广场馆", 0), ("上海博物馆（人民广场馆）", 0), ("不去东馆", 0),
     ("不要去东馆", 0), ("东馆不要去", 0), ("不去自然博物馆", 1),
+    ("第一天去上海图书馆，保留上海博物馆原安排", 1),
+    ("不要改去人民广场馆，保留上海博物馆原安排", 1),
+    ("第一天去上海图书馆人民广场馆，保留上海博物馆原安排", 1),
+    ("把上海博物馆的到馆时间改到11:00", 1), ("把上海博物馆安排在开馆后一小时", 1),
 ])
 def test_saved_branch_is_scoped_to_the_confirmed_visit(monkeypatch, request_text, expected):
     monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
