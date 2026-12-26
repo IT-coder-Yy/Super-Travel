@@ -48,10 +48,15 @@ function Rule({ row, saved }: { row?: GuideResult; saved?: GuideSource }) {
     <div>原攻略已更新、过期或暂不可用。请核对官方最新说明。</div>
     <Source source={saved} />
   </>
-  if (row?.status !== 'matched') return <>
-    <strong>预约待核实</strong>
-    <div>{row?.missing?.includes('visit_date') ? '请补充到访日期以核对公告适用期' : pending[row?.status ?? 'unavailable']}。{Object.values(row?.options ?? {}).flat().join('、')}</div>
-  </>
+  if (row?.status !== 'matched') {
+    let reason = pending[row?.status ?? 'unavailable']
+    if (row?.missing?.includes('visit_date')) reason = '请补充到访日期以核对公告适用期'
+    if (row?.status === 'not_found' && row.query.ticket) reason = '本地暂未收录这个票种的预约规则'
+    return <>
+      <strong>{row?.query.ticket && row.query.ticket + ' · '}预约待核实</strong>
+      <div>{reason}。{Object.values(row?.options ?? {}).flat().join('、')}</div>
+    </>
+  }
   return <>
     <strong>{row.requirement}</strong>
     <div>{row.scope}</div>

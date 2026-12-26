@@ -89,6 +89,17 @@ test('首次存票后攻略更新，无需刷新就能看见历史依据', async
   await expect(guide(page).getByRole('button', { name: '添加订票提醒' })).toHaveCount(0)
 })
 
+test('未核实的学生票不展示普通票攻略或推荐放票时间', async ({ page, localApp }) => {
+  const policy = rule.replace('[guide.rule]', 'default_ticket = "普通散客"\n[guide.rule]')
+  await seed(localApp, page, undefined, policy, { query: { ...pinned.query, ticket: '学生票' } })
+  await entry(page).click()
+  await expect(guide(page)).toContainText('学生票 · 预约待核实')
+  await expect(guide(page)).toContainText('本地暂未收录这个票种的预约规则')
+  await expect(guide(page)).not.toContainText('20:00')
+  await expect(guide(page).getByRole('link')).toHaveCount(0)
+  await expect(guide(page).getByRole('button', { name: '手填订票提醒' })).toBeEnabled()
+})
+
 test('按同一次到访保存的馆区和票种核对攻略，不沿用到另一日', async ({ page, localApp }) => {
   const policy = rule.replace('[guide.rule]', 'branch = "东馆"\nticket = "普通票"\n[guide.rule]')
   await seed(localApp, page, undefined, policy, { ...pinned, query: { ...pinned.query, branch: '东馆', ticket: '普通票' } })
