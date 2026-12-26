@@ -1,4 +1,5 @@
 """Reviewed and online place photos with isolated HTTP transport."""
+import asyncio
 from base64 import b64encode
 from dataclasses import replace
 from datetime import date
@@ -271,3 +272,39 @@ def test_disconnected_search_does_not_start_next_request(app, transport, monkeyp
     with TestClient(app) as client:
         client.post(SEARCH, json=PAGODA, headers=AUTH)
     assert len(calls) == after
+
+
+def test_search_and_preview_share_two_slots_across_day_changes(app, monkeypatch):
+    data = jpeg()
+    photo = replace(photos.PhotoPlace(**TEMPLE).matches()[0], digest=sha256(data).hexdigest())
+    monkeypatch.setitem(photos.PHOTOS, ("杭州", TEMPLE["place_id"], TEMPLE["name"]), (photo,))
+
+    async def scenario():
+        calls, busy, release = [], asyncio.Event(), asyncio.Event()
+
+        async def fetch(url, params=None):
+            calls.append(url)
+            if len(calls) == 2:
+                busy.set()
+            await release.wait()
+            return pages(ARTICLE).content if params else data
+
+        async def disconnected(request):
+            return request.headers.get("day") == "old" and busy.is_set()
+
+        monkeypatch.setattr(photos, "_fetch", fetch)
+        monkeypatch.setattr(Request, "is_disconnected", disconnected)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://fixture", headers=AUTH) as client:
+            old = asyncio.gather(*(client.post(SEARCH, json=PAGODA, headers={"day": "old"}) for _ in range(2)))
+            await asyncio.wait_for(busy.wait(), timeout=2)
+            current = asyncio.gather(client.post(SEARCH, json=BRANCH),
+                                     client.post(PREVIEW, json={**TEMPLE, "digest": photo.digest}))
+            await asyncio.sleep(0)  # Let both new requests reach the occupied slots.
+            before_release = len(calls)
+            release.set()
+            results = await old + await current
+            assert before_release == 2 and calls == [photos.WIKIPEDIA] * 3 + [photo.thumbnail]
+            assert all(result.status_code == 200 for result in results)
+
+    asyncio.run(scenario())
+    asyncio.run(scenario())  # A later event loop must not inherit a bound semaphore.

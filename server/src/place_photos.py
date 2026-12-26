@@ -12,6 +12,7 @@ from math import cos, hypot, radians
 import re
 from typing import Annotated, Literal
 from urllib.parse import quote, unquote, urlsplit
+from weakref import WeakValueDictionary
 
 from fastapi import APIRouter, HTTPException, Request
 import httpx
@@ -135,10 +136,15 @@ class PhotoSearch(PhotoPlace):
         return self
 
 
+# Only active and queued requests keep their event loop's semaphore alive.
+_photo_slots = WeakValueDictionary()
+
+
 @asynccontextmanager
 async def _photo_request():
+    slots = _photo_slots.setdefault(asyncio.get_running_loop(), asyncio.Semaphore(2))
     try:
-        async with asyncio.timeout(10):
+        async with asyncio.timeout(10), slots:
             yield
     except (httpx.HTTPError, TimeoutError, ValueError, OSError, RecursionError, Image.DecompressionBombError):
         raise HTTPException(502, "实景照片暂时不可用。") from None
@@ -175,11 +181,13 @@ async def _reviewed(photo):
 
 
 @router.post("/preview")
-async def preview(selection: Preview):
+async def preview(selection: Preview, request: Request):
     photo = next((p for p in selection.matches() if p.digest == selection.digest), None)
     if photo is None:
         raise HTTPException(404, "暂无已核实的实景照片。")
     async with _photo_request():
+        if await request.is_disconnected():
+            return None
         return await _reviewed(photo)
 
 
