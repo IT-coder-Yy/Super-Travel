@@ -111,14 +111,22 @@ def _fixed_change_requested(request, stop, day, index, *, removing, repeated, de
     if sum(a["title"] == stop["title"] for a in day["activities"]) == 1:
         target += rf"|(?:第{number}天的?)?{re.escape(stop['title'])}"
     target = rf"(?:{target})"
-    action = r"删除|删掉|移除|取消|去掉" if removing else r"调整|[改调挪移][到至为成]|改个?时|推迟|延后|提前"
+    if removing:
+        action = r"(?:删除|删掉|移除|取消|去掉)"
+        permission = rf"(?:{action}{target}|{target}{action})$"
+    else:
+        when = r"(?:的?(?:开始时间|时间|时刻))?"
+        move = r"(?:调整|[改调挪移][到至为成]|改个?时|推迟|延后|提前)"
+        time = r"(?:[到至为成]?\s*(?:[上中下]午|[早晚]上|第\d天|\d|[一二两三四五六七八九十半]+[点时分小]))"
+        permission = rf"(?:{move}(?:一下)?{target}{when}|{target}{when}{move})\s*(?:$|{time})"
     for clause in _day_request(request, number, departure, require_day=repeated).split("，"):
+        clause = clause.strip()
         if re.search(r"不|别|禁止|保留|备注|费用|时长|提醒|门票|提前预约", clause) or (removing and "预约" in clause):
             continue
-        if (not removing and re.fullmatch(r"(?:请|帮我)?调整固定(?:行程|安排|活动)", clause.strip())
+        if (not removing and re.fullmatch(r"(?:请|帮我)?调整固定(?:行程|安排|活动)", clause)
                 and not re.search(r"只|仅|不|别|保留|第", request)):
             return True
-        if re.search(rf"(?:{action})(?:一下)?{target}|{target}(?:的?(?:开始时间|时间|预约))?(?:{action})", clause):
+        if re.search(permission, clause):
             return True
     return False
 
