@@ -439,6 +439,24 @@ def test_shipped_guide_constraints_at_submission(monkeypatch, city, name, depart
         assert (stop["id"] in guides.references) == (name != "金沙遗址博物馆")
 
 
+@pytest.mark.parametrize("name,rule,reason", [
+    ("国博", "不去博物馆", "博物馆"), ("故宫", "只去免预约景点", "免预约"),
+])
+def test_shared_exclusion_applies_only_to_named_days(monkeypatch, name, rule, reason):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    stop["title"] = stop["place"]["name"] = name
+    guides = GuideSession("北京")
+    for text in ("第一天和第二天都" + rule, "首日、次日，" + rule):
+        for number in (1, 2):
+            days[0]["day"] = number
+            with pytest.raises(GuideConflict, match=reason):
+                guides.check(days, text, None)
+        days[0]["day"] = 3
+        guides.check(days, text, None)
+
+
 @pytest.mark.parametrize("request_text,change,allowed", [
     ("只把良渚博物院调整到下午", "move", False),
     ("调整固定行程，只调整良渚博物院", "move", False),
@@ -549,10 +567,12 @@ def test_branch_lookup_does_not_choose_an_unconfirmed_or_different_place(monkeyp
 
 
 @pytest.mark.parametrize("departure", [None, "2027-01-16"])
-def test_identical_map_places_do_not_share_a_branch_between_days(app, monkeypatch, departure):
+@pytest.mark.parametrize("text", ["第一天去上海博物馆东馆，第二天去人民广场馆",
+                                 "第一天，去上海博物馆东馆。第二天，去人民广场馆",
+                                 "第一天，去上海博物馆东馆第二天，去人民广场馆"])
+def test_identical_map_places_do_not_share_a_branch_between_days(app, monkeypatch, departure, text):
     monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
     name = "上海博物馆"
-    text = "第一天去上海博物馆东馆，第二天去人民广场馆"
     if departure:
         text = f"{departure}去上海，" + text
     plan = submitted()
