@@ -478,6 +478,7 @@ city = "西安"
 name = "陕西历史博物馆"
 aliases = ["陕西历史博物馆本馆"]
 branch = "本馆"
+other_branches = ["秦汉馆"]
 
 [guide.rule]
 requirement = "部分需要"
@@ -502,6 +503,7 @@ city = "上海"
 name = "上海博物馆"
 aliases = ["上海博物馆东馆", "上博东馆"]
 branch = "东馆"
+other_branches = ["人民广场馆"]
 
 [guide.rule]
 requirement = "部分需要"
@@ -525,6 +527,7 @@ city = "苏州"
 name = "苏州博物馆"
 aliases = ["苏州博物馆本馆", "苏博本馆"]
 branch = "本馆"
+other_branches = ["西馆"]
 
 [guide.rule]
 requirement = "部分需要"

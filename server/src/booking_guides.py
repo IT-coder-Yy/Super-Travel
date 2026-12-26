@@ -120,6 +120,7 @@ class Guide(StrictModel):
     aliases: list[Name] = []
     place_ids: list[PlaceID] = []
     branch: Name | None = None
+    other_branches: list[Name] = []  # Mentioned in the notice but outside this guide's scope.
     ticket: Name | None = None
     default_ticket: Name | None = None  # Exact label for a guide that also accepts no ticket.
     rule: Rule | None = None  # A named venue awaiting review cannot assert a policy.
@@ -175,16 +176,18 @@ def _lookup(guides, city, venue, today):
         name == f"{g.name}({g.branch})" or (name in g.aliases and g.branch in name)
     )]
     candidates = [g for g in possible if venue.name in (g.name, *g.aliases) or g in qualified]
-    if venue.ticket:
-        tickets = [g for g in candidates if (g.ticket or g.default_ticket) == venue.ticket]
-        if not tickets and len({g.name for g in candidates}) == 1:
-            # A missing ticket rule does not change the venue's identity for exclusions.
-            return {"status": "not_found", "name": candidates[0].name}
-        candidates = tickets
     if not candidates:
         return {"status": "not_found"}
     if len({g.name for g in candidates}) > 1:
         return {"status": "ambiguous", "missing": ["name"]}
+    # Use only aliases shared by every remaining candidate, even when a ticket is unknown.
+    aliases = [label for label in candidates[0].aliases if all(label in g.aliases for g in candidates)]
+    identity = {"name": candidates[0].name, "aliases": aliases}
+    if venue.ticket:
+        tickets = [g for g in candidates if (g.ticket or g.default_ticket) == venue.ticket]
+        if not tickets:
+            return {"status": "not_found", **identity}
+        candidates = tickets
     missing = []
     branches = {g.branch for g in candidates}
     if not venue.branch and (len(branches) > 1 or not (identified or qualified) and branches != {None}):
@@ -193,7 +196,9 @@ def _lookup(guides, city, venue, today):
         missing.append("ticket")
     if missing:
         options = {key: sorted({getattr(g, key) for g in candidates} - {None}) for key in missing}
-        return {"status": "ambiguous", "missing": missing, "options": options}
+        if "branch" in options:
+            options["branch"] = sorted(set(options["branch"]).union(*(g.other_branches for g in candidates)))
+        return {"status": "ambiguous", **identity, "missing": missing, "options": options}
 
     visit = date.fromisoformat(venue.visit_date) if venue.visit_date else None
     states = [(_status(g.rule, today, visit), g) for g in candidates]
@@ -204,6 +209,9 @@ def _lookup(guides, city, venue, today):
         return {"status": "conflict"}
     status, guide = ("matched", active[0]) if active else states[0]
     identity = guide.model_dump(include={"id", "version", "name", "aliases", "branch", "ticket"}, exclude_none=True)
+    if guide.branch and not venue.branch:
+        siblings = {g.branch for g in possible if g.name == guide.name and g.branch != guide.branch and g.branch}
+        identity["other_branches"] = sorted(siblings.union(guide.other_branches))
     rule = guide.rule.for_visit(visit) if active else {}
     return {"status": status, **identity, **rule}
 
