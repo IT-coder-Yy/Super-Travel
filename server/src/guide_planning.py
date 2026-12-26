@@ -108,7 +108,9 @@ def _entry_limits(row):
 def _choice_excluded(text, name, field, value):
     target = rf"(?:{name}[（(，,·\s]*(?:的|馆区是|票种是)?)?{re.escape(value)}[）)]?"
     alternative = r"馆区?|分区" if field == "branch" else r"票|散客|参观"
-    return re.search(rf"{_EXCLUDE}{target}|{target}(?:{_EXCLUDE}|(?:只是|作为|仅[作为])?备选|还?没定|尚未决定"
+    # “东馆不要太晚” still selects the branch. A trailing refusal must stand on its own.
+    declined = rf"{_EXCLUDE}(?=了?\s*(?:，|$))"
+    return re.search(rf"{_EXCLUDE}{target}|{target}(?:{declined}|(?:只是|作为|仅[作为])?备选|还?没定|尚未决定"
                      rf"|(?:或|还是|和|与|、)[^，。]*(?:{alternative}))", text)
 
 

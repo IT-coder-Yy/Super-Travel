@@ -854,3 +854,15 @@ def test_extra_search_result_does_not_hide_pinned_branch_conflict(monkeypatch):
     with pytest.raises(GuideConflict, match="馆区"):
         guides.check(days, text, None)
     assert not guides.references
+
+
+@pytest.mark.parametrize("name", ["上海博物馆", "上海博物馆东馆"])
+def test_time_preference_keeps_requested_branch(monkeypatch, name):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    stop["title"] = stop["place"]["name"] = name
+    stop["time"] = "11:00"
+    guides = GuideSession("上海")
+    guides.check(days, "安排上海博物馆东馆不要太晚", None)
+    assert guides.references[stop["id"]]["id"] == "sh-museum-east"
