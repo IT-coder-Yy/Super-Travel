@@ -240,6 +240,7 @@ def test_no_unique_geolocated_article_with_jpeg_stops_before_commons(app, transp
     ({**PAGODA, "city": "北京", "name": "广场"}, "广场", "广场位于北京东路。"),
     ({**PAGODA, "city": "北京", "name": "广场"}, "广场", "广场位于河北省廊坊市，邻近北京市。"),
     ({**PAGODA, "city": "吉林市", "name": "人民广场"}, "人民广场", "位于吉林省长春市。"),
+    ({**PAGODA, "city": "吉林", "name": "人民广场"}, "人民广场", "位于现今中国吉林省长春市，邻近吉林市。"),
     ({**PAGODA, "city": "吉林", "name": "人民广场"}, "人民广场", "位于吉林 省长春市。"),
     ({**PAGODA, "city": "朝阳市", "name": "公园"}, "公园", "位于朝阳区。"),
 ])
@@ -260,6 +261,8 @@ def test_nearby_coordinates_cannot_override_wrong_city_or_branch(app, transport,
     ("吉林市", "人民广场", "人民广场位于吉林省吉林市。"),
     ("长春市", "人民广场", "人民广场位于吉林省长春市。"),
     ("长春市", "公园", "公园位于吉林省长春市省政府附近。"),
+    ("杭州", "雷峰塔", "雷峰塔位于今中华人民共和国浙江省杭州市西湖区。"),
+    ("北京", "圆明园", "圆明园位于现今北京市海淀区。"),
 ])
 def test_article_location_accepts_city_with_or_without_suffix(app, transport, city, name, summary):
     article = {**ARTICLE, "title": name, "extract": summary}

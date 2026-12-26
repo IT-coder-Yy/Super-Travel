@@ -222,7 +222,7 @@ async def _pages(url, **params):
 def _in_city(summary, city):
     # Consume the province before matching the city, even when they share a name.
     region = r"(?:中华人民共和国|中国)?\s*(?:[^\W\d_省市区县]{2,8}\s*(?:省|自治区))?\s*"
-    location = re.search(r"(?:位于|地处|[坐座]落[在于]?)\s*" + region, summary)
+    location = re.search(r"(?:位于|地处|[坐座]落[在于]?)\s*(?:现?今\s*)?" + region, summary)
     city = re.escape(city)
     if not location:
         return re.search(rf"[是为]{region}{city}市(?!附近)", summary) is not None
