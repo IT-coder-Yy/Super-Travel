@@ -411,6 +411,10 @@ def _validate_preference_application(route, preferences, request, history, previ
     return _public_text("；".join(changed + remaining), preferences) + "。预算为目标，非实际费用或达标保证；同行方式不推定人数。"
 
 
+def _current_trip(trip_context):
+    return {key: value for key, value in trip_context.items() if key not in ("candidates", "guide_queries")} if trip_context else None
+
+
 def _place_options(places) -> list[dict]:
     return [{key: place[key] for key in ("id", "name", "address", "provider")} for place in places]
 
@@ -903,7 +907,7 @@ class AgentSession:
             current_run = {key: state[key] for key in ("run_id", "status", "tool_calls", "replans")}
             current_run.update(total_steps=len(state["plan"]), completed_steps=len(state["results"]))
         context = {"request": text, "current_run": current_run, "execution_failure": failure,
-                   "current_trip": {key: value for key, value in trip_context.items() if key not in ("candidates", "guide_queries")} if trip_context else None,
+                   "current_trip": _current_trip(trip_context),
                    "current_candidates": trip_context.get("candidates", []) if trip_context else []}
         if planning_feedback is not None:
             context["planning_feedback"] = planning_feedback
@@ -1226,7 +1230,7 @@ class AgentSession:
             # Keep full search evidence for the final receipt without resending it on every scheduling turn.
             context["completed_steps"] = [{"step": r["step"], "content": r["content"]} for r in results]
             context.update(is_final_step=final, remaining_tool_calls=self._tool_limit - self._state["tool_calls"],
-                           trip_request=trip.model_dump(), available_places=_place_options(research.places.values()), available_routes=list(research.routes.values()), current_trip={key: value for key, value in trip_context.items() if key not in ("candidates", "guide_queries")} if trip_context else None,
+                           trip_request=trip.model_dump(), available_places=_place_options(research.places.values()), available_routes=list(research.routes.values()), current_trip=_current_trip(trip_context),
                            current_candidates=[{**{key: item[key] for key in ("id", "destination", "title", "duration", "description")},
                                                 "place": _place_options([item["place"]])[0], **({"cost": item["cost"]} if "cost" in item else {})}
                                                for item in (trip_context or {}).get("candidates", [])], conversation=(history or [])[-8:])
