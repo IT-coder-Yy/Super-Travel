@@ -591,6 +591,60 @@ def test_explicit_branch_change_invalidates_only_the_wrong_day(monkeypatch, text
     assert list(guides.references) == ["activity-b"]
 
 
+@pytest.mark.parametrize("text", ["安排故宫学生票", "用学生票去故宫", "去故宫，买学生票", "故宫学生票，国博普通散客"])
+def test_unverified_ticket_does_not_use_default_even_before_tool_call(monkeypatch, text):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    stop["title"] = stop["place"]["name"] = "故宫"
+    guides = GuideSession("北京")
+    assert not guides.hints([stop["place"]], 1, text)
+    guides.check(days, text, None)
+    assert guides.references[stop["id"]] == {"query": {"name": "故宫", "place_id": stop["place"]["id"], "ticket": "学生票"}}
+
+
+def test_ticket_lookup_for_another_venue_does_not_select_a_ticket(monkeypatch):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    stop["title"] = stop["place"]["name"] = "故宫"
+    guides = GuideSession("北京")
+    guides.explicit({"city": "北京", "venues": [{"place_id": stop["place"]["id"], "name": "故宫", "ticket": "学生票"}]})
+    guides.check(days, "去故宫，天坛学生票", None)
+    assert guides.references[stop["id"]]["id"] == "bj-palace"
+    assert "ticket" not in guides.references[stop["id"]]["query"]
+
+
+@pytest.mark.parametrize("city,name,label,guide_id,text", [
+    ("北京", "故宫", "学生票", None, "安排故宫，选学生票"),
+    ("北京", "故宫博物院", "学生票", None, "帮我安排故宫学生票"),
+    ("北京", "故宫", "研学联票", None, "去故宫，和同学一起，预约研学联票"),
+    ("北京", "故宫", "普通散客", "bj-palace", "安排故宫，选普通散客"),
+    ("成都", "武侯祠", "普通散客", "cd-wuhou-individual", "安排武侯祠，选普通散客"),
+])
+def test_ticket_survives_submit_date_change_and_follow_up(app, monkeypatch, city, name, label, guide_id, text):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    steps = [reply(name="search_trip_places", arguments={"query": name}), ask(name, city, ticket=label),
+             reply(name="submit_trip", arguments=submitted()), reply(name="submit_trip", arguments=submitted())]
+    model = FakeModel([trip_route(destination=city)] * 2, lambda _: steps.pop(0))
+    with TestClient(app) as client:
+        app.state.agents.tools = Maps({"structuredContent": {"results": [dict(BAIDU_POI, name=name, city=city + "市")]}})
+        doc = chat_trip(client, create(client, real=False), model, text)
+        data = doc["data"]
+        key = data["days"][0]["activities"][0]["id"]
+        source = data["bookingGuides"][key]
+        assert source.get("id") == guide_id and bool(source.get("source_url")) == bool(guide_id)
+        assert source["query"] == {"place_id": PLACE_ID, "name": name, "ticket": label}
+        hints = json.loads(model.executor_calls[-1][1]["content"])["booking_guides"]
+        assert [hint.get("ticket") for hint in hints] == ([label] if guide_id else [])
+        dated = save(client, doc, {**data, "draft": data["days"], "draftTrip": {**data["trip"], "departureDate": "2027-01-16"}}).json()
+        expected = {**source, "query": {**source["query"], "visit_date": "2027-01-16"}}
+        assert dated["data"]["draftBookingGuides"][key] == expected
+        edited = chat_trip(client, dated, model, "保留原有安排")
+        assert edited["data"]["draftBookingGuides"][key] == expected
+        assert "guide_queries" not in json.dumps(model.planner_calls + model.executor_calls)
+
+
 def test_time_limited_consultation_requests_visit_date(catalog):
     catalog(entry(rule=RULE + "valid_through = 2027-01-31\n"))
     reply_text = GuideSession().explicit({"city": "杭州", "venues": [{"name": "模拟园"}]})
