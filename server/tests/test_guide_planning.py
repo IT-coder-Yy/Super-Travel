@@ -437,21 +437,31 @@ def test_shipped_guide_constraints_at_submission(monkeypatch, city, name, depart
     ("把第一天最后一站改到13:00", "move", True),
     ("删除灵隐寺", "remove", True),
     ("调整固定行程，保持身份，跨日", "cross-day", True),
+    ("第一天的灵隐寺不动，只把第二天的灵隐寺改到13:00", "repeat-first", False),
+    ("第一天的灵隐寺不动，只把第二天的灵隐寺改到13:00", "repeat-second", True),
+    ("第一天不动、只调整第2天的灵隐寺", "repeat-first", False),
+    ("第一天不动、只调整第2天的灵隐寺", "repeat-second", True),
+    ("把灵隐寺改到13:00", "repeat-first", False),
+    ("把第二天第一站调到13:00", "repeat-second", True),
+    ("只删除第二天的灵隐寺", "repeat-remove-first", False),
 ])
 def test_fixed_change_requires_the_right_target_and_action(monkeypatch, request_text, change, allowed):
     monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
-    trip = existing_trip()
-    for day, name in zip(trip["days"], ("灵隐寺", "良渚博物院")):
+    repeated = change.startswith("repeat-")
+    trip = existing_trip(repeated=repeated)
+    for day, name in zip(trip["days"], ("灵隐寺", "灵隐寺" if repeated else "良渚博物院")):
         stop = day["activities"][0]
         stop["title"] = stop["place"]["name"] = name
+        stop["fixedStart"] = name == "灵隐寺"
     first = trip["days"][0]["activities"][0]
-    first["fixedStart"] = True
     planned = submission(trip, identifiers=True)
     one, two = planned["days"]
-    if change == "remove":
+    if change in ("remove", "repeat-remove-first"):
         one["activities"].clear()
     elif change == "cross-day":
         one["activities"], two["activities"] = two["activities"], one["activities"]
+    elif change == "repeat-second":
+        two["activities"][0]["time"] = "13:00"
     else:
         one["activities"][0]["time"] = "13:00"
 

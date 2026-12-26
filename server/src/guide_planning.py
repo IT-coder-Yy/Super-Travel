@@ -1,4 +1,5 @@
 """Local, run-scoped guide matching. Only source references belong in a trip."""
+from collections import Counter
 from datetime import date, timedelta
 import re
 
@@ -10,11 +11,41 @@ class GuideConflict(Exception):
     """The requested schedule needs a decision from the traveller."""
 
 
-def _venue(place, departure, day):
+_NUMBERS = "零一二三四五六七八"
+_DAY = re.compile(r"第\s*([1-7一二三四五六七])\s*[天日]|(首日|次日|\d{4}-\d\d-\d\d)")
+_TICKET = re.compile(r"(?:学生|儿童|成人|老人|老年|团体|优待|优惠|普通日)票|普通散客")
+
+
+def _visit_date(departure, day):
     try:
-        visit = (date.fromisoformat(departure) + timedelta(days=day - 1)).isoformat() if departure else None
+        return (date.fromisoformat(departure) + timedelta(days=day - 1)).isoformat() if departure else None
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def _day_request(request, day, departure, *, require_day=False):
+    """Keep unscoped clauses only when the target is unambiguous."""
+    labels = (str(day), _NUMBERS[day], {1: "首日", 2: "次日"}.get(day), _visit_date(departure, day))
+    parts = []
+    current = True
+    for part in re.split(r"[，,。；;！!？?\n]|、(?=[^、，。]*第)", request):
+        mentions = _DAY.findall(part)
+        if mentions:
+            current = all((number or label) in labels for number, label in mentions)
+            if current:
+                parts.append(_DAY.sub(f"第{day}天", part))
+        elif not require_day and (current or not _TICKET.search(part)):
+            parts.append(part)
+    return "，".join(parts)
+
+
+def _venue(place, departure, day):
+    visit = _visit_date(departure, day)
+    if departure and not visit:
+        return None
+    try:
         return Venue(name=place["name"], place_id=place["id"], visit_date=visit)
-    except (KeyError, ValueError, TypeError, OverflowError):
+    except (KeyError, ValueError, TypeError):
         return None  # Some provider names and identifiers are outside the local catalogue format.
 
 
@@ -47,16 +78,17 @@ def _branch_excluded(request, name, branch):
                      rf"|{target}[）)]?(?:不(?:要|想)?去|(?:或|和|与|、)[^，。]*馆)", request)
 
 
-def _fixed_change_requested(request, stop, day, index, *, removing):
-    numbers = "零一二三四五六七八"
+def _fixed_change_requested(request, stop, day, index, *, removing, repeated, departure):
     number = day["day"]
-    ordinal = rf"第[{index}{numbers[index]}](?:站|个活动)"
+    ordinal = rf"第[{index}{_NUMBERS[index]}](?:站|个活动)"
     if index == len(day["activities"]):
         ordinal += "|最后一站|末站|末项"
-    position = rf"第[{number}{numbers[number]}][天日](?:{ordinal})"
-    target = rf"(?:{re.escape(stop['title'])}|{position})"
+    target = rf"第{number}天的?(?:{ordinal})"
+    if sum(a["title"] == stop["title"] for a in day["activities"]) == 1:
+        target += rf"|(?:第{number}天的?)?{re.escape(stop['title'])}"
+    target = rf"(?:{target})"
     action = r"删除|删掉|移除|取消|去掉" if removing else r"调整|[改调挪移][到至为成]|改个?时|推迟|延后|提前"
-    for clause in re.split(r"[，,。；;！!？?\n]", request):
+    for clause in _day_request(request, number, departure, require_day=repeated).split("，"):
         if re.search(r"不|别|禁止|保留|备注|费用|时长|提醒|门票|提前预约", clause) or (removing and "预约" in clause):
             continue
         if (not removing and re.fullmatch(r"(?:请|帮我)?调整固定(?:行程|安排|活动)", clause.strip())
@@ -176,12 +208,14 @@ class GuideSession:
         free_only = re.search(r"(?<!不)(?:只|仅)(?:去|选|安排|要|看|玩|考虑)(?:明确)?(?:免|无须|无需|不用|不需要)(?:提前)?预约", request)
         no_museums = re.search(r"(?:不去|不想去|不安排|不要|避开|排除)(?:任何|所有)?博物馆", request)
         starts = {stop["id"]: (day["day"], stop["time"]) for day in days for stop in day["activities"]}
+        titles = Counter(stop["title"] for day in previous or [] for stop in day["activities"])
         for day in previous or []:
             for index, stop in enumerate(day["activities"], 1):
                 if not stop.get("fixedStart") or starts.get(stop["id"]) == (day["day"], stop["time"]):
                     continue
                 removing = stop["id"] not in starts
-                if not _fixed_change_requested(request, stop, day, index, removing=removing):
+                if not _fixed_change_requested(request, stop, day, index, removing=removing,
+                                               repeated=titles[stop["title"]] > 1, departure=self.departure):
                     action = "移除" if removing else "调整"
                     raise GuideConflict(f"{stop['title']}已固定时间，请先确认是否{action}。")
         selected = {}
