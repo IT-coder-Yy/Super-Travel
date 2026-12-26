@@ -165,7 +165,10 @@ test('无图与网络异常可重试，窄屏看图、放大和重开都复用�
   expect(await read()).toEqual(before)
 })
 
-test('自动展示已核图时合并同一作品，切回首张无需重新下载', async ({ page, localApp }) => {
+test('没有 AbortSignal.any 也能自动配图、打开详情和切图，切回已核首图无需重新下载', async ({ page, localApp }) => {
+  await page.addInitScript(() => Object.defineProperty(AbortSignal, 'any', { value: undefined }))
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
   const [first, second] = await localApp.request('/place-photos/query', 'POST',
     { city: '成都', provider: 'amap', name: cottage[0], place_id: 'amap:' + cottage[1] })
   const src = await fixture(page)
@@ -182,6 +185,7 @@ test('自动展示已核图时合并同一作品，切回首张无需重新下�
   await panel.getByRole('button', { name: '上一张实景' }).press('Enter')
   await expect(panel.getByRole('img')).toHaveAttribute('alt', first.caption)
   expect(calls.filter(p => !p.endsWith('/query'))).toEqual(['/api/place-photos/search', '/api/place-photos/preview'])
+  expect(errors).toEqual([])
 })
 
 for (const [width, height] of [[1440, 960], [960, 640], [390, 844]]) {

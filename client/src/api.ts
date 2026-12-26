@@ -25,17 +25,31 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const listConversations = () => request<ConversationSummary[]>('/conversations')
-export const queryPlacePhotos = (place: PhotoPlace, signal: AbortSignal) => request<PlacePhoto[]>('/place-photos/query',
-  { method: 'POST', body: JSON.stringify(place), signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
-export const previewPlacePhoto = (place: PhotoPlace, digest: string, signal: AbortSignal) => request<string>('/place-photos/preview',
-  { method: 'POST', body: JSON.stringify({ ...place, digest }), signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
+// Older system WebViews lack AbortSignal.any. Keep both cancellation and the deadline.
+async function photoRequest<T>(action: string, data: object, signal: AbortSignal) {
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  if (signal.aborted) cancel()
+  signal.addEventListener('abort', cancel)
+  const timer = setTimeout(cancel, 15_000)
+  try {
+    return await request<T>('/place-photos/' + action, {
+      method: 'POST', body: JSON.stringify(data), signal: controller.signal,
+    })
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', cancel)
+  }
+}
+export const queryPlacePhotos = (place: PhotoPlace, signal: AbortSignal) =>
+  photoRequest<PlacePhoto[]>('query', place, signal)
+export const previewPlacePhoto = (place: PhotoPlace, digest: string, signal: AbortSignal) =>
+  photoRequest<string>('preview', { ...place, digest }, signal)
 export type OnlinePhoto = Omit<PlacePhoto, 'checked_on'> & { retrieved_on: string }
 export function searchPlacePhoto(city: string, place: Place, signal: AbortSignal) {
   const { provider, id: place_id, name, latitude, longitude, coordinateSystem } = place
-  return request<{ photo: PlacePhoto | OnlinePhoto; src: string } | null>('/place-photos/search', {
-    method: 'POST', body: JSON.stringify({ city, provider, place_id, name, latitude, longitude, coordinateSystem }),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
-  })
+  return photoRequest<{ photo: PlacePhoto | OnlinePhoto; src: string } | null>('search',
+    { city, provider, place_id, name, latitude, longitude, coordinateSystem }, signal)
 }
 export const readBookingReminders = (id: string, signal?: AbortSignal) => request<BookingReminderList>(
   `/conversations/${encodeURIComponent(id)}/trip/bookings`, { signal: signal && AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
