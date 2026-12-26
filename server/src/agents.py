@@ -1114,7 +1114,8 @@ class AgentSession:
             same_city = trip and metadata.get("destination", "").removesuffix("市") == trip.destination.removesuffix("市")
             candidate_snapshot = deepcopy(existing.get("candidates", []))
             departure = metadata.get("departureDate") if same_city else trip and _explicit_departure(request, history, trip.destination)
-            guides = GuideSession(trip and trip.destination, departure, self._state, saved=existing.get("guide_queries") if same_city else None)
+            guides = GuideSession(trip and trip.destination, departure, self._state, saved=existing.get("guide_queries") if same_city else None,
+                                  previous=existing.get("days") if same_city else None)
             research = TripResearch(_ResearchTools(self.tools, self._state), trip.destination, existing.get("days") if same_city else None,
                                     map_provider=trip.map_provider, existing_candidates=candidate_snapshot, default_mode=trip.transport_mode) if trip else None
             if not booking_only and not tools and not (research and (research.places or research.candidates)):

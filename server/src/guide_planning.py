@@ -84,10 +84,12 @@ def _hint(row):
     return {**row["query"], **{key: row[key] for key in ("requirement", "admit_from", "admit_until") if key in row}}
 
 
-def _branch_excluded(request, name, branch):
-    target = rf"(?:{re.escape(name)}[（(，,·\s]*(?:的|馆区是)?)?{re.escape(branch)}"
-    return re.search(rf"(?:不(?:要|想|打算)?(?:去|选|安排)?|别去|排除|避开){target}"
-                     rf"|{target}[）)]?(?:不(?:要|想)?去|(?:或|和|与|、)[^，。]*馆)", request)
+def _choice_excluded(request, name, value):
+    target = rf"(?:{re.escape(name)}[（(，,·\s]*(?:的|馆区是|票种是)?)?{re.escape(value)}"
+    if value.endswith("馆") and re.search(rf"{target}[）)]?(?:或|和|与|、)[^，。]*馆", request):
+        return True
+    return re.search(rf"(?:不(?:要|想|打算)?(?:去|选|安排|买|用)?|别去|排除|避开){target}"
+                     rf"|{target}[）)]?不(?:要|想)?去", request)
 
 
 def _fixed_change_requested(request, stop, day, index, *, removing, repeated, departure):
@@ -112,10 +114,11 @@ def _fixed_change_requested(request, stop, day, index, *, removing, repeated, de
 
 
 class GuideSession:
-    def __init__(self, city=None, departure=None, stats=None, *, saved=None):
+    def __init__(self, city=None, departure=None, stats=None, *, saved=None, previous=None):
         self.city = city
         self.departure = departure
         self.saved = saved or {}
+        self.saved_days = {stop["id"]: day["day"] for day in previous or [] for stop in day["activities"]}
         self.cache = {}
         self.version = None
         self.stats = stats if stats is not None else {}
@@ -147,51 +150,81 @@ class GuideSession:
             self.cache.update(zip(batch, rows, strict=True))
         return {venue: self.cache[venue] for venue in venues}
 
-    def _match(self, visits, request):
-        rows = self.query(self.city, visits)
-        confirmed = {}
-        for venue, row in rows.items():
-            options = row.get("options", {}).get("branch", [])
-            choices = [branch for branch in options if branch in request]
-            if len(choices) != 1 or _branch_excluded(request, venue.name, choices[0]):
+    def _choice(self, venue, field, options, text):
+        # A ticket or branch for a different venue in the same sentence is not a choice here.
+        choices = []
+        for value in options:
+            if value not in text or _choice_excluded(text, venue.name, value):
                 continue
-            branch = choices[0]
-            qualified = venue.model_copy(update={"branch": branch})
-            # A generic map label needs a user-selected branch, never just a single catalogue option.
-            label = re.escape(branch)
-            choice = rf"(?:只|就|确认)?(?:选择?|去|要|安排)?{label}"
-            named = rf"{re.escape(venue.name)}[（(，,·\s]*(?:的|馆区是)?{choice}"
-            ids = {v.place_id for v in self.cache if v.name == venue.name and v.place_id}
-            confirmed_choice = qualified in self.cache and re.fullmatch(rf"(?:请|请帮我)?{choice}[。！]?", request)
-            if confirmed_choice or (len(ids) == 1 and re.search(named, request)):
-                confirmed[venue] = qualified
-        matches = self.query(self.city, confirmed.values())
-        rows.update({v: matches[q] for v, q in confirmed.items()})
-        return rows
+            qualified = venue.model_copy(update={field: value})
+            choice = rf"(?:只|就|确认)?(?:选择?|去|要|安排|改[成用]|换成|购买|买|订|用|预约)?{re.escape(value)}"
+            row = self.cache.get(venue, {})
+            labels = {venue.name, row.get("name", venue.name), *row.get("aliases", [])}
+            name = "(?:" + "|".join(map(re.escape, labels)) + ")"
+            if field == "ticket" and venue.branch:
+                name += rf"(?:[（(]?{re.escape(venue.branch)}[）)]?)?"
+            named = rf"{name}[（(，,·\s]*(?:的|馆区是|票种是?)?{choice}"
+            if field == "ticket":
+                named += rf"|{choice}(?:去|逛|参观|游览|规划){name}"
+            ids = {v.place_id for v in self.cache if v.name in labels and v.place_id}
+            queried = qualified in self.cache or qualified.model_copy(update={"visit_date": None}) in self.cache
+            replies = text.split("，") if field == "ticket" else [text.strip("， ")]
+            confirmed = queried and any(re.fullmatch(rf"(?:第\d天)?(?:我|请|请帮我)?{choice}", part) for part in replies)
+            if confirmed or (len(ids) == 1 and re.search(named, text)):
+                choices.append(qualified)
+        return choices[0] if len(choices) == 1 else venue
 
-    def _prior_branches(self, request):
-        # An explicit change of branch can still return the same generic provider ID.
-        return {key: q for key, q in self.saved.items()
-                if not _branch_excluded(request, q["name"], q["branch"])
-                and not re.search(rf"(?:{re.escape(q['name'])}[（(，,·\s]*|改去|换到)\w+(?<!入)馆", request)}
+    def _match(self, visits, request):
+        # One cached lookup may serve several visits, but each day has its own user choices.
+        lookup = {}
+        texts = {}
+        for day, venue in visits:
+            if day not in texts:
+                texts[day] = _day_request(request, day, self.departure)
+            text = texts[day]
+            name = re.escape(venue.name)
+            changed = venue.branch and (
+                _choice_excluded(text, venue.name, venue.branch)
+                or re.search(rf"(?:{name}[（(，,·\s]*|改去|换到)\w+(?<!入)馆", text)
+                or venue.branch not in text and re.search(rf"第\d天(?:去|选|安排)(?!{name})\w+(?<!博物)馆", text)
+            )
+            lookup[day, venue] = venue.model_copy(update={"branch": None}) if changed else venue
+        rows = self.query(self.city, lookup.values())
+        queried = [v for v in self.cache if v.ticket]
+        for key, venue in lookup.items():
+            text = texts[key[0]]
+            options = rows.get(venue, {}).get("options", {})
+            venue = self._choice(venue, "branch", options.get("branch", []), text)
+            tickets = {v.ticket for v in queried if v.name == venue.name
+                       and v.place_id in (None, venue.place_id) and v.visit_date in (None, venue.visit_date)
+                       and v.branch in (None, venue.branch)}
+            tickets.update(options.get("ticket", []))
+            tickets.update(_TICKET.findall(text))
+            lookup[key] = self._choice(venue, "ticket", tickets, text)
+        matches = self.query(self.city, lookup.values())
+        return {key: matches[v] for key, v in lookup.items() if v in matches}
 
     def hints(self, places, days, request=""):
-        dates = range(1, days + 1) if self.departure else (1,)
-        known = (Venue.model_validate(query) for query in self._prior_branches(request).values())
-        prior = {v.model_copy(update={"branch": None}): v for v in known}
-        visits = (prior.get(v, v) for place in places for day in dates if (v := _venue(place, self.departure, day)))
+        dates = range(1, days + 1) if self.departure or self.saved or _DAY.search(request) else (1,)
+        prior = {}
+        for key, query in self.saved.items():
+            venue = Venue.model_validate(query)
+            prior[self.saved_days.get(key, 1), venue.model_copy(update={"branch": None, "ticket": None})] = venue
+        visits = ((day, prior.get((day, v), v)) for place in places for day in dates if (v := _venue(place, self.departure, day)))
         rows = self._match(visits, request)
-        return [_hint(row) for row in rows.values() if row["status"] == "matched"]
+        return [{**_hint(row), **({"day": day} if not self.departure and len(dates) > 1 else {})}
+                for (day, _), row in rows.items() if row["status"] == "matched"]
 
     def explicit(self, arguments):
         query = BookingGuideQuery.model_validate(arguments)
         if self.city and query.city.removesuffix("市") != self.city.removesuffix("市"):
             raise ValueError("预约查询须与本次目的地同城。")
-        # A model may repeat a map result by name and supply the missing branch.
+        # The tool can repeat a map result by name and add a branch or ticket.
         venues = []
         for venue in query.venues:
-            names = (venue, venue.model_copy(update={"branch": None}))
-            ids = {v.place_id for v in self.cache if not venue.place_id and v.place_id and v.model_copy(update={"place_id": None}) in names}
+            ids = {v.place_id for v in self.cache if not venue.place_id and v.place_id and v.name == venue.name
+                   and (not venue.visit_date or v.visit_date == venue.visit_date)
+                   and (not v.branch or v.branch == venue.branch)}
             venues.append(venue.model_copy(update={"place_id": ids.pop()}) if len(ids) == 1 else venue)
         rows = self.query(query.city, venues).values()
         if self.city:
@@ -215,9 +248,9 @@ class GuideSession:
         return "\n".join([*lines, "本地攻略不含实时余票，未代办预约。"])
 
     def check(self, days, request, previous):
-        visits = _visits(days, self.departure, self._prior_branches(request))
-        rows = self._match(visits.values(), request)
         starts = {stop["id"]: (day["day"], stop["time"]) for day in days for stop in day["activities"]}
+        visits = _visits(days, self.departure, self.saved)
+        rows = self._match(((starts[key][0], venue) for key, venue in visits.items()), request)
         titles = Counter(stop["title"] for day in previous or [] for stop in day["activities"])
         for day in previous or []:
             for index, stop in enumerate(day["activities"], 1):
@@ -233,7 +266,7 @@ class GuideSession:
             free_only, no_museums = _exclusions(_day_request(request, day["day"], self.departure))
             for stop in day["activities"]:
                 key, name, time = stop["id"], stop["title"], stop["time"]
-                row = rows.get(visits.get(key), {})
+                row = rows.get((day["day"], visits.get(key)), {})
                 if no_museums and any(re.search(r"博物[馆院]", label) for label in (
                         name, (stop.get("place") or {}).get("name", ""), row.get("name", ""))):
                     raise GuideConflict(f"{name}与不去博物馆的要求冲突，请换一个地点。")
