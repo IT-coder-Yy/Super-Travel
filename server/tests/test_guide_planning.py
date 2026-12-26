@@ -419,6 +419,10 @@ def test_fixed_visit_cannot_be_silently_moved_for_admission(catalog):
     ("拉萨", "西藏美术馆", None, "17:30", "去美术馆", "17:30"),
     ("成都", "金沙遗址博物馆", None, "09:00", "去金沙", ""),
     ("成都", "金沙遗址博物馆", "2027-03-01", "09:00", "去金沙", "暂停开放"),
+    ("成都", "金沙遗址博物馆", "2027-04-30", "10:00", "去金沙遗址博物馆，买学生票", "暂停开放"),
+    ("北京", "国博", "2027-01-13", "18:30", "去国博，买学生票", "16:00"),
+    ("拉萨", "西藏美术馆", "2027-01-13", "17:30", "去西藏美术馆，买学生票", "17:30"),
+    ("敦煌", "莫高窟", "2027-01-13", "15:10", "去莫高窟，买学生票", "15:10"),
     ("敦煌", "莫高窟", "2027-02-10", "15:09", "去莫高窟", ""),
     ("敦煌", "莫高窟", "2027-02-10", "15:10", "去莫高窟", "15:10"),
     ("敦煌", "莫高窟", "2027-02-10", "16:30", "去莫高窟", "15:10"),
@@ -437,6 +441,27 @@ def test_shipped_guide_constraints_at_submission(monkeypatch, city, name, depart
     else:
         guides.check(days, request_text, None)
         assert (stop["id"] in guides.references) == (name != "金沙遗址博物馆")
+
+
+def test_unknown_ticket_keeps_only_valid_venue_limits(monkeypatch):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    place = stop["place"]
+    stop["title"] = place["name"] = "国博"
+    guides = GuideSession("北京", "2027-01-13")
+    text = "去国博，买学生票"
+    hint, = guides.hints([place], 1, text)
+    assert hint["admit_until"] == "16:00" and hint["requirement"] == "待核实"
+    guides.check(days, text, None)
+    query = {"place_id": place["id"], "name": "国博", "visit_date": "2027-01-13", "ticket": "学生票"}
+    assert guides.references[stop["id"]] == {"query": query}
+    assert guides.hints([place], 1, text) == [hint] and guides.stats["guide_lookups"] == 2
+    stop["title"] = place["name"] = "金沙遗址博物馆"
+    for departure in (None, "2027-05-01"):
+        guides = GuideSession("成都", departure)
+        guides.check(days, "去金沙遗址博物馆，买学生票", None)
+        assert "id" not in guides.references[stop["id"]]
 
 
 @pytest.mark.parametrize("name,rule,reason", [
