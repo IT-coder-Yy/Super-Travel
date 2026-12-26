@@ -725,6 +725,27 @@ def test_ticket_lookup_for_another_venue_does_not_select_a_ticket(monkeypatch):
     assert "ticket" not in guides.references[stop["id"]]["query"]
 
 
+def test_unconfirmed_ticket_cannot_fall_back_to_an_ordinary_reminder(monkeypatch):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    stop["title"] = stop["place"]["name"] = "故宫博物院"
+    with pytest.raises(GuideConflict, match="票种"):
+        GuideSession("北京").check(days, "故宫学生票还是成人票尚未决定", None)
+
+
+@pytest.mark.parametrize("old,text", [("普通散客", "别用学生票去故宫"), ("学生票", "故宫改用普通散客")])
+def test_ticket_changes_require_an_affirmative_choice(monkeypatch, old, text):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    stop["title"] = stop["place"]["name"] = "故宫博物院"
+    query = {"name": stop["title"], "place_id": stop["place"]["id"], "ticket": old}
+    guides = GuideSession("北京", saved={stop["id"]: query})
+    guides.check(days, text, days)
+    assert guides.references[stop["id"]]["query"]["ticket"] == "普通散客"
+
+
 @pytest.mark.parametrize("city,name,label,guide_id,text", [
     ("北京", "故宫", "学生票", None, "安排故宫，选学生票"),
     ("北京", "故宫博物院", "学生票", None, "帮我安排故宫学生票"),
