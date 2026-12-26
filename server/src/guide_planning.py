@@ -94,6 +94,10 @@ def _hint(row):
     return {**row["query"], **{key: row[key] for key in ("requirement", "admit_from", "admit_until") if key in row}}
 
 
+def _labels(venue, row):
+    return {venue.name, row.get("name", venue.name), *row.get("aliases", [])}
+
+
 def _entry_limits(row):
     limits = {k: row[k] for k in ("admit_from", "admit_until") if k in row}
     if row.get("requirement") == "暂停开放":
@@ -255,7 +259,7 @@ class GuideSession:
         # The tool can repeat a map result by name and add a branch or ticket.
         venues = []
         for venue in query.venues:
-            ids = {v.place_id for v in self.cache if not venue.place_id and v.place_id and v.name == venue.name
+            ids = {v.place_id for v, row in self.cache.items() if not venue.place_id and v.place_id and venue.name in _labels(v, row)
                    and (not venue.visit_date or v.visit_date == venue.visit_date)
                    and (not v.branch or v.branch == venue.branch)}
             venues.append(venue.model_copy(update={"place_id": ids.pop()}) if len(ids) == 1 else venue)
