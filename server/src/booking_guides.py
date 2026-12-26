@@ -162,13 +162,18 @@ def _lookup(guides, city, venue, today):
     identified = [g for g in guides if venue.place_id in g.place_ids]
     possible = [g for g in identified or guides if g.city == city
                 and (identified or not venue.place_id or not g.place_ids)
-                and (not venue.branch or g.branch == venue.branch)
-                and (not venue.ticket or (g.ticket or g.default_ticket) == venue.ticket)]
+                and (not venue.branch or g.branch == venue.branch)]
     name = venue.name.replace("（", "(").replace("）", ")")
     qualified = [g for g in possible if g.branch and (
         name == f"{g.name}({g.branch})" or (name in g.aliases and g.branch in name)
     )]
     candidates = [g for g in possible if venue.name in (g.name, *g.aliases) or g in qualified]
+    if venue.ticket:
+        tickets = [g for g in candidates if (g.ticket or g.default_ticket) == venue.ticket]
+        if not tickets and len({g.name for g in candidates}) == 1:
+            # A missing ticket rule does not change the venue's identity for exclusions.
+            return {"status": "not_found", "name": candidates[0].name}
+        candidates = tickets
     if not candidates:
         return {"status": "not_found"}
     if len({g.name for g in candidates}) > 1:
@@ -191,7 +196,7 @@ def _lookup(guides, city, venue, today):
     if len(active) > 1:
         return {"status": "conflict"}
     status, guide = ("matched", active[0]) if active else states[0]
-    identity = guide.model_dump(include={"id", "version", "name", "branch", "ticket"}, exclude_none=True)
+    identity = guide.model_dump(include={"id", "version", "name", "aliases", "branch", "ticket"}, exclude_none=True)
     rule = guide.rule.for_visit(visit) if active else {}
     return {"status": status, **identity, **rule}
 

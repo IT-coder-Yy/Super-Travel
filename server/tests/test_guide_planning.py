@@ -397,6 +397,7 @@ def test_fixed_visit_cannot_be_silently_moved_for_admission(catalog):
 
 @pytest.mark.parametrize("city,name,departure,time,request_text,reason", [
     ("北京", "国博", None, "09:00", "不去博物馆", "博物馆"),
+    ("北京", "国博", None, "09:00", "不去博物馆，去国博学生票", "博物馆"),
     ("北京", "故宫", None, "09:00", "只去不需要提前预约的景点", "免预约"),
     ("北京", "故宫", None, "09:00", "仅安排无需提前预约的景点", "免预约"),
     ("北京", "故宫", None, "09:00", "不只去不需要提前预约的景点", ""),
