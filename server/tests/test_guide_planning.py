@@ -734,6 +734,29 @@ def test_unconfirmed_ticket_cannot_fall_back_to_an_ordinary_reminder(monkeypatch
         GuideSession("北京").check(days, "故宫学生票还是成人票尚未决定", None)
 
 
+@pytest.mark.parametrize("city,full,alias,ticket,guide_id", [
+    ("北京", "故宫博物院", "故宫", "研学联票", None),
+    ("成都", "成都武侯祠博物馆", "武侯祠", "学生集体免费参观", "cd-wuhou"),
+    ("成都", "成都武侯祠博物馆", "武侯祠", "普通散客", "cd-wuhou-individual"),
+])
+def test_confirmed_ticket_uses_local_alias_and_map_identity(monkeypatch, city, full, alias, ticket, guide_id):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    stop["title"] = stop["place"]["name"] = full
+    guides = GuideSession(city)
+    text = f"安排{alias}，选{ticket}"
+    hints = guides.hints([stop["place"]], 1, text)
+    if not guide_id:
+        assert not hints
+    answer, = guides.explicit({"city": city, "venues": [{"name": alias, "ticket": ticket}]})
+    assert answer["place_id"] == stop["place"]["id"]
+    guides.check(days, text, None)
+    ref = guides.references[stop["id"]]
+    assert ref["query"] == {"name": full, "place_id": stop["place"]["id"], "ticket": ticket}
+    assert ref.get("id") == guide_id and bool(ref.get("source_url")) == bool(guide_id)
+
+
 @pytest.mark.parametrize("old,text", [("普通散客", "别用学生票去故宫"), ("学生票", "故宫改用普通散客")])
 def test_ticket_changes_require_an_affirmative_choice(monkeypatch, old, text):
     monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
@@ -750,12 +773,14 @@ def test_ticket_changes_require_an_affirmative_choice(monkeypatch, old, text):
     ("北京", "故宫", "学生票", None, "安排故宫，选学生票"),
     ("北京", "故宫博物院", "学生票", None, "帮我安排故宫学生票"),
     ("北京", "故宫", "研学联票", None, "去故宫，和同学一起，预约研学联票"),
+    ("北京", "故宫博物院", "亲子特展票", None, "去故宫，和家人一起，选亲子特展票"),
     ("北京", "故宫", "普通散客", "bj-palace", "安排故宫，选普通散客"),
     ("成都", "武侯祠", "普通散客", "cd-wuhou-individual", "安排武侯祠，选普通散客"),
 ])
 def test_ticket_survives_submit_date_change_and_follow_up(app, monkeypatch, city, name, label, guide_id, text):
     monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
-    steps = [reply(name="search_trip_places", arguments={"query": name}), ask(name, city, ticket=label),
+    alias = "故宫" if name == "故宫博物院" else name
+    steps = [reply(name="search_trip_places", arguments={"query": name}), ask(alias, city, ticket=label),
              reply(name="submit_trip", arguments=submitted()), reply(name="submit_trip", arguments=submitted())]
     model = FakeModel([trip_route(destination=city)] * 2, lambda _: steps.pop(0))
     with TestClient(app) as client:
