@@ -94,6 +94,13 @@ def _hint(row):
     return {**row["query"], **{key: row[key] for key in ("requirement", "admit_from", "admit_until") if key in row}}
 
 
+def _entry_limits(row):
+    limits = {k: row[k] for k in ("admit_from", "admit_until") if k in row}
+    if row.get("requirement") == "暂停开放":
+        limits["requirement"] = "暂停开放"
+    return limits
+
+
 def _choice_excluded(request, name, value):
     target = rf"(?:{re.escape(name)}[（(，,·\s]*(?:的|馆区是|票种是)?)?{re.escape(value)}"
     if value.endswith("馆") and re.search(rf"{target}[）)]?(?:或|和|与|、)[^，。]*馆", request):
@@ -220,6 +227,14 @@ class GuideSession:
             tickets.update(_TICKET.findall(text))
             lookup[key] = self._choice(venue, "ticket", tickets, text)
         matches = self.query(self.city, lookup.values())
+        # A missing ticket cannot override a verified venue restriction or inherit a release time.
+        pending = {v: v.model_copy(update={"ticket": None}) for v, row in matches.items()
+                   if v.ticket and row["status"] == "not_found"}
+        common = self.query(self.city, pending.values())
+        for venue, base in pending.items():
+            rule = common.get(base, {})
+            if rule.get("status") == "matched":
+                matches[venue] = {**matches[venue], **_entry_limits(rule)}
         return {key: matches[v] for key, v in lookup.items() if v in matches}
 
     def hints(self, places, days, request=""):
@@ -231,7 +246,7 @@ class GuideSession:
         visits = ((day, prior.get((day, v), v)) for place in places for day in dates if (v := _venue(place, self.departure, day)))
         rows = self._match(visits, request)
         return [{**_hint(row), **({"day": day} if not self.departure and len(dates) > 1 else {})}
-                for (day, _), row in rows.items() if row["status"] == "matched"]
+                for (day, _), row in rows.items() if row["status"] == "matched" or _entry_limits(row)]
 
     def explicit(self, arguments):
         query = BookingGuideQuery.model_validate(arguments)
