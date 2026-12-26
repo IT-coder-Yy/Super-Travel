@@ -220,12 +220,13 @@ async def _pages(url, **params):
 
 
 def _in_city(summary, city):
-    # Prefer the stated location over a title, road name or neighbouring city in the introduction.
-    region = rf"(?:中华人民共和国|中国)?(?:[\u4e00-\u9fff]{{2,8}}(?:省|自治区))?{re.escape(city)}"
-    location = re.search(r"(?:位于|地处|[坐座]落[在于]?)\s*", summary)
+    # Consume the province before matching the city, even when they share a name.
+    region = r"(?:中华人民共和国|中国)?\s*(?:[^\W\d_省市区县]{2,8}\s*(?:省|自治区))?\s*"
+    location = re.search(r"(?:位于|地处|[坐座]落[在于]?)\s*" + region, summary)
+    city = re.escape(city)
     if not location:
-        return re.search(rf"[是为]{region}市(?!附近)", summary) is not None
-    return re.match(rf"{region}(?![东西南北中]?(?:[路街巷弄]|大街|大道|胡同)|市?附近)", summary[location.end():]) is not None
+        return re.search(rf"[是为]{region}{city}市(?!附近)", summary) is not None
+    return re.match(rf"{city}(?![区县]|[东西南北中]?(?:[路街巷弄]|大街|大道|胡同)|市?附近)", summary[location.end():]) is not None
 
 
 def _matches(page, place, titles):

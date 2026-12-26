@@ -239,6 +239,9 @@ def test_no_unique_geolocated_article_with_jpeg_stops_before_commons(app, transp
     ({**PAGODA, "city": "北京", "name": "广场"}, "广场", "广场位于北京路与新华街交口。"),
     ({**PAGODA, "city": "北京", "name": "广场"}, "广场", "广场位于北京东路。"),
     ({**PAGODA, "city": "北京", "name": "广场"}, "广场", "广场位于河北省廊坊市，邻近北京市。"),
+    ({**PAGODA, "city": "吉林市", "name": "人民广场"}, "人民广场", "位于吉林省长春市。"),
+    ({**PAGODA, "city": "吉林", "name": "人民广场"}, "人民广场", "位于吉林 省长春市。"),
+    ({**PAGODA, "city": "朝阳市", "name": "公园"}, "公园", "位于朝阳区。"),
 ])
 def test_nearby_coordinates_cannot_override_wrong_city_or_branch(app, transport, target, title, summary):
     other = {**ARTICLE, "title": title, "extract": summary,
@@ -254,6 +257,9 @@ def test_nearby_coordinates_cannot_override_wrong_city_or_branch(app, transport,
     ("北京市", "故宫博物院", "故宫博物院是位于中华人民共和国北京紫禁城内的博物馆。"),
     ("北京", "博物馆", "博物馆是中国重点文物保护单位，位于北京市东城区。"),
     ("广州", "北京路", "北京路是中国广东省广州市越秀区的一条街道。"),
+    ("吉林市", "人民广场", "人民广场位于吉林省吉林市。"),
+    ("长春市", "人民广场", "人民广场位于吉林省长春市。"),
+    ("长春市", "公园", "公园位于吉林省长春市省政府附近。"),
 ])
 def test_article_location_accepts_city_with_or_without_suffix(app, transport, city, name, summary):
     article = {**ARTICLE, "title": name, "extract": summary}
