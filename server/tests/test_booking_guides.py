@@ -206,6 +206,11 @@ def test_shipped_rules_stay_within_their_city_branch_and_season(monkeypatch):
     unspecified, east, wrong_city = lookup({"name": "上海博物馆"}, {"name": "上博东馆"}, {"name": "故宫"}, city="上海")["results"]
     assert unspecified["missing"] == ["branch"] and east["branch"] == "东馆"
     assert east["requirement"] == "部分需要" and wrong_city["status"] == "not_found"
+    for city, name in [("上海", "上博东馆"), ("北京", "故宫"), ("武汉", "湖北省博物馆")]:
+        undated, = lookup({"name": name}, city=city)["results"]
+        assert "admit_until" not in undated and "weekday_cutoffs" not in undated
+    monday, = lookup({"name": "湖北省博物馆", "visit_date": "2027-01-18"}, city="武汉")["results"]
+    assert "admit_until" not in monday
     winter, later = lookup({"name": "布达拉宫", "visit_date": "2027-03-15"},
                            {"name": "布达拉宫", "visit_date": "2027-03-16"}, city="拉萨")["results"]
     assert winter["requirement"] == "必须预约" and winter["source_url"].startswith("https://")
@@ -265,6 +270,7 @@ def test_only_the_verified_ticket_and_branch_can_match(monkeypatch):
     assert [individual["id"], cottage["id"]] == ["cd-wuhou-individual", "cd-dufu-individual"]
     assert all(row["source_url"] and row["admission"] for row in (individual, cottage))
     assert school["requirement"] == "必须预约" and adult["status"] == "not_found"
+    assert individual["admit_until"] == "17:00" and "admit_until" not in school and "admit_until" not in adult
     assert front["id"] == "cd-qingcheng" and back["status"] == "not_found"
     free, = lookup({"name": "中国京杭大运河博物馆"})["results"]
     for item in (front, free):
