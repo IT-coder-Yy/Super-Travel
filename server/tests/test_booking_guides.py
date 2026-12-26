@@ -275,6 +275,8 @@ def test_only_the_verified_ticket_and_branch_can_match(monkeypatch):
 @pytest.mark.parametrize("extra", [
     "release_days = 7", 'release_time = "08:00"', 'release_time = "24:00"\nrelease_days = 7',
     'admit_from = "13:00"\nadmit_until = "12:00"', 'admit_from = "7:00"',
+    'admit_from = "09:00"\nweekday_cutoffs = { 6 = "08:00" }', 'weekday_cutoffs = { 7 = "25:30" }',
+    'weekday_cutoffs = { 8 = "16:00" }',
     'seasonal_cutoff = {start_month=10, end_month=6, admit_until="16:30"}',
     'admit_from = "10:00"\nseasonal_cutoff = {start_month=6, end_month=10, admit_until="09:00"}',
     'admission_periods = [{start=2027-01-02, end=2027-01-01, admit_from="08:00", admit_until="15:00"}]',

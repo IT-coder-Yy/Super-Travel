@@ -62,6 +62,7 @@ class Rule(StrictModel):
     admission: Text | None = None
     admit_from: ClockTime | None = None
     admit_until: ClockTime | None = None
+    weekday_cutoffs: dict[Literal["1", "2", "3", "4", "5", "6", "7"], ClockTime] = Field(default_factory=dict, exclude=True)
     seasonal_cutoff: SeasonalCutoff | None = Field(default=None, exclude=True)
     admission_periods: list[AdmissionPeriod] = Field(default_factory=list, exclude=True)
     special: Text | None = None
@@ -76,6 +77,8 @@ class Rule(StrictModel):
     def valid_record(self, hosts, today):
         season = self.seasonal_cutoff
         if season and (season.start_month > season.end_month or self.admit_from and self.admit_from >= season.admit_until):
+            return False
+        if self.admit_from and any(self.admit_from >= end for end in self.weekday_cutoffs.values()):
             return False
         previous_end = None
         for period in self.admission_periods:
@@ -94,13 +97,17 @@ class Rule(StrictModel):
 
     def for_visit(self, visit):
         rule = self.model_dump(mode="json", exclude_none=True)
-        if season := self.seasonal_cutoff:
-            if not visit:
+        if not visit:
+            if self.seasonal_cutoff or self.weekday_cutoffs or self.admission_periods:
                 rule.pop("admit_until", None)
-            elif season.start_month <= visit.month <= season.end_month:
-                rule["admit_until"] = season.admit_until
+            return rule
+        season = self.seasonal_cutoff
+        if season and season.start_month <= visit.month <= season.end_month:
+            rule["admit_until"] = season.admit_until
+        if end := self.weekday_cutoffs.get(str(visit.isoweekday())):
+            rule["admit_until"] = end
         for period in self.admission_periods:
-            if visit and period.start <= visit <= period.end:
+            if period.start <= visit <= period.end:
                 rule.update(admit_from=period.admit_from, admit_until=period.admit_until)
         return rule
 
