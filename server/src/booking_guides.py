@@ -46,6 +46,12 @@ class AdmissionPeriod(StrictModel):
     admit_until: ClockTime
 
 
+class SeasonalCutoff(StrictModel):
+    start_month: int = Field(ge=1, le=12)
+    end_month: int = Field(ge=1, le=12)
+    admit_until: ClockTime
+
+
 class Rule(StrictModel):
     requirement: Literal["必须预约", "部分需要", "无需预约", "暂停开放", "待核实"]
     scope: Text
@@ -56,6 +62,7 @@ class Rule(StrictModel):
     admission: Text | None = None
     admit_from: ClockTime | None = None
     admit_until: ClockTime | None = None
+    seasonal_cutoff: SeasonalCutoff | None = Field(default=None, exclude=True)
     admission_periods: list[AdmissionPeriod] = Field(default_factory=list, exclude=True)
     special: Text | None = None
     refund: Text | None = None
@@ -67,6 +74,9 @@ class Rule(StrictModel):
     valid_through: date | None = None
 
     def valid_record(self, hosts, today):
+        season = self.seasonal_cutoff
+        if season and (season.start_month > season.end_month or self.admit_from and self.admit_from >= season.admit_until):
+            return False
         previous_end = None
         for period in self.admission_periods:
             if (period.start > period.end or period.admit_from >= period.admit_until
@@ -84,6 +94,11 @@ class Rule(StrictModel):
 
     def for_visit(self, visit):
         rule = self.model_dump(mode="json", exclude_none=True)
+        if season := self.seasonal_cutoff:
+            if not visit:
+                rule.pop("admit_until", None)
+            elif season.start_month <= visit.month <= season.end_month:
+                rule["admit_until"] = season.admit_until
         for period in self.admission_periods:
             if visit and period.start <= visit <= period.end:
                 rule.update(admit_from=period.admit_from, admit_until=period.admit_until)
