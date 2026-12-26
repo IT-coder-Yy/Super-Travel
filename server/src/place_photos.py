@@ -102,10 +102,14 @@ class PhotoPlace(StrictModel):
         return [p for p in works if p.license in LICENSES and p.author and p.checked_on and p.digest][:3]
 
 
+def _source_url(filename):
+    return "https://commons.wikimedia.org/wiki/File:" + quote(filename, safe=",")
+
+
 def _credit(photo: Photo):
     return {"digest": photo.digest, "caption": photo.caption, "author": photo.author, "checked_on": photo.checked_on,
             "license": photo.license, "license_url": LICENSES[photo.license],
-            "source_url": "https://commons.wikimedia.org/wiki/File:" + quote(photo.filename, safe=",")}
+            "source_url": _source_url(photo.filename)}
 
 
 @router.post("/query")
@@ -300,7 +304,7 @@ def _work(page, filename, place):
     if unquote(thumb.path) != path:
         return None
     photo = {"caption": f"{place.city_name} · {place.name}", "author": author, "license": license_name,
-             "license_url": license_url, "source_url": "https://commons.wikimedia.org/wiki/File:" + quote(filename, safe=",")}
+             "license_url": license_url, "source_url": _source_url(filename)}
     return f"https://{thumb.netloc}{quote(path)}", photo
 
 
