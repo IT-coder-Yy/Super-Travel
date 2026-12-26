@@ -13,6 +13,7 @@ class GuideConflict(Exception):
 
 _NUMBERS = "零一二三四五六七八"
 _DAY = re.compile(r"第\s*([1-7一二三四五六七])\s*[天日]|(首日|次日|\d{4}-\d\d-\d\d)")
+_DAYS = re.compile(rf"(?:{_DAY.pattern})(?:\s*(?:和|与|及|以及|、)\s*(?:{_DAY.pattern}))*")
 _ACTION = r"(?:去|选择?|安排|考虑|看|玩|逛|参观)"
 _EXCLUDE = rf"(?:(?:不(?:想|要)?|别)(?:给我)?{_ACTION}|不要|避开|排除)"
 _TICKET = re.compile(r"(?:学生|儿童|成人|老人|老年|团体|优待|优惠|普通日)票|普通散客")
@@ -26,18 +27,24 @@ def _visit_date(departure, day):
 
 
 def _day_request(request, day, departure, *, require_day=False):
-    """Keep unscoped clauses only when the target is unambiguous."""
+    """A day heading scopes the following clauses until the next heading."""
     labels = (str(day), _NUMBERS[day], {1: "首日", 2: "次日"}.get(day), _visit_date(departure, day))
     parts = []
-    current = True
-    for part in re.split(r"[，,。；;！!？?\n]|、(?=[^、，。]*第)", request):
-        mentions = _DAY.findall(part)
-        if mentions:
-            current = all((number or label) in labels for number, label in mentions)
-            if current:
-                parts.append(_DAY.sub(f"第{day}天", part))
-        elif not require_day and (current or not _TICKET.search(part)):
+    current = not require_day
+    request = re.sub(rf"({_DAY.pattern})[，,：:\s]+", r"\1", request)
+    for part in re.split(r"[，,。；;！!？?\n]|、(?=[^、，。第]+第)", request):
+        # A departure for the whole trip is not a day-one heading.
+        if departure and departure in part and re.search(r"出发|[1-7一二两三四五六七](?:天|日游)", part):
+            part = part.replace(departure, "")
+        headings = list(_DAYS.finditer(part))
+        if not headings and current:
             parts.append(part)
+        for index, match in enumerate(headings):
+            current = any((number or label) in labels for number, label in _DAY.findall(match[0]))
+            if current:
+                prefix = part[:match.start()] if not index else ""
+                end = headings[index + 1].start() if index + 1 < len(headings) else len(part)
+                parts.append(f"{prefix}第{day}天{part[match.end():end]}")
     return "，".join(parts)
 
 
