@@ -135,8 +135,15 @@ for (const reminder of [false, true]) test(`小窗${reminder ? '有' : '无'}预
     plan: ['了解目的地', '核对偏好', '查询地点', '查询图片', '安排交通', '估算预算', '整理行程'],
   }
   await page.route(`**/api/conversations/${fixture.id}`, route => route.fulfill({ json: { ...fixture, data: { ...fixture.data, agent } } }))
+  const src = await page.evaluate(() => document.createElement('canvas').toDataURL('image/jpeg'))
+  await page.route('**/api/place-photos/search', route => route.fulfill({
+    json: { src, photo: { caption: '测试实景', author: '模拟作者', license: 'CC0 1.0' } },
+  }))
   if (reminder) await page.route('**/api/conversations/booking-reminders', route => route.fulfill({
-    json: { groups: { attention: [], today: [], upcoming: [], undated: [] }, unavailable: 1 },
+    json: { groups: { attention: [], today: [], undated: [], upcoming: [{
+      id: 'ticket', conversationId: fixture.id, title: fixture.title, name: '参观门票', state: 'upcoming',
+      visit: { placeName: '固定测试地点二', day: 1, time: '11:00' },
+    }] }, unavailable: 0 },
   }))
   await page.goto('/')
   await expect(page.locator('.home-bookings')).toHaveCount(reminder ? 1 : 0)
@@ -165,6 +172,17 @@ for (const reminder of [false, true]) test(`小窗${reminder ? '有' : '无'}预
   await expect(dot).toBeInViewport()
   await expect.poll(() => dot.evaluate(node => node.getBoundingClientRect().bottom <=
     document.querySelector('.companion-area')!.getBoundingClientRect().top)).toBe(true)
+
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.getByRole('button', { name: '查看行程', exact: true }).click()
+  await expect(page.locator('.place-photo img')).toBeVisible()
+  const zoomOut = page.getByRole('button', { name: '缩小地图' })
+  await zoomOut.click()
+  await expect(zoomOut).toBeDisabled()
+  const { x, y, width, height } = (await page.getByRole('button', { name: '重置地图视角' }).boundingBox())!
+  await page.mouse.click(x + width / 2, y + height / 2)
+  await expect(page.locator('.favorite-button')).toHaveAttribute('aria-pressed', 'false')
+  await expect(zoomOut).toBeEnabled()
 })
 
 test('杭州行程的空白日期不显示别日标记，也不跳回上海', async ({ page, context }) => {

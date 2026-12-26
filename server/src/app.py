@@ -17,6 +17,7 @@ from supertravel_server.conversations import (
 )
 from supertravel_server.exports import export_router
 from supertravel_server.model import ModelError
+from supertravel_server.place_photos import router as place_photos
 from supertravel_server.preferences import preference_router
 from supertravel_server.trip_api import trip_router
 
@@ -32,6 +33,7 @@ def create_app(data_dir: Path, token: str) -> FastAPI:
     app.state.store = store
     app.state.agents = agents
     app.include_router(agents.router())
+    app.include_router(place_photos)
     app.include_router(trip_router(agents, store, StoreError))
     app.include_router(export_router(store, StoreError))
     app.include_router(preference_router(agents.preferences))

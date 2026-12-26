@@ -22,7 +22,7 @@ export function useMapLocation() {
   return position
 }
 
-function isLocated(activity: { place?: Place }) {
+export function isLocated(activity: { place?: Place }) {
   return activity.place?.coordinateSystem === 'wgs84' &&
     Number.isFinite(activity.place.latitude) && Math.abs(activity.place.latitude) <= 85 &&
     Number.isFinite(activity.place.longitude) && Math.abs(activity.place.longitude) <= 180

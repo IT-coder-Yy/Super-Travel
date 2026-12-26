@@ -5,11 +5,12 @@ import json
 import os
 from pathlib import Path
 import sys
+from unittest.mock import patch
 
 for name in ("STA_MODEL_API_KEY", "STA_MODEL_NAME", "STA_MODEL_BASE_URL", "STA_MCP_URL", "STA_SHARED_TOOLS_URL", "AMAP_MAPS_API_KEY", "BAIDU_MAP_API_KEY", "TAVILY_API_KEY", "SERPER_API_KEY"):
     os.environ.pop(name, None)
 
-from supertravel_server import access, agent_service, conversations, main
+from supertravel_server import access, agent_service, conversations, main, place_photos
 from supertravel_server.bookings import booking_now
 from supertravel_server.model import ModelReply
 from supertravel_server.mcp_client import ToolError
@@ -288,4 +289,6 @@ def create_app(data_dir, token):
 
 main.create_app = create_app
 access.ALLOWED_ORIGINS.append(os.environ["STA_TEST_FRONTEND_ORIGIN"])
-raise SystemExit(main.main())
+# Browser routes cannot block the Python service's outgoing photo requests.
+with patch.object(place_photos, "_fetch", side_effect=TimeoutError):
+    raise SystemExit(main.main())
