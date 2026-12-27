@@ -611,7 +611,7 @@ def test_confirmed_branch_reaches_schedule_and_survives_date_and_chat_edits(app,
 @pytest.mark.parametrize("request_text,same_place", [
     ("安排上海博物馆", True), ("上海博物馆，不选东馆", True), ("选东馆", False),
     ("不要去上海博物馆东馆", True), ("上海博物馆东馆不要去", True),
-    ("不打算去上海博物馆东馆", True),
+    ("不打算去上海博物馆东馆", True), ("上海博物馆东馆不要安排进这次行程", True),
     ("上海博物馆东馆只是备选，最后去人民广场馆", True), ("上海博物馆东馆不选", True),
     ("上海博物馆东馆和人民广场馆都看看", True), ("上海博物馆东馆、人民广场馆都看看", True),
     ("去上海博物馆，另去自然博物馆东馆", True),
@@ -811,6 +811,7 @@ def test_time_limited_consultation_requests_visit_date(catalog):
     ("上海博物馆，选东馆", 1), ("上海博物馆改到下午", 1),
     ("上海博物馆，改去人民广场馆", 0), ("上海博物馆（人民广场馆）", 0), ("不去东馆", 0),
     ("不要去东馆", 0), ("东馆不要去", 0), ("不去自然博物馆", 1),
+    ("东馆不要安排进这次行程", 0), ("东馆不要安排得太晚", 1),
     ("第一天去上海图书馆，保留上海博物馆原安排", 1),
     ("不要改去人民广场馆，保留上海博物馆原安排", 1),
     ("第一天去上海图书馆人民广场馆，保留上海博物馆原安排", 1),
@@ -840,7 +841,8 @@ def test_global_rule_after_day_heading_still_applies_to_day_two(monkeypatch, wor
     guides.check([day], "第一天不去博物馆，第二天去国博", None)
 
 
-def test_extra_search_result_does_not_hide_pinned_branch_conflict(monkeypatch):
+@pytest.mark.parametrize("second_day", ["去人民广场馆", "上海博物馆东馆不要安排进这次行程"])
+def test_extra_search_result_does_not_hide_pinned_branch_conflict(monkeypatch, second_day):
     monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
     days = existing_trip(repeated=True)["days"]
     for day in days:
@@ -849,7 +851,7 @@ def test_extra_search_result_does_not_hide_pinned_branch_conflict(monkeypatch):
         stop["time"] = "11:00"
     other = dict(stop["place"], id="baidu:other", name="上海博物馆")
     guides = GuideSession("上海")
-    text = "第一天，去上海博物馆东馆。第二天，去人民广场馆"
+    text = "第一天，去上海博物馆东馆。第二天，" + second_day
     guides.hints([stop["place"], other], 2, text)
     with pytest.raises(GuideConflict, match="馆区"):
         guides.check(days, text, None)
