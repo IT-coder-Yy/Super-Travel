@@ -18,11 +18,14 @@ export function reminderLabel(ticket: BookingEdit, day: TripDay | undefined, dep
   return departureDate ? lead : lead + ' · 待补出发日期'
 }
 
+export type BookingSuggestion = { name: string; amount?: number; time?: string }
+
 type Props = {
   id: string
   activity: { id: string; title: string }
   day?: TripDay
   ticket?: BookingEdit
+  suggestion?: BookingSuggestion
   departureDate?: string | null
   reviewedRevision?: number
   recovery?: ReactNode
@@ -30,12 +33,12 @@ type Props = {
   onClose: () => void
 }
 
-export function BookingEditor({ id, activity, day, ticket, departureDate, reviewedRevision, recovery, onSave, onClose }: Props) {
-  const [name, setName] = useState(ticket?.name ?? '')
+export function BookingEditor({ id, activity, day, ticket, suggestion, departureDate, reviewedRevision, recovery, onSave, onClose }: Props) {
+  const [name, setName] = useState(ticket?.name ?? suggestion?.name ?? '')
   const [enabled, setEnabled] = useState(ticket?.reminder.enabled ?? true)
-  const [amount, setAmount] = useState(String(ticket?.reminder.amount ?? 1))
+  const [amount, setAmount] = useState(String(ticket?.reminder.amount ?? (suggestion ? suggestion.amount ?? '' : 1)))
   const [unit, setUnit] = useState<BookingRule['unit']>(ticket?.reminder.unit ?? 'days')
-  const [time, setTime] = useState(ticket?.reminder.time ?? '')
+  const [time, setTime] = useState(ticket?.reminder.time ?? suggestion?.time ?? '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const submitting = useRef(false)
@@ -83,7 +86,7 @@ export function BookingEditor({ id, activity, day, ticket, departureDate, review
           <datalist id="booking-amounts">{[1, 3, 7].map(value => <option key={value} value={value} />)}</datalist>
           <label className="field-label">提前单位<select value={unit} onChange={event => setUnit(event.target.value as BookingRule['unit'])}><option value="days">天</option><option value="hours">小时</option></select></label>
         </div>
-        {!validAmount && <p role="alert" className="inline-error">提前量请填正整数，例如 7。</p>}
+        {!validAmount && (suggestion && !amount ? <p className="muted-note">无可用的固定放票时间，请自行填写提前量。</p> : <p role="alert" className="inline-error">提前量请填正整数，例如 7。</p>)}
         {unit === 'days' && <label className="field-label">提醒钟点（北京时间，选填）<input value={time} placeholder="留空沿用参观时刻，如 09:00" onChange={event => setTime(event.target.value)} aria-invalid={!validTime || undefined} /></label>}
         {!validTime && <p role="alert" className="inline-error">请按 24 小时制填写，例如 20:00。</p>}
         {enabled && !ticket?.completedAt && !departureDate && <p className="muted-note">待补出发日期。可以先保存这张票的提醒设置。</p>}

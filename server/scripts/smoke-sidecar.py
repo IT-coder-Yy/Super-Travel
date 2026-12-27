@@ -39,6 +39,8 @@ def main():
             try: request("/api/conversations", authenticated=False)
             except HTTPError as error: assert error.code == 401
             else: raise AssertionError("Unauthenticated write API was accessible")
+            guides = request("/api/booking-guides/query", "POST", {"city": "成都", "venues": [{"name": "成都大熊猫繁育研究基地"}]})
+            assert guides["catalog"] == "ok" and guides["results"][0]["id"] == "cd-panda-base"
             created=request("/api/conversations","POST",{"title":"更新保留测试","data":{"message":"杭州三天"}})
             updated=request(f"/api/conversations/{created['id']}","PUT",{"title":"更新保留测试","data":{"message":"保存完成"},"expected_revision":created["revision"]})
             assert updated["revision"] > created["revision"]
@@ -49,7 +51,7 @@ def main():
             process.stdin.close()
             assert process.wait(timeout=15) == 0
             assert list(Path(directory).rglob("*.json")), "No JSON file persisted"
-            print("Frozen sidecar: auth, JSON save/read, stale revision rejection and EOF shutdown passed.")
+            print("Frozen sidecar: auth, local booking guides, JSON save/read, stale revision rejection and EOF shutdown passed.")
         finally:
             if process.poll() is None:
                 process.stdin.close()

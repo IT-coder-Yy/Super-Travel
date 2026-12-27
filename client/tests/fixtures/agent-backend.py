@@ -1,5 +1,6 @@
 """UI-only fake model/tools. Runs the real API, AgentSession and JSON store without paid services."""
 import asyncio
+from collections import Counter
 from datetime import datetime, timezone
 import json
 import os
@@ -9,7 +10,7 @@ import sys
 for name in ("STA_MODEL_API_KEY", "STA_MODEL_NAME", "STA_MODEL_BASE_URL", "STA_MCP_URL", "STA_SHARED_TOOLS_URL", "AMAP_MAPS_API_KEY", "BAIDU_MAP_API_KEY", "TAVILY_API_KEY", "SERPER_API_KEY"):
     os.environ.pop(name, None)
 
-from supertravel_server import access, agent_service, conversations, main
+from supertravel_server import access, agent_service, booking_guides, conversations, main, trip_routes
 from supertravel_server.bookings import booking_now
 from supertravel_server.model import ModelReply
 from supertravel_server.mcp_client import ToolError
@@ -23,6 +24,8 @@ def reply(content=None, name=None, arguments=None):
 
 
 HANGZHOU_TRIP = "从上海出发，2027 年 1 月 16 日去杭州玩两天，这次预算 5000 元，不去博物馆"
+HANGZHOU_REQUESTS = (HANGZHOU_TRIP, HANGZHOU_TRIP.replace("这次", ""))
+calls = Counter()
 DELAY_LAST_STOP = "只把第二天最后一站推迟 15 分钟"
 
 
@@ -37,9 +40,9 @@ def fixture_preferences(text, preferences, trip, existing_mode, history):
     if existing_mode and "preferredTransport" in application:
         application["preferredTransport"] = {"status": "existing", "value": existing_mode, "evidence": None}
     source = "request"
-    if text == DELAY_LAST_STOP and any(m["role"] == "user" and m["content"] == HANGZHOU_TRIP for m in history):
+    if text == DELAY_LAST_STOP and any(m["role"] == "user" and m["content"] in HANGZHOU_REQUESTS for m in history):
         text, source = HANGZHOU_TRIP, "history"
-    budget = "这次预算 5000 元" if text == HANGZHOU_TRIP else "这次预算5000元"
+    budget = "预算 5000 元" if text in HANGZHOU_REQUESTS else "这次预算5000元"
     if budget in text:
         evidence = {"source": source, "quote": budget}
         application["budgetTargetCny"] = {"status": "user", "value": "5000.00", "evidence": evidence}
@@ -56,15 +59,19 @@ class FixtureModel:
         self.config = config
 
     async def chat(self, messages, tools=None, **_kwargs):
+        calls["model"] += 1
         if tools and tools[0]["function"]["name"] == "route_request":
             context = json.loads(messages[-1]["content"])
             text = context["request"]
             preferences = context.get("travel_preferences") or {}
-            trip = "固定行程" in text or text in (HANGZHOU_TRIP, DELAY_LAST_STOP)
+            trip = "固定行程" in text or text in HANGZHOU_REQUESTS or text == DELAY_LAST_STOP
             existing_mode = (context.get("current_trip") or {}).get("trip", {}).get("transportMode")
             summary = {}
-            if preferences and (trip or "偏好验收" in text):
+            if preferences and (trip or "偏好验收" in text or text.endswith("怎么预约")):
                 summary["preference_application"] = fixture_preferences(text, preferences, trip, existing_mode, messages[1:-1])
+            if text.endswith("怎么预约"):
+                return reply(name="route_request", arguments={"kind": "plan", "content": "核对本地攻略。",
+                             "steps": ["查询本地场馆预约"], "booking_only": True, **summary})
             if trip:
                 return reply(name="route_request", arguments={"kind": "plan", "content": "固定测试：查询地点并生成行程。",
                     "steps": ["查询固定地点并提交两天行程"], **summary, "trip": {"destination": "杭州", "days": 2,
@@ -79,6 +86,10 @@ class FixtureModel:
             return reply(name="route_request", arguments={"kind": kind, "content": content, "steps": steps,
                 "replace_active": False, **(summary if kind == "plan" else {})})
         if tools:
+            if tools[0]["function"]["name"] == "query_booking_guides":
+                name = json.loads(messages[1]["content"])["request"].removesuffix("怎么预约")
+                return reply(name="query_booking_guides", arguments={"city": "成都" if name.startswith("成都") else "杭州",
+                                                                   "venues": [{"name": name}]})
             if any(tool["function"]["name"] == "submit_trip" for tool in tools):
                 context = json.loads(messages[1]["content"])
                 interests = (context.get("preference_application") or {}).get("interests") or {}
@@ -114,7 +125,7 @@ class FixtureModel:
                     return reply(name="submit_trip", arguments={"summary": "固定测试：保持身份并延后末项15分钟", "days": days})
                 if nature and "博物馆" in (interests.get("excluded") or []):
                     visits = (("park",), ("garden",))
-                    if context["request"] == HANGZHOU_TRIP:
+                    if context["request"] in HANGZHOU_REQUESTS:
                         if any(call["function"]["name"] == "search_trip_places" for call in messages[-2].get("tool_calls", [])):
                             return reply(name="query_trip_route", arguments={"from_place_id": "baidu:fixture-park",
                                 "to_place_id": "baidu:fixture-garden", "mode": context["trip_request"]["transport_mode"]})
@@ -156,11 +167,13 @@ class FixtureTools:
         self.last_place_search = None
 
     async def list_tools(self):
+        calls["directory"] += 1
         routes = [{"name": "baidu_map_directions", "inputSchema": {"type": "object"}}] if self.route_profile else []
         return [*routes, {"name": "fixture_weather", "description": "固定的离线测试天气工具，不提供真实资料", "inputSchema": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"], "additionalProperties": False}},
                 {"name": "baidu_map_search_places", "description": "固定地点数据，不提供真实查询", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "region": {"type": "string"}}}}]
 
     async def call_tool(self, _name, _arguments):
+        calls[_name] += 1
         if _name == "baidu_map_directions" and self.route_profile:
             self.route_calls.append(dict(_arguments))
             if self.route_profile == "quota":
@@ -249,6 +262,7 @@ conversations.ConversationStore.mutate = diagnosed_mutate
 
 def create_app(data_dir, token):
     app = original_create_app(data_dir, token)
+    booking_guides.CATALOG = Path(data_dir) / "fixture-guides.toml"
     fixture = FixtureTools()
     app.state.agents.tools = fixture
     app.state.agents.tools_url = "https://fixture.invalid/mcp"
@@ -260,14 +274,23 @@ def create_app(data_dir, token):
             if instant.tzinfo is None:
                 raise ValueError("测试时钟需要时区")
             app.dependency_overrides[booking_now] = lambda: instant.astimezone(timezone.utc)
+
+            class RouteClock(datetime):
+                @classmethod
+                def now(cls, tz=None):
+                    return instant.astimezone(tz)
+
+            trip_routes.datetime = RouteClock
         else:
+            trip_routes.datetime = datetime
             app.dependency_overrides.pop(booking_now, None)
+        booking_guides.booking_now = app.dependency_overrides.get(booking_now, booking_now)
         return {"configured": bool(value)}
 
     @app.get("/api/test-fixture/state")
     async def state():
         return {"pending": len(fixture.pending), "cancelled": fixture.cancelled, "finished": fixture.finished,
-                "storage_errors": storage_errors, "route_calls": fixture.route_calls, "last_place_search": fixture.last_place_search,
+                "calls": calls, "storage_errors": storage_errors, "route_calls": fixture.route_calls, "last_place_search": fixture.last_place_search,
                 "sessions": [{"status": session.snapshot()["status"], "error": session.snapshot()["error"], "task_done": session._task.done() if session._task else None} for session in app.state.agents.sessions.values()]}
 
     @app.post("/api/test-fixture/routes")

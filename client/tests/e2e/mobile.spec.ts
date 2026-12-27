@@ -1,0 +1,265 @@
+import { copyFile, readFile, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import type { Page } from '@playwright/test'
+import type { Conversation } from '../../src/types'
+import { expect, test, type LocalApp } from '../fixtures/local-app'
+
+test.use({ reducedMotion: 'reduce', hasTouch: true })
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const navigation = (page: Page) => page.getByRole('navigation', { name: '主要视图' })
+const entry = (page: Page) => button(page, '查看灵隐寺的预约攻略与实景')
+
+async function start(page: Page, app: LocalApp) {
+  await app.reset()
+  const utc = '2027-01-08T03:00:00Z'
+  await app.request('/test-fixture/booking-clock', 'POST', { utc })
+  await page.clock.setFixedTime(new Date(utc))
+  await copyFile(new URL('../../../server/src/booking_guides.toml', import.meta.url), resolve(app.dataDir, 'fixture-guides.toml'))
+  const photo = await readFile(new URL('../fixtures/west-lake-sunset.jpg', import.meta.url))
+  await page.route('**/api/place-photos/preview', route => route.fulfill({ json: 'data:image/jpeg;base64,' + photo.toString('base64') }))
+  const doc: Conversation = await app.request('/conversations', 'POST', {
+    title: '杭州 · 离线往返', data: { schema: 1, days: [], draft: null, selectedDay: 2, favorites: [], messages: [] },
+  })
+  doc.data.trip = { destination: '杭州', generatedAt: utc, departureDate: '2027-01-16', summary: '离线模拟坐标' }
+  doc.data.days = [[], ['同名门店', '拱宸桥', '同名门店', '灵隐寺', '晚餐']].map((names, day) => ({
+    day: day + 1, title: '杭州', subtitle: '离线演示', activities: names.map((name, i) => ({
+      id: 'visit-' + i, title: name, time: ['08', '10', '12', '14', '17'][i] + ':00', duration: '约 60 分钟',
+      description: '模拟行程，仅用于界面验收。', x: 0, y: 0,
+      place: { id: 'amap:' + (i === 3 ? 'B023B02842' : i === 1 ? 'B023B1BGM6' : 'fixture-' + i), name,
+        provider: 'amap', coordinateSystem: 'wgs84', address: '模拟地点 ' + i, latitude: 30.2 + i / 100, longitude: 120.1 + i / 100 },
+    })),
+  }))
+  await writeFile(resolve(app.dataDir, 'conversations', doc.id + '.json'), JSON.stringify(doc))
+  await page.goto('/')
+  await expect(page.locator('.startup-intro')).toHaveCount(0)
+  await expect(entry(page)).toBeEnabled()
+  return () => app.request('/conversations/' + doc.id) as Promise<Conversation>
+}
+
+for (const [width, height] of [[360, 800], [390, 844], [430, 932]]) {
+  test(`触控切换保留输入、日期、攻略、实景和滚动位置 ${width}`, async ({ page, localApp }, info) => {
+    await page.setViewportSize({ width, height })
+    const calls: string[] = []
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (request.method() !== 'GET' || /booking-guides|place-photos/.test(path)) calls.push(path)
+    })
+    const read = await start(page, localApp)
+    const doc = await read()
+    const nav = navigation(page)
+    await expect(nav.locator('[aria-current]')).toHaveText('行程')
+    const boxes = await nav.locator('button').evaluateAll(nodes => nodes.map(el => [el.clientWidth, el.clientHeight]))
+    expect(boxes).toHaveLength(3)
+    expect(boxes.flat().every(n => n >= 40)).toBe(true)
+    await button(page, '对话').tap()
+    const input = page.getByLabel('旅行对话输入')
+    await input.fill('这句还没发送')
+    await page.screenshot({ path: info.outputPath('chat.png') })
+    await button(page, '行程').tap()
+    const list = page.locator('.activities')
+    await entry(page).scrollIntoViewIfNeeded()
+    const top = await list.evaluate(el => el.scrollTop)
+    expect(top).toBeGreaterThan(0)
+    await page.screenshot({ path: info.outputPath('trip.png') })
+    await entry(page).tap()
+    const detail = page.getByRole('dialog', { name: '灵隐寺' }).locator('.detail-content')
+    await button(page, '查看实景').tap()
+    await expect(button(page, '放大实景照片')).toBeVisible()
+    const add = button(page, '添加订票提醒')
+    await add.scrollIntoViewIfNeeded()
+    const offset = await detail.evaluate(el => el.scrollTop)
+    expect(offset).toBeGreaterThan(0)
+    const before = [...calls]
+    await button(page, '在地图查看').tap()
+    await expect(nav.locator('[aria-current]')).toHaveText('地图')
+    const back = button(page, '返回详情')
+    await expect(back).toBeFocused()
+    expect(await back.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
+    await expect(page.locator('.real-map-marker.is-selected')).toHaveAttribute('title', '灵隐寺')
+    await expect(button(page, '重试地图')).toBeVisible()
+    await page.locator('.real-map-marker.is-selected').click({ trial: true, timeout: 3000 })
+    await page.screenshot({ path: info.outputPath('map.png') })
+    await back.tap()
+    await expect(button(page, '在地图查看')).toBeFocused()
+    await expect(add).toBeInViewport()
+    expect(await detail.evaluate(el => el.scrollTop)).toBe(offset)
+    await expect(button(page, '收起实景')).toBeVisible()
+    await page.screenshot({ path: info.outputPath('returned.png') })
+    await page.keyboard.press('Escape')
+    await expect(entry(page)).toBeFocused()
+    await expect(entry(page)).toBeInViewport()
+    await expect(page.getByRole('tab', { selected: true })).toHaveText('第 2 天')
+    expect(await list.evaluate(el => el.scrollTop)).toBe(top)
+    await button(page, '对话').tap()
+    await expect(input).toHaveValue('这句还没发送')
+    expect(calls).toEqual(before)
+    expect(await read()).toEqual(doc)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+}
+
+test('断点和横屏往返不重置手填提醒，草稿不提前生效', async ({ page, localApp }, info) => {
+  const read = await start(page, localApp)
+  await entry(page).press('Enter')
+  await button(page, '添加订票提醒').press('Enter')
+  const form = page.getByRole('dialog', { name: '添加订票待办' })
+  const name = form.getByLabel('票名')
+  await name.fill('改过的票名')
+  await form.getByLabel('提醒钟点').fill('09:15')
+  for (const [width, height] of [[760, 844], [761, 844], [844, 390], [390, 415], [960, 640], [1440, 960]]) {
+    await page.setViewportSize({ width, height })
+    await expect(name).toHaveValue('改过的票名')
+    await expect(form.getByLabel('提醒钟点')).toHaveValue('09:15')
+    await form.getByRole('button', { name: '存入草稿' }).click({ trial: true })
+    expect(await form.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await page.screenshot({ path: info.outputPath('edit-' + width + '.png') })
+  }
+  await button(page, '存入草稿').press('Enter')
+  await expect(button(page, '添加订票提醒')).toBeFocused()
+  await button(page, '在地图查看').press('Enter')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await button(page, '返回详情').press('Enter')
+  await expect(page.getByRole('dialog')).toContainText('改过的票名')
+  await page.keyboard.press('Escape')
+  await expect(entry(page)).toBeFocused()
+  const saved = await read()
+  expect(saved.data.draftBookingActions).toMatchObject([{ activityId: 'visit-3', name: '改过的票名', reminder: { time: '09:15' } }])
+  expect(saved.data.bookingActions ?? []).toEqual([])
+})
+
+test('同名活动按编号选中，跨日移动跟随新日，放弃后返回原日', async ({ page, localApp }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const read = await start(page, localApp)
+  const tabs = page.getByRole('tab', { selected: true })
+  await button(page, '地图').tap()
+  await button(page, '查看同名门店').last().tap()
+  await button(page, '查看详情').tap()
+  await expect(page.getByRole('dialog')).toContainText('模拟地点 2')
+  await page.keyboard.press('Escape')
+  await button(page, '行程').tap()
+  await page.locator('.activity.selected').tap()
+  await expect(page.getByRole('dialog')).toContainText('模拟地点 2')
+  await page.keyboard.press('Escape')
+  await button(page, '编辑当天行程').tap()
+  await page.locator('#move-trip-activity-visit-2').tap()
+  await page.locator('#move-target-day').selectOption('1')
+  await button(page, '移动到草稿').tap()
+  await expect(page.locator('#move-trip-activity-visit-2')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(tabs).toHaveText('第 1 天')
+  await expect(page.locator('.activity.selected')).toContainText('同名门店')
+  await button(page, '继续编辑草稿').press('Enter')
+  await button(page, '放弃修改').press('Enter')
+  await expect.poll(async () => (await read()).data.draft).toBeNull()
+  await expect(tabs).toHaveText('第 2 天')
+  await expect(page.locator('.activity.selected')).toContainText('12:00')
+})
+
+test('选中的活动从草稿删除后，回到当日有效活动，空日无别日标记', async ({ page, localApp }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const read = await start(page, localApp)
+  await entry(page).tap()
+  await page.keyboard.press('Escape')
+  await button(page, '编辑当天行程').tap()
+  await page.locator('#delete-trip-activity-visit-3').tap()
+  await button(page, '确认从草稿删除').tap()
+  await expect(page.locator('#time-visit-0')).toBeVisible()
+  await expect(page.locator('#delete-trip-activity-visit-3')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.activity.selected')).toContainText('08:00')
+  await expect(page.locator('.activity.selected')).toBeFocused()
+  await expect(page.locator('.activity.selected')).toBeInViewport()
+  await button(page, '地图').tap()
+  await expect(page.locator('.real-map-marker')).toHaveCount(4)
+  await page.getByRole('tab', { name: '第 1 天' }).tap()
+  await expect(page.locator('.real-map-marker')).toHaveCount(0)
+  await expect(page.locator('.map-detail')).toHaveCount(0)
+  await expect(page.locator('.map-disclaimer')).toHaveText('当天自由安排')
+  await button(page, '行程').tap()
+  await expect(page.locator('.empty-day')).toContainText('这一天还没有活动')
+  expect((await read()).data.days[1]!.activities).toHaveLength(5)
+})
+
+test('地图从竖屏切到横屏，图块失败时切换底图，聊天框不盖住选中点', async ({ page, localApp }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const planet = 'https://tiles.openfreemap.org/planet'
+  await page.route(planet, route => route.fulfill({ json: { tiles: [planet + '/fixture/{z}/{x}/{y}.pbf'] } }))
+  await page.route(planet + '/fixture/**', route => route.fulfill({ status: 404 }))
+  let fallback = false
+  await page.route('https://tile.openstreetmap.org/**', route => { fallback = true; return route.abort() })
+  await start(page, localApp)
+  await button(page, '对话').tap()
+  await page.getByLabel('旅行对话输入').fill('调整完尺寸继续写')
+  await button(page, '行程').tap()
+  await entry(page).tap()
+  await button(page, '在地图查看').tap()
+  await expect.poll(() => fallback).toBe(true)
+  for (const [width, height] of [[760, 844], [761, 844], [844, 390], [390, 844]]) {
+    await page.setViewportSize({ width, height })
+    await expect(navigation(page)).toHaveCount(width <= 760 ? 1 : 0)
+    await page.locator('.real-map-marker.is-selected').click({ trial: true, timeout: 3000 })
+  }
+  await button(page, '返回详情').tap()
+  await page.keyboard.press('Escape')
+  await button(page, '对话').tap()
+  await expect(page.getByLabel('旅行对话输入')).toHaveValue('调整完尺寸继续写')
+})
+
+test('地图详情跨越桌面和窄屏布局，关闭后回到当前可见入口', async ({ page, localApp }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await start(page, localApp)
+  await button(page, '地图').tap()
+  const show = button(page, '查看详情')
+  for (const width of [1440, 390]) {
+    await show.press('Enter')
+    await expect(button(page, '在地图查看')).toBeVisible()
+    await page.setViewportSize({ width, height: 844 })
+    await expect(navigation(page)).toHaveCount(width <= 760 ? 1 : 0)
+    await page.keyboard.press('Escape')
+    await expect(show).toBeFocused()
+    await expect(show).toBeInViewport()
+  }
+})
+
+test('剪贴板不可用时，照片和攻略分别显示自己的出处供手动复制', async ({ page, localApp }) => {
+  await start(page, localApp)
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await entry(page).tap()
+  await button(page, '查看实景').tap()
+  for (const [name, selector] of [['复制照片出处', '.photo-credit'], ['复制出处', '.guide-source']]) {
+    const section = page.locator(selector)
+    await button(page, name).tap()
+    const url = await section.getByRole('link').first().getAttribute('href')
+    await expect(section.getByRole('status')).toHaveText('请手动复制 ' + url)
+  }
+})
+
+test('放大到上限后切到对话再返回，地图比例和缩放按钮一致', async ({ page, localApp }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await start(page, localApp)
+  await button(page, '地图').tap()
+  const markers = page.locator('.real-map-marker')
+  await expect(markers).toHaveCount(5)
+  const spacing = () => markers.evaluateAll(pins => pins[1].getBoundingClientRect().x - pins[0].getBoundingClientRect().x)
+  const initial = await spacing()
+  const zoom = button(page, '放大地图')
+  for (let i = 0; i < 4; i++) await zoom.tap()
+  await expect(zoom).toBeDisabled()
+  const enlarged = await spacing()
+  expect(enlarged).toBeGreaterThan(initial * 2)
+  await button(page, '对话').tap()
+  await button(page, '地图').tap()
+  await expect(markers).toHaveCount(5)
+  await expect(zoom).toBeDisabled()
+  expect(await spacing()).toBeCloseTo(enlarged, 0)
+  await button(page, '缩小地图').tap()
+  await expect(zoom).toBeEnabled()
+  expect(await spacing()).toBeLessThan(enlarged)
+  await button(page, '行程').tap()
+  await page.getByRole('tab', { name: '第 1 天' }).tap()
+  await page.getByRole('tab', { name: '第 2 天' }).tap()
+  await button(page, '地图').tap()
+  await expect(markers).toHaveCount(5)
+  expect(await spacing()).toBeCloseTo(initial, 0)
+})

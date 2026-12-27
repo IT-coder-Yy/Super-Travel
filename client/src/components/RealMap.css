@@ -20,8 +20,11 @@
 @media(max-width:760px){
   .workspace--empty .real-map{height:100%}
   .workspace:not(.workspace--empty) .real-map::after{background:none}
-  .real-map .leaflet-control-attribution{margin-right:10px;margin-bottom:134px;padding:4px 3px;font-size:9px;max-width:calc(100vw - 82px)}
+  .real-map .leaflet-control-attribution{margin-right:10px;margin-bottom:114px;padding:4px 3px;font-size:9px;max-width:calc(100vw - 82px)}
   .workspace--empty .real-map .leaflet-control-attribution{margin-bottom:78px}
-  .real-map-status,.real-map-unlocated{left:18px;right:55px;top:230px;max-width:calc(100% - 73px);font-size:10px}.real-map-unlocated{top:286px}.real-map-marker-label{max-width:130px;font-size:11px}
+  .real-map-status,.real-map-unlocated{left:18px;right:55px;top:62px;max-width:calc(100% - 73px);font-size:10px}.real-map-unlocated{top:116px}.real-map-marker-label{max-width:130px;font-size:11px}
 }
-@media(max-width:480px){.real-map-marker:not(.is-selected) .real-map-marker-label{display:none}}
+@media(max-width:480px),(max-height:640px){.real-map-marker:not(.is-selected) .real-map-marker-label{display:none}}
+@media(max-width:760px) and (max-height:540px){
+  .workspace .real-map .leaflet-control-attribution{margin-bottom:3px}
+}

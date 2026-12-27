@@ -16,6 +16,7 @@ from supertravel_server.bookings import (ScheduledVisit, apply_booking_changes, 
 from supertravel_server.candidates import (Candidate, active_candidates, as_candidate, has_draft, insertion_options,
                                 minutes, validate_candidate_snapshot)
 from supertravel_server.day_routes import compare_day, confirm_day
+from supertravel_server.guide_planning import update_draft_guides
 from supertravel_server.mcp_client import ToolError
 from supertravel_server.trips import (ActivityCost, IncomingRoute, IncomingTransportOverride, Lodging, Place, TransportMode,
                                       TripMeta, TripResearch, TripResult, TripTimingError, lodging_legs, lodging_stops,
@@ -180,6 +181,15 @@ def _route_meta(meta):
 
 
 def guard_trip_write(previous, proposed, error_type):
+    for key in ("bookingGuides", "draftBookingGuides"):
+        if key in proposed and proposed[key] != previous.get(key):
+            raise error_type(422, "guide_protected", "攻略依据只能来自本地查询。")
+    if "bookingGuides" in previous:
+        proposed["bookingGuides"] = previous["bookingGuides"]
+    messages = proposed.get("messages")
+    for message in messages if isinstance(messages, list) else []:
+        if isinstance(message, dict) and "bookingGuides" in message and message not in (previous.get("messages") or []):
+            raise error_type(422, "guide_protected", "对话中的攻略来源不能自行填写。")
     for old, new in ((previous, proposed), (previous.get("previousTrip"), proposed.get("previousTrip"))):
         if isinstance(old, dict) and isinstance(new, dict):
             _inherit_trip_fields(old.get("trip"), new.get("trip"), error_type)
@@ -274,6 +284,7 @@ def guard_trip_write(previous, proposed, error_type):
             if activity.get("incomingTransportOverride") and route and route["mode"] != leg_transport_mode(activity, None):
                 raise error_type(422, "route_unverified", "路线与本段指定的交通方式不符。")
     guard_booking_write(previous, proposed, error_type)
+    update_draft_guides(previous, proposed)
 
 
 def clear_changed_routes(days, previous_days=None):
@@ -406,7 +417,9 @@ def trip_router(agents, store, error_type):
 
     def save_draft(identifier, revision, days, meta, **changes):
         def update(current):
+            previous = current.copy()
             current.update(draft=days, draftTrip=retain_lodging_routes(meta, days, current["days"]), **changes)
+            update_draft_guides(previous, current)
         return store.mutate(identifier, update, expected_revision=revision)
 
     def save_candidate_draft(identifier, revision, days, pool, meta, selected_day, validate_days=None):
@@ -458,6 +471,7 @@ def trip_router(agents, store, error_type):
     def discard_draft(current):
         current.update(draft=None, draftTrip=None, draftCandidates=None)
         current.pop("draftBookingActions", None)
+        current.pop("draftBookingGuides", None)
 
     def replace_formal(current, result, pool, restore_favorites=()):
         old_ids = {activity["id"] for activity in _activities(current["days"]) + current.get("candidates", [])}
@@ -469,8 +483,15 @@ def trip_router(agents, store, error_type):
         for identifier in restore_favorites:
             if identifier not in kept:
                 kept.append(identifier)
+        if "bookingGuides" in current:
+            previous["bookingGuides"] = current.pop("bookingGuides")
         if has_draft(current):
             apply_booking_changes(current, result["days"], result["trip"])
+            guides = current.get("draftBookingGuides", previous.get("bookingGuides"))
+        else:
+            guides = current["previousTrip"].get("bookingGuides")
+        if guides:
+            current["bookingGuides"] = guides
         discard_draft(current)
         current.update(previousTrip=previous, days=result["days"], trip=result["trip"], favorites=kept, candidates=pool, selectedDay=1)
 

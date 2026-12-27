@@ -31,7 +31,10 @@ export default defineConfig({
     target: ['es2022', 'chrome105', 'safari15'],
     rolldownOptions: {
       output: {
-        codeSplitting: { groups: [{ name: 'leaflet', test: /[\\/]node_modules[\\/](?:protomaps-)?leaflet[\\/]/ }] },
+        codeSplitting: { groups: [
+          { name: 'leaflet', test: /[\\/]node_modules[\\/](?:protomaps-)?leaflet[\\/]/ },
+          { name: 'replay', test: /[\\/]src[\\/]replay\.ts$/ },
+        ] },
       },
     },
   },

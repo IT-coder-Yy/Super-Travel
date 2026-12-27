@@ -318,7 +318,7 @@ for (const [width, height] of [[390, 844], [960, 640], [1440, 960]]) {
       await expect(page.locator('.activities .lodging-leg')).toContainText('约 12:13 抵达住处');
       await expect(page.locator('.trip-cost-summary')).toContainText('房费 ¥128.05');
       await expect(button('查看住宿湖畔酒店')).toHaveCount(0);
-      await button('查看行程').click();
+      await button(width <= 760 ? '地图' : '查看行程').click();
       await expect(button('查看住宿湖畔酒店')).toBeInViewport();
       await localApp.restart();
       await page.reload();

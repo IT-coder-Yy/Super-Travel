@@ -166,7 +166,7 @@ def test_trip_catalog_never_offers_raw_coordinate_tools_and_honors_only_map(prov
         session, _ = session_for(CapturingModel([trip_route(map_provider=provider, stops_per_day=1)], execute_trip), tools)
         await session.chat("杭州一天一个景点，按指定供应商查询")
         assert (await finish(session))["status"] == "completed"
-        expected = {"search_trip_places", "submit_trip", "query_trip_route", "report_plan_issue"} | ({"amap_maps_weather", "serper_search"} if provider is None else set())
+        expected = {"search_trip_places", "submit_trip", "query_trip_route", "query_booking_guides", "report_plan_issue"} | ({"amap_maps_weather", "serper_search"} if provider is None else set())
         assert captured and all(names == expected for names in captured)
         assert tools.calls == [("baidu_map_search_places", {"query": "断桥残雪", "region": "杭州"})]
     asyncio.run(run())

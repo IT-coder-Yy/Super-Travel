@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { ApiError, markBooking, readBookingReminders, readConversation } from '../api'
 import type { BookingAction, BookingReminder, BookingReminderList, Conversation, ConversationSummary } from '../types'
 import { BookingDifference, visitLabel, visitTimeLabel } from './BookingDifference'
@@ -137,7 +138,8 @@ export function BookingReminders({ current, blocked, ticketId, onReturn, onSaved
       <strong aria-live="polite">预约提醒 · {attention || (readError ? '待读取' : pending.length ? `${pending.length} 张待办` : archive)}</strong>
       {unread[0] && <span>{unread[0].placeName} · {unread[0].name} · {unread[0].dueTime}（北京时间）</span>}
     </button>
-    {(open || ticketId) && <Dialog title={ticketId ? current.title + ' · 预约提醒' : '本行程预约提醒'} onClose={() => { setActionError(''); setOpen(false); onReturn?.() }} busy={busy}>
+    {/* 窄屏的行程卡可能已隐藏，模态窗口仍须可见、可关闭。 */}
+    {(open || ticketId) && createPortal(<Dialog title={ticketId ? current.title + ' · 预约提醒' : '本行程预约提醒'} onClose={() => { setActionError(''); setOpen(false); onReturn?.() }} busy={busy}>
       <div className="edit-content booking-reminders" ref={list}>
         {readError && <p role="alert">{readError} <button className="text-button" onClick={() => { setActionError(''); setRetry(value => value + 1) }}>重新读取提醒</button></p>}
         {actionError && <p className="inline-error" role="alert">{actionError}</p>}
@@ -175,6 +177,6 @@ export function BookingReminders({ current, blocked, ticketId, onReturn, onSaved
         {!snapshot && !readError && <p role="status">正在读取预约…</p>}
         {!items.length && snapshot && !readError && <p>{ticketId ? '这张票已不在当前正式行程中。' : '当前行程还没有正式订票待办。'}</p>}
       </div>
-    </Dialog>}
+    </Dialog>, document.body)}
   </>
 }

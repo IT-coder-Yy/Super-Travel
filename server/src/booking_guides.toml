@@ -1,0 +1,732 @@
+# 仅收录已核对的官方来源域名。无 [guide.rule] 的场馆只标记“待核实”。
+source_hosts = [
+  "www.hzzx.gov.cn", "www.teamuseum.cn", "www.gongshu.gov.cn", "www.lzmuseum.cn", "zmnh.cn", "www.hzrd.gov.cn",
+  "www.panda.org.cn", "www.cdmuseum.com", "www.jinshasitemuseum.com",
+  "www.wuhouci.net.cn", "en.wuhouci.net.cn", "www.cddfct.cn", "www.djy517.com", "www.shlycmuseum.com",
+  "www.visitbeijing.com.cn", "www.chnmuseum.cn", "tamgw.beijing.gov.cn", "www.bmy.com.cn",
+  "www.sxhm.com", "www.shanghaimuseum.net", "www.szmuseum.com", "www.njmuseum.com",
+  "english.wuhan.gov.cn", "www.enghunan.gov.cn", "www.dha.ac.cn", "wlt.xizang.gov.cn",
+  "www.lasa.gov.cn",
+]
+
+[[guide]]
+id = "hz-lingyin"
+version = 3
+city = "杭州"
+name = "灵隐寺"
+
+[guide.rule]
+requirement = "部分需要"
+scope = "经灵隐飞来峰景区入寺的普通游客须分时实名预约，免票也要预约。"
+channel = "微信或支付宝搜索“杭州灵隐飞来峰”小程序。"
+release = "参观前 7 天 08:00 开约，至少提前 1 天办理。"
+release_days = 7
+release_time = "08:00"
+admission = "每个手机号单次最多预约 5 人，每张证件每天限约一次。按预约日期和场次，带本人登记的有效证件原件核验。"
+special = "年满 70 周岁及符合景区优待条件的人群免约。未满 14 周岁的儿童由成年人代约并一起核验，14 周岁时请先在小程序核对。每位成人最多带 3 名未成年人。旅行社团队由旅行社统一预约。"
+refund = "在原预约渠道取消。"
+source_title = "杭州西湖景区《关于杭州灵隐飞来峰景区实行免票的通告》"
+source_url = "https://www.hzzx.gov.cn/cshz/content/2025-11/19/content_9126907.htm"
+checked_on = 2026-12-22
+review_by = 2027-03-22
+valid_from = 2025-12-01
+
+[[guide]]
+id = "hz-tea-longjing"
+version = 4
+city = "杭州"
+name = "中国茶叶博物馆"
+branch = "龙井馆区"
+
+[guide.rule]
+requirement = "待核实"
+scope = "龙井馆区在翁家山 268 号，龙井路 88 号是双峰馆区。咨询时请说明要去龙井馆区、到访日期和人数，确认散客或团队是否须提前预约、需带哪些证件。"
+channel = "中国茶叶博物馆接待咨询电话 0571-87964221（办公室）、0571-87964232（宣教部）。"
+admission = "馆方公布开放时间为 09:00 至 16:30，周二闭馆，节假日照常开放。未列最晚入馆时间。"
+source_title = "中国茶叶博物馆《参观指南》及官网「接待咨询」"
+source_url = "https://www.teamuseum.cn/mobile/basicIntroduction.htm"
+checked_on = 2026-12-24
+review_by = 2027-03-23
+
+[[guide]]
+id = "hz-canal"
+version = 5
+city = "杭州"
+name = "中国京杭大运河博物馆"
+aliases = ["杭州京杭大运河博物馆", "京杭大运河博物馆"]
+
+[guide.rule]
+requirement = "待核实"
+scope = "拱墅区运河文化广场 1 号。区文博单位名录也称“杭州京杭大运河博物馆”。免费开放，是否需要预约仍待核实。"
+channel = "参观前可拨打博物馆联系电话 0571-88162018，核对到访日的预约要求和入馆凭证。"
+admission = "冬夏开放时间一致。周二至周日 09:00 至 16:30 开放，16:00 停止入馆。周一闭馆，法定节假日除外。"
+admit_from = "09:00"
+admit_until = "16:00"
+source_title = "拱墅区文广旅体局《拱墅区区级公共文化场馆免费开放信息》《2026年杭州市拱墅区文博单位名录》及《拱墅区2026年A级旅游景区基本信息》"
+source_url = "https://www.gongshu.gov.cn/col/col1229602407/art/2026/art_2f47a4d80f32445697c655d7eaa9224e.html"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "hz-liangzhu"
+version = 3
+city = "杭州"
+name = "良渚博物院"
+
+[guide.rule]
+requirement = "部分需要"
+scope = "基本陈列。散客在非周末且非节假日的开放日免约，其他开放日按实名预约办法参观。团队需提前预约。"
+channel = "微信小程序“良渚古城”或浙江省文旅壹卡通。散客还可通过浙里文化圈或在现场扫码预约，每证每天限一次。"
+admission = "09:00 开放，16:30 停止入场。通常周一闭馆，法定节假日除外。免约散客核验身份证或社保卡，预约观众带登记证件原件和预约码。"
+admit_from = "09:00"
+admit_until = "16:30"
+special = "团队须提前通过“良渚古城”或“浙江省文旅壹卡通”提交团队申请，到场按预约时段出示团队订单或预约码。幼童、高龄老人及行动不便者需由成年人看护。"
+source_title = "良渚博物院《良渚博物院参观须知》"
+source_url = "https://www.lzmuseum.cn/ZuiXinGongGao/2024934396935.html"
+checked_on = 2026-12-22
+review_by = 2027-03-22
+
+[[guide]]
+id = "hz-natural-history"
+version = 4
+city = "杭州"
+name = "浙江自然博物院杭州馆"
+aliases = ["浙江自然博物院（杭州馆）", "浙江自然博物院(杭州馆)"]
+
+[guide.rule]
+requirement = "待核实"
+scope = "杭州馆在拱墅区西湖文化广场 6 号。团队须提前预约，散客请选杭州馆并按到访日核实是否需要预约。"
+channel = "浙江自然博物院官网首页有“预约服务”。“参观指南”中的“预约购票”分为“个人预约”和“团队预约”。"
+admission = "入馆需安检，未成年人请由监护人陪同。常设展免费，特展另核。周一闭馆，法定节假日除外。"
+source_title = "浙江自然博物院《参观指南》与杭州馆英文参观须知、拱墅区文广旅体局《2026年杭州市拱墅区文博单位名录》"
+source_url = "https://zmnh.cn/henryhtml/service_reference2.html"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "hz-museum"
+version = 1
+city = "杭州"
+name = "杭州博物馆"
+
+[[guide]]
+id = "hz-xixi"
+version = 5
+city = "杭州"
+name = "西溪国家湿地公园"
+aliases = ["杭州西溪国家湿地公园"]
+
+[guide.rule]
+requirement = "待核实"
+scope = "公园在必要时可以采取预约、区域管控等措施。出发前请对照游览日期和拟去区域，核对园方是否发布了预约或限流通知。"
+channel = "杭州公园年卡发售中心每天 08:30 至 16:30 营业，年卡业务可咨询 0571-87065409、0571-87064319。景区预约和限流请另查园方公告。"
+special = "杭州公园年卡限本人使用。持有效年卡，2026 年可享西溪湿地免门票优惠。2027 年全年，每人每次须补差价 15 元。优惠细则以景区公告为准，仍需单独核对预约要求。"
+refund = "2027 年度杭州公园年卡售出后不退不换。西溪门票及年卡补差价的退改条件需向景区另核。"
+source_title = "《杭州西溪国家湿地公园保护管理条例》第三十三条及杭州公园年卡 2026、2027 年度使用说明"
+source_url = "https://www.hzrd.gov.cn/art/2023/10/31/art_1229690462_19026.html"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "hz-leifeng"
+version = 1
+city = "杭州"
+name = "雷峰塔景区"
+
+[[guide]]
+id = "hz-yuewang"
+version = 3
+city = "杭州"
+name = "岳王庙"
+
+[guide.rule]
+requirement = "待核实"
+scope = "仅核实杭州公园年卡的日间入园办法，不含夜游。年卡和普通门票是否需要预约，请另查景区当日通知。"
+channel = "杭州公园年卡发售中心在南山路 61 号，每天 08:30 至 16:30 营业。年卡业务可咨询 0571-87065409、0571-87064319。"
+admission = "2026、2027 年度杭州公园年卡在有效期内限本人使用。可刷公园卡、市民卡、身份证或出示年卡二维码、市民码入园，也支持支付宝碰一碰。同一人每天在同一景点最多刷卡或扫码入园两次。"
+refund = "2027 年度杭州公园年卡售出后不退不换，普通门票退改办法另查。"
+source_title = "杭州西湖风景名胜区管委会《2027年度杭州公园年卡办卡须知》及杭州发布 2026 年年卡指南"
+source_url = "https://www.hzzx.gov.cn/cshz/content/2026-11/12/content_9370683.htm"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "cd-wuhou"
+version = 2
+city = "成都"
+name = "武侯祠"
+aliases = ["成都武侯祠博物馆"]
+ticket = "学生集体免费参观"
+
+[guide.rule]
+requirement = "必须预约"
+scope = "仅限符合条件的 15 人及以上大中小学生集体免费参观。散客和其他票种另查。"
+channel = "至少提前 5 个工作日到文物区正门西侧综合服务窗口办理。"
+admission = "学校公函写明事由、参观时间、人数和领队教师姓名。另备经办人工作证明、团队名单、学校资质证明（事业单位法人证书或办学许可证）及文明参观承诺书。材料加盖学校公章后交复印件。"
+special = "不含未满 7 周岁的儿童、成教生和研究生，带队教职工等成年人不享此项免费政策。"
+source_title = "成都武侯祠博物馆《票务信息》免费票第 11 项"
+source_url = "https://www.wuhouci.net.cn/pwxx"
+checked_on = 2026-12-22
+review_by = 2027-03-22
+
+[[guide]]
+id = "cd-dufu"
+version = 2
+city = "成都"
+name = "杜甫草堂"
+aliases = ["成都杜甫草堂博物馆", "杜甫草堂博物馆"]
+ticket = "学生集体免费参观"
+
+[guide.rule]
+requirement = "必须预约"
+scope = "仅限 15 人及以上大中小学生集体免费参观，不含研究生。散客和其他票种另查。"
+channel = "提前 5 个工作日到青华路 37 号北门游客中心办理。带介绍信原件、本人教师证或学生证原件和学生身份信息明细表，纸质材料须盖学校公章。介绍信可在官网“预约参观”页下载。"
+admission = "办理和参观限周一、周二，法定节假日及馆内重大活动除外。入馆时按预约时段出示集体参观预约单、教师证和学生证原件。"
+special = "带队老师及随行人员需购票。逾期未到须重新办理，同一季度两次逾期将暂停受理。预约咨询电话 028-87077705。"
+source_title = "成都杜甫草堂博物馆《预约参观》学生集体细则及同页导航《优惠政策》"
+source_url = "https://www.cddfct.cn/go-c19.htm"
+checked_on = 2026-12-22
+review_by = 2027-03-22
+
+[[guide]]
+id = "cd-panda-base"
+version = 2
+city = "成都"
+name = "成都大熊猫繁育研究基地"
+default_ticket = "普通日票"
+
+[guide.rule]
+requirement = "部分需要"
+scope = "成都基地普通日票须线上实名预约，不适用于都江堰熊猫谷。"
+channel = "“成都大熊猫繁育研究基地”微信公众号或官方微信小程序。确实无法线上支付且仍有余票时，可到景区窗口购票。"
+release = "可提前 14 天订票，售完即止。"
+admission = "按所订日期和上下午场次入园一次。成人票可持预订时登记的本人证件原件验票，未带原件可持证件照片走无原件验票通道。"
+special = "60 周岁及以上老人、6 周岁及以下或身高不足 1.3 米的儿童可免约，须验本人证件。其他优待免费票仍要预约。"
+refund = "已使用不退。自 2026 年 8 月 27 日起，未使用的票可从参观日 17:00 起 30 天内经原渠道退票。"
+source_title = "成都大熊猫繁育研究基地《票务信息》"
+source_url = "https://www.panda.org.cn/yd/service/ticket/"
+checked_on = 2026-12-22
+review_by = 2027-03-22
+
+[[guide]]
+id = "cd-museum"
+version = 3
+city = "成都"
+name = "成都博物馆"
+
+[guide.rule]
+requirement = "部分需要"
+scope = "常规参观实行实名预约，另有免约换票人群。临展需另查。"
+channel = "成都博物馆官网“网上预约”或馆方微信预约系统。家庭或多人同行时，一个手机账号可同时为 3 人预约。"
+release = "馆方公布提前 14 天、每日 19:00 开放新一天的预约。临时增票时间不固定。"
+release_days = 14
+release_time = "19:00"
+admission = "带预约证件原件。居民身份证和外国人永居证可直接刷证，护照、港澳通行证需到票务咨询窗口换票。未成年儿童可用预约时生成的二维码入馆。"
+special = "馆方列明的老年人、残疾人、现役和退役军人、特展购票观众可持相应凭证免约换票。"
+source_title = "成都博物馆《成博入馆方式新变化》"
+source_url = "https://www.cdmuseum.com/xinwen/202407/3690.html"
+checked_on = 2026-12-22
+review_by = 2027-03-22
+valid_from = 2024-07-08
+
+[[guide]]
+id = "cd-jinsha"
+version = 3
+city = "成都"
+name = "金沙遗址博物馆"
+aliases = ["成都金沙遗址博物馆"]
+
+[guide.rule]
+requirement = "暂停开放"
+scope = "2025 年 12 月 5 日至 2027 年 4 月 30 日全馆暂停开放，包括园区、遗迹馆和陈列馆。重新开放日期和后续预约办法请以新公告为准。"
+refund = "按馆方 2025 年 11 月 7 日的退票专项通知，门票及个人优惠卡退款须在 2025 年 12 月 4 日前申请，期限已过。闭馆期间仍有效的年卡、亲情卡，未申请退款的个人卡和团队卡将在复开后补足因闭馆未能参观的天数。遗留问题请咨询票务部 028-87303555。"
+source_title = "成都金沙遗址博物馆《12月5日，暂别金沙》及《关于闭馆期间门票及优惠卡退票安排的温馨提示》"
+source_url = "https://www.jinshasitemuseum.com/seardetail/4708"
+checked_on = 2026-12-24
+review_by = 2027-04-30
+valid_from = 2025-12-05
+valid_through = 2027-04-30
+
+[[guide]]
+id = "cd-dujiangyan"
+version = 6
+city = "成都"
+name = "都江堰景区"
+
+[guide.rule]
+requirement = "待核实"
+scope = "都江堰景区普通门票不含观光车、步雲廊扶梯或讲解。可现场购当日票，是否免约及临时限流情况需再核对。"
+channel = "可在“青城山都江堰”或“悦游都江堰”公众号预订，也可在售票窗口或现场扫码购当日票。"
+admission = "1 月 1 日至 2 月 28 日 08:00 至 17:00 开放，17:00 停售当日票。3 月至 12 月 08:00 至 18:00 开放，17:30 停售当日票。实名购票，一人一证，游览当日限用一次。持本人身份证原件入园，持护照、外国人居留证或港澳台通行证走人工通道。"
+special = "节假日建议提前 3 至 7 天预订。有效年票可在景区官方微信预约，凭身份证免费入园。6 周岁及以下或身高不超过 1.3 米的儿童、年满 65 周岁的老人免票。超过 6 周岁且不超过 18 周岁的儿童，如不符合免票条件，可买半票。残疾人、现役军人、军队离休退休干部和士官等凭有效证件免票。外籍全日制本科及以下学生凭有效身份证件享半价。外籍儿童请先致电 028-96526 核对适用票种。全国公安民警、公安烈士遗属、因公牺牲人民警察遗属凭相关证件可办理都江堰景区免票。免票和优惠人群带有效证件到综合服务窗口办理。限制民事行为能力的成年人须由监护人陪同入园和游览。"
+refund = "遇限流或闭园，尚未入园可申请退票。未使用的票可在游览截止日次日 23:59 前，在“悦游都江堰”公众号的“我的订单”取消并原路退款。逾期系统自动核销。线下退票须在游览日期后 30 天内致电 028-96526 申请。"
+source_title = "青城山都江堰景区《门票预订》"
+source_url = "https://www.djy517.com/online.html"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "cd-qingcheng"
+version = 6
+city = "成都"
+name = "青城山景区"
+aliases = ["青城山前山景区", "青城前山", "青城山前山"]
+branch = "前山"
+
+[guide.rule]
+requirement = "待核实"
+scope = "只适用于青城山前山普通门票，不含观光车、索道、渡船、滑竿和讲解。可现场购当日票，是否免约及临时限流情况需再核对。"
+channel = "可在“青城山都江堰”或“悦游都江堰”公众号预订，也可到景区售票窗口或现场扫码购票。"
+admission = "青城山夏季 08:00 至 17:30 开放，其他季节 08:30 至 17:00 开放。官网未列夏季起止日，请先核对到访日时段。实名购票，一人一证，游览当日限用一次。持本人身份证原件入园，持护照、外国人居留证或港澳台通行证走人工通道。"
+special = "节假日建议提前 3 至 7 天预订。前山有效年票可在景区官方微信预约，凭身份证免费入园。6 周岁及以下或身高不超过 1.3 米的儿童、年满 65 周岁的老人免票。超过 6 周岁且不超过 18 周岁的儿童，如不符合免票条件，可买半票。残疾人、现役军人、军队离休退休干部和士官等凭有效证件免票。外籍全日制本科及以下学生凭有效身份证件享半价。外籍儿童请先致电 028-96526 核对适用票种。免票和优惠人群带有效证件到综合服务窗口办理。限制民事行为能力的成年人须由监护人陪同入园和游览。"
+refund = "遇限流或闭园，尚未入园可申请退票。未使用的票可在游览截止日次日 23:59 前，在“悦游都江堰”公众号的“我的订单”取消并原路退款。逾期系统自动核销。线下退票须在游览日期后 30 天内致电 028-96526 申请。"
+source_title = "青城山都江堰景区《门票预订》前山适用范围"
+source_url = "https://www.djy517.com/online.html"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "cd-panda-valley"
+version = 6
+city = "成都"
+name = "都江堰熊猫谷"
+aliases = ["熊猫谷"]
+
+[guide.rule]
+requirement = "部分需要"
+scope = "熊猫谷普通成人票须提前实名预订。成都基地的预订和退票办法不通用。"
+channel = "“熊猫谷”微信公众号内选择“购票游览”，再选“购票及预约”。确实无法线上支付且有余票时，可向门区工作人员咨询现金补票。"
+release = "英文页写可订最近 7 天的票，日文页写可提前 7 天预约。具体可选日期请以熊猫谷预约页面为准。"
+admission = "本人按所订上下午场次入园一次，带身份证原件、护照、通行证、回乡证或户口簿等相应证件。按园方英文和日文说明，持护照预订付费票可填写护照号，入园时出示订单二维码或护照核验。学生票持有人超过 18 周岁的，出示有效学生证后刷身份证原件。符合“优待人群免费票”条件也须提前预约，带免票凭证和身份证原件。持一、二级残疾证或一至四级军残证的游客，同行的 1 名陪护人员可预约免费票。免费票核验材料不齐须补全票。"
+special = "儿童和老人是否免约，官网表述不一致。请先致电 028-87296600 确认。中文总则只列年满 60 周岁老人凭身份证原件免约。中文票种表另列 6 周岁及以下或身高 1.3 米以下儿童可凭证免票、免约。英文页和日文页都要求儿童和老人提前预约。"
+refund = "不支持改期，已使用的票不退。未使用的票在“购票及预约”下的“我的订单”退票，参观日 17:00 前免手续费，自 17:00 起 7 天内每张收取 20%，逾期不退。审核完成后 3 至 7 个工作日原路退款。"
+source_title = "成都大熊猫繁育研究基地《熊猫谷购票及预约》中、英、日文版"
+source_url = "https://www.panda.org.cn/cn/pandavalley/tickets/"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "cd-yongling"
+version = 1
+city = "成都"
+name = "成都永陵博物馆"
+
+[[guide]]
+id = "cd-wuhou-individual"
+version = 8
+city = "成都"
+name = "武侯祠"
+aliases = ["成都武侯祠博物馆"]
+ticket = "普通散客"
+
+[guide.rule]
+requirement = "待核实"
+scope = "文物区普通散客。网上购票须实名。是否必须提前预约请核对到访日购票说明。持护照购票的预售、验票和退票细则见馆方英文说明。"
+channel = "成都武侯祠博物馆官网或官方微信，23:00 至次日 01:00 维护，期间无法操作。无法使用微信或支付宝付款的游客可持护照到现场服务窗口用现金购票。票务咨询电话 028-85535951，人工客服时间为 09:00 至 17:00。"
+release = "持护照可提前 14 天网购，每证每天限约一次，每个账号每天最多约 20 人。"
+admission = "通常 09:00 开馆，17:00 停止入馆，18:00 闭馆。夏季延时和惠民活动另看公告。持护照网购全价票，参观当天在正门（南门）扫订单或邮件中的二维码。现场购票验纸票。入馆需安检。全价票、优惠票和免费票均限本人使用。免费票同一证件每日限约一次，当日有效。需要换免费票时通常到文物区大门西侧综合服务窗口办理，节假日请先核对当期公告。带座椅的行李箱不能带入文物区。接近承载上限时可能暂停售票或分时入园。"
+admit_until = "17:00"
+special = "年满 60 周岁的内地观众刷身份证入馆，年满 60 周岁的港澳台及持外国人永久居留身份证的观众凭相应证件原件换票。未满 18 周岁可刷身份证原件，持户口簿或港澳台通行证到综合服务窗口换票。未满 14 周岁须由购票的监护人陪同，每位成人最多带 3 名未满 14 周岁的儿童。持护照的未成年人票价在中英文页面表述不同，请先向票务部确认。18 至 23 周岁全日制本科及以下在校生可享半价。持有效居民身份证、港澳居民来往内地通行证、台湾居民来往大陆通行证或外国人永久居留身份证，另带在籍学生证或学信网在籍证明。超过 23 周岁的大学生须持相关证件到文物区正门西侧综合服务窗口购票。残疾人士凭身份证和符合免票条件的有效证件原件换票。一、二级残疾人士可带 1 名持身份证的陪护人员一同换免费票入馆。"
+refund = "护照购票的退票办法见英文官网。无法按时入馆请提前取消。未使用的网购票可在参观当天 22:00 前从原渠道退票，到时仍未使用的由系统自动退票。现场纸票须在当天 18:00 前到现场服务窗口退。款项在 5 个工作日内原路退回，已使用的票不退。安检时遇非管制类禁带物品，符合条件的可临时寄存，确实无法处理可请馆方协助退票。"
+source_title = "成都武侯祠博物馆英文版《票务规则》及中文版《票务信息》《参观须知》"
+source_url = "https://en.wuhouci.net.cn/visit-ticket"
+checked_on = 2026-12-24
+review_by = 2027-03-23
+
+[[guide]]
+id = "cd-dufu-individual"
+version = 6
+city = "成都"
+name = "杜甫草堂"
+aliases = ["成都杜甫草堂博物馆", "杜甫草堂博物馆"]
+ticket = "普通散客"
+
+[guide.rule]
+requirement = "待核实"
+scope = "普通散客可预约购票。是否必须提前预约，请核对当期购票须知。"
+channel = "在“杜甫草堂博物馆”微信服务号实名预约购票。票务咨询电话 028-87345202。"
+release = "可提前 14 天购票，馆方预约页未注明固定放票时间。"
+admission = "预约成功后刷身份证原件入馆，未带原件可在售票窗口换纸质凭证。入馆须安检，可出示当日有效门票（含电子票）或身份证件核验。大件行李请先寄存，电动代步工具禁止入馆。门票仅在当日当次有效，离馆后再入馆需重新购票。通常 09:00 开馆，17:00 停止售票，18:00 闭馆。春节、劳动节、暑期和国庆节等延时开放时为 08:30 至 18:30，17:30 停止售票，以当期公告为准。"
+special = "年满 60 周岁或未满 18 周岁的中国籍观众可刷居民身份证原件入馆。港澳台观众和持中国外国人永久居留身份证的观众年满 60 周岁后，可凭相应通行证或永居证原件换免费票。未满 14 周岁须有监护人陪同，监护人需购票或换票，每位成人最多带 3 名未成年人。不享免票的全日制本科及以下学生持本人有效证件及学生证享半价。残疾人凭馆方列明的有效残疾证件和身份证原件换免费票。重度残疾人可带 1 名陪同人员凭居民身份证原件换免费票，须一同入馆。"
+source_title = "成都杜甫草堂博物馆《预约参观》及馆方《参观须知》《优惠政策》"
+source_url = "https://www.cddfct.cn/go-c19.htm"
+checked_on = 2026-12-24
+review_by = 2027-03-23
+
+[[guide]]
+id = "cd-sanhe"
+version = 2
+city = "成都"
+name = "成都三和老爷车博物馆"
+aliases = ["三和老爷车博物馆"]
+
+[guide.rule]
+requirement = "待核实"
+scope = "成都高新区新园南一路 2 号。馆方要求预订时填写真实姓名和手机号，未说明散客是否必须提前预约。"
+channel = "在馆方官网「参观」页选择「购买门票」。票务咨询电话 028-86051188。"
+admission = "09:00 开馆，17:00 闭馆，周一闭馆，节假日另核。中文页写 16:00 停止售票，英文页写 16:00 停止入馆，建议提前到场。门票限当日使用，出园后再入园需重新购票。"
+special = "免票儿童须由成人陪同。全日制本科及以下在校生持本人有效学生证购票、验票。儿童身高恰好 1 米时，中文页列入免票范围，英文页未列入。老人免票年龄，中文页写 60 岁以上，英文页写超过 65 岁。两种口径不一致，购票前请致电票务部确认。"
+source_title = "成都三和老爷车博物馆《参观》中英文版"
+source_url = "https://www.shlycmuseum.com/visit/"
+checked_on = 2026-12-23
+review_by = 2027-03-23
+
+[[guide]]
+id = "hz-tea-shuangfeng"
+version = 1
+city = "杭州"
+name = "中国茶叶博物馆"
+branch = "双峰馆区"
+
+[guide.rule]
+requirement = "待核实"
+scope = "双峰馆区在龙井路 88 号。到访前请说明要去双峰馆区、日期和人数，向馆方核实是否需要预约及入馆凭证。"
+channel = "中国茶叶博物馆接待咨询电话 0571-87964221（办公室）、0571-87964232（宣教部）。"
+admission = "全馆参观指南列明 09:00 至 16:30 开放，周二闭馆，节假日照常开放。未列最晚入馆时间。"
+source_title = "中国茶叶博物馆《参观指南》及官网「接待咨询」"
+source_url = "https://www.teamuseum.cn/mobile/basicIntroduction.htm"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "bj-palace"
+version = 2
+city = "北京"
+name = "故宫博物院"
+aliases = ["故宫", "北京故宫"]
+default_ticket = "普通散客"
+
+[guide.rule]
+requirement = "必须预约"
+scope = "普通散客参观故宫须提前实名预约，选择上午或下午时段。"
+channel = "在“故宫博物院”小程序或官方公众号预约。使用身份证、护照等有效证件，每证每天限购 1 张。"
+release = "参观前 7 天 20:00 开始预约。"
+release_days = 7
+release_time = "20:00"
+admission = "带购票证件从午门检票。上午场最晚 12:00 检票，下午场 11:00 起检票。4 月至 10 月 16:00 停止入场，11 月至次年 3 月 15:30 停止入场。通常周一闭馆，假期另查公告。"
+admit_until = "15:30"
+seasonal_cutoff = { start_month = 4, end_month = 10, admit_until = "16:00" }
+source_title = "北京市文旅局宣传中心北京旅游网《故宫游玩必知》及故宫博物院门票预售公告"
+source_url = "https://www.visitbeijing.com.cn/article/4N738jZmLfw?device=amp"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "bj-national-museum"
+version = 2
+city = "北京"
+name = "中国国家博物馆"
+aliases = ["国家博物馆", "国博"]
+
+[guide.rule]
+requirement = "必须预约"
+scope = "参观须先实名认证并免费预约，未预约或错过所约时段不能入馆。"
+channel = "通过中国国家博物馆官网、官方预约小程序或微信公众号预约。每个账号每周限约 1 次，每次最多 5 人。"
+release = "馆方受理提前 7 日内的预约，每天 17:00 放票。"
+admission = "持预约证件原件和成功通知，按时段从北门核验。通常 09:00 至 17:00 开放，16:00 停止入馆。6 月 1 日至 10 月 31 日延长到 17:30，16:30 停止入馆。周一闭馆，法定节假日除外。"
+admit_from = "09:00"
+admit_until = "16:00"
+seasonal_cutoff = { start_month = 6, end_month = 10, admit_until = "16:30" }
+special = "14 周岁及以下须由成年人代约并同步核验。年满 60 周岁等符合优待条件者仍须预约，可带齐证件按预约时段走北门绿色通道。"
+refund = "最晚于参观当日 15:00 退票，退票仍计入预约次数。同一证件累计爽约 3 次，限制预约 30 天。"
+valid_from = 2025-08-01
+source_title = "中国国家博物馆《参观预约》"
+source_url = "https://www.chnmuseum.cn/cg/cgyy/202511/t20251109_277547.shtml"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "bj-tiananmen-square"
+version = 1
+city = "北京"
+name = "天安门广场"
+
+[guide.rule]
+requirement = "必须预约"
+scope = "单独游览广场，个人及旅游团均须提前实名预约，参观免费。进入周边场馆还须按各馆要求预约。"
+channel = "通过“天安门广场预约参观”微信小程序或天安门地区管委会官网预约服务专栏办理。"
+release = "按管委会 2026 年 9 月发布的提示，提前 1 至 7 天预约。"
+admission = "按预约日期、时段和指定安检口入场。使用手机预约的可在现场扫码核验，手机无法核验时请工作人员协助。"
+refund = "不能前往时在预约平台的“预约记录”中取消。"
+source_title = "天安门地区管委会《天安门广场预约参观服务提示》及预约参观办法（试行）"
+source_url = "https://tamgw.beijing.gov.cn/zhengwugongkai/tzgg/202609/t20260924_4880476.html"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "xa-qinshihuang"
+version = 1
+city = "西安"
+name = "秦始皇帝陵博物院"
+aliases = ["秦始皇兵马俑博物馆", "兵马俑"]
+
+[guide.rule]
+requirement = "必须预约"
+scope = "博物院实行实名预约，含兵马俑博物馆和秦始皇陵考古遗址公园（丽山园）。享受政策性免票的游客也应通过官方渠道预约。"
+channel = "在博物院官网或“秦始皇帝陵博物院”“兵马俑票务在线”微信公众号预约，先完成网上购票再出发。"
+admission = "携购票时使用的有效身份证件原件检票。3 月 16 日至 11 月 15 日，开放时间栏列 08:30 至 17:00，闭馆为 18:30。11 月 16 日至次年 3 月 15 日该栏列 08:30 至 16:30，闭馆为 18:00。检票提示另写两处 17:00 停检，淡季请在 16:30 前到场并先向馆方确认。"
+special = "两处可乘免费摆渡车往返，分别预留约 1.5 小时。"
+source_title = "秦始皇帝陵博物院《导览》购票须知和开放时间"
+source_url = "https://www.bmy.com.cn/guide.html"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "xa-shaanxi-history-main"
+version = 2
+city = "西安"
+name = "陕西历史博物馆"
+aliases = ["陕西历史博物馆本馆"]
+branch = "本馆"
+other_branches = ["秦汉馆"]
+
+[guide.rule]
+requirement = "部分需要"
+scope = "西安市小寨东路 91 号本馆基本陈列。普通观众须实名预约，秦汉馆另行核对。提前在线购买唐代壁画珍品馆特展门票的观众无需重复预约本馆免费票。"
+channel = "通过“陕西历史博物馆”微信公众号预约。预填后须在放票时提交，最终以成功订单为准。每份预填信息最多 5 人。"
+release = "参观前 5 天 17:00 放票。"
+release_days = 5
+release_time = "17:00"
+admission = "凭预约证件原件和成功订单按时段入馆。内地观众用居民身份证。常规 09:00 至 17:30 开放，16:30 停止检票，周一闭馆。节假日与延时另看公告。"
+admit_until = "16:30"
+special = "年满 65 周岁可免约刷身份证入馆。6 周岁及以下或身高不超过 1.4 米的儿童免约，须由预约成功的成年人带入，每名成人最多带 2 名。"
+refund = "不能到馆请在所约时段停止检票前从官方平台的订单查询退票。未退且未到馆计为爽约，180 个自然日内无法再约。特展另按购票页办理。"
+source_title = "陕西历史博物馆《导览》本馆预约规则及须知"
+source_url = "https://www.sxhm.com/guide.html"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "sh-museum-east"
+version = 2
+city = "上海"
+name = "上海博物馆"
+aliases = ["上海博物馆东馆", "上博东馆"]
+branch = "东馆"
+other_branches = ["人民广场馆"]
+
+[guide.rule]
+requirement = "部分需要"
+scope = "东馆普通散客入馆免预约。古代文明探索宫、数字馆等互动体验空间要另约，人民广场馆不适用。"
+channel = "需要体验互动空间时，在东馆官方预约界面选择“专项预约”。收费特展按展览公告另行购票。"
+admission = "带有效身份证件原件，从近丁香路的 B1 层东门安检、刷证。通常 10:00 至 18:00 开放，17:00 停止入场。除国定节假日外周二闭馆。2026 年 12 月 23 日至 2027 年 1 月 3 日延长至 21:00，20:00 停止入场，开放区域以公告为准。"
+admit_until = "17:00"
+admission_periods = [
+  { start = 2026-12-23, end = 2027-01-03, admit_from = "10:00", admit_until = "20:00" },
+]
+special = "20 人及以上团队须提前 7 天电话预约，当天不计。"
+source_title = "上海博物馆东馆《开放信息》"
+source_url = "https://www.shanghaimuseum.net/mu/frontend/pg/service/visit-east"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "sz-museum-main"
+version = 2
+city = "苏州"
+name = "苏州博物馆"
+aliases = ["苏州博物馆本馆", "苏博本馆"]
+branch = "本馆"
+other_branches = ["西馆"]
+
+[guide.rule]
+requirement = "部分需要"
+scope = "东北街 204 号本馆实行实名分时预约。以下个人通道适用于 10 人及以下，西馆另核。"
+channel = "通过苏州博物馆官网、官方微信公众号或“苏州博物馆全预约”微信小程序预约。一个账号最多约 10 人，每证每天限约一次。"
+release = "可选 7 天内的日期，含预约当天。当日如仍有票，常规日场最晚 15:40 预约。"
+admission = "持预约号码和有效证件走预约个人通道。通常周二至周日 09:00 至 17:00 开放，16:00 停止入馆，周一闭馆，法定节假日除外。夜场另看公告。"
+admit_until = "16:00"
+special = "符合馆方条件的优待人员可凭证免约，每 3 个月限一次。60 周岁至未满 70 周岁限本人，年满 70 周岁且行动不便的老人可由 1 名符合条件的成年人登记陪同。"
+refund = "每票可改签一次，仅可改到原预约日的其他有票时段。取消须在原预约时段结束前办理。连续 2 次或 90 天内累计 4 次爽约，随后 90 天不能预约参观或报名活动。"
+source_title = "苏州博物馆《开放服务指南（本馆）》"
+source_url = "https://www.szmuseum.com/News/Index/OpenGuide"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "nj-museum"
+version = 1
+city = "南京"
+name = "南京博物院"
+
+[guide.rule]
+requirement = "部分需要"
+scope = "南京博物院普通散客须实名预约。优待免约范围请核对馆方最新说明，南京市博物馆不适用。"
+channel = "使用南京博物院官方微信小程序办理。"
+release = "馆方 2024 年报记载提前 7 天放票，不在参观当天放票。最新批次和时刻请以官方小程序为准。"
+admission = "按预约信息核验入馆。未满 14 周岁的游客由成年人代约亲子票，一起核验。"
+special = "免约人群需现场登记和核验，陪同人员的资格请另查馆方当期公告。"
+source_title = "南京博物院 2024 年报《日常开放》及南京市政府参观预约说明"
+source_url = "https://www.njmuseum.com/files/nb/news/files/2025/03/19/1d8a6413ecde1fcc406ea74d7404fc72.pdf#page=19"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "wh-hubei-museum"
+version = 2
+city = "武汉"
+name = "湖北省博物馆"
+
+[guide.rule]
+requirement = "必须预约"
+scope = "普通个人观众免费参观须按时段实名预约。儿童及其他优待人群请查馆方最新公告。"
+channel = "通过湖北省博物馆官方微信公众号或官网预约免费入馆门票。"
+release = "最早可提前 5 天预约，具体放票时段请看官方预约页面。"
+admission = "按预约时段入馆。常规周二至周五 09:00 至 17:00 开放，16:00 停止入馆。周末延长至 20:30，19:30 停止入馆。周一闭馆，节假日另核。"
+weekday_cutoffs = { 2 = "16:00", 3 = "16:00", 4 = "16:00", 5 = "16:00", 6 = "19:30", 7 = "19:30" }
+source_title = "武汉市政府英文网湖北省博物馆开放说明及馆方入馆预约通告"
+source_url = "https://english.wuhan.gov.cn/H_1/NWP/202609/t20260905_2843797.shtml"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "cs-hunan-museum"
+version = 1
+city = "长沙"
+name = "湖南省博物馆"
+aliases = ["湖南博物院", "湖南省博物馆本馆"]
+
+[guide.rule]
+requirement = "必须预约"
+scope = "本馆个人参观实行网上实名预约，享受优待的观众也须预约。"
+channel = "通过湖南省博物馆官方微信公众号或支付宝小程序预约入馆时段。"
+release = "可提前 7 天预约，预约当天不计。实际放票时间请核对预约页面。"
+admission = "按时段持预约记录和有效身份证件检票。可由湖南烈士公园西门进，经连廊排队、预检和观众服务中心检票，到西广场安检后进入陈列大楼。"
+source_title = "湖南省政府公布的湖南省博物馆预约说明及馆方新入馆通道公告"
+source_url = "https://www.enghunan.gov.cn/hneng/News/Localnews/202604/t20260429_33966925.html"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "cs-mawangdui"
+version = 1
+city = "长沙"
+name = "马王堆汉墓遗址"
+aliases = ["马王堆汉墓"]
+
+[guide.rule]
+requirement = "必须预约"
+scope = "马王堆汉墓遗址个人参观要求网上实名预约，优待观众也须预约。预约时请选遗址，勿误选湖南省博物馆本馆。"
+channel = "通过湖南省博物馆官方微信公众号或支付宝小程序预约参观时段。"
+release = "可提前 7 天预约，预约当天不计。具体可约时段请看预约页面。"
+admission = "按预约时段出示遗址预约记录和有效身份证件，经核验后入场。"
+source_title = "湖南省政府公布的湖南省博物馆及马王堆汉墓遗址预约说明"
+source_url = "https://www.enghunan.gov.cn/hneng/News/Localnews/202604/t20260429_33966925.html"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "dh-mogao"
+version = 2
+city = "敦煌"
+name = "莫高窟"
+aliases = ["敦煌莫高窟"]
+
+[guide.rule]
+requirement = "必须预约"
+scope = "普通个人参观实行实名分时预约和限额管理。2026 年度公告所列淡季延续至次年 3 月底。特窟另行办理。"
+channel = "提前在“莫高窟参观预约网”微信服务号或小程序购票。持外籍护照或港澳台通行证可从服务号“预约购票”中的 Ticket Booking 办理。咨询电话 4008-333-715 不受理订票。"
+admission = "在预约时间前 30 分钟到敦煌市阳关东路 8899 号莫高窟数字展示中心，勿直接去窟区。常规参观及优惠票观众携有效身份证件和适用的优惠证件原件，先到人工窗口或自助终端取纸质购票信息单。保留凭证和证件，按顺序在展示中心和窟区验票。"
+special = "4 月至 11 月开放时间为 08:00 至 18:00，16:10 停止检票。12 月至次年 3 月为 09:00 至 17:00，15:10 停止检票。"
+admission_periods = [
+  { start = 2026-04-01, end = 2026-11-30, admit_from = "08:00", admit_until = "16:10" },
+  { start = 2026-12-01, end = 2027-03-31, admit_from = "09:00", admit_until = "15:10" },
+]
+refund = "如因强降雨、强沙尘等特殊情况停止开放洞窟，对未参观核销的预约门票全额退款。"
+valid_from = 2026-04-01
+valid_through = 2027-03-31
+source_title = "敦煌研究院《2026年莫高窟旅游开放公告》"
+source_url = "https://www.dha.ac.cn/info/1020/7498.htm"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "ls-potala"
+version = 1
+city = "拉萨"
+name = "布达拉宫"
+
+[guide.rule]
+requirement = "必须预约"
+scope = "仅限第九轮冬游西藏活动期间的布达拉宫参观。免门票仍须提前实名预约。"
+channel = "使用微信小程序“布达拉宫票务预订系统”，也可从“布达拉宫官方”公众号进入。"
+release = "文旅厅建议提前 10 天预约，冬游问答未注明固定放票时刻。"
+admission = "参观日持身份证原件和预约二维码从南门核验。冬季 09:30 至 15:20 开放，15:20 停止入馆。周一闭馆，法定节假日除外。"
+admit_from = "09:30"
+admit_until = "15:20"
+special = "每个微信号可约本人 1 张，最多绑定 2 名符合条件的未成年人或老人。60 周岁以上老人、残疾人，以及 6 至 18 周岁未办身份证的未成年人可提前 1 天于 09:00 持证到门票预约处办理，名额有限。"
+refund = "不支持改签。一周退票 2 次，或未按时参观且未取消，限制预约 7 天。"
+valid_from = 2026-10-15
+valid_through = 2027-03-15
+review_by = 2027-03-15
+source_title = "西藏自治区文旅厅《冬游西藏高频问答》"
+source_url = "https://wlt.xizang.gov.cn/xccx/lytg/202612/t20261211_572983.html"
+checked_on = 2026-12-24
+
+[[guide]]
+id = "ls-jokhang"
+version = 1
+city = "拉萨"
+name = "大昭寺"
+
+[guide.rule]
+requirement = "必须预约"
+scope = "大昭寺个人参观须实名预约，参观当天还须到售票处付费换票。"
+channel = "使用微信“大昭寺”小程序或关注“大昭寺公众号”办理。"
+release = "提前 1 天预约，具体放票时刻以寺方公告为准。"
+admission = "参观当天凭预约二维码或身份证到大昭寺售票处付费，换取门票后入寺。"
+source_title = "拉萨市文旅部门《游拉萨，文博场所预约指南请收好》"
+source_url = "https://www.lasa.gov.cn/lasa/jdjs/202609/bcbf08cd42b945a884d4d55dd0fde2c4.shtml"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "ls-natural-science"
+version = 1
+city = "拉萨"
+name = "西藏自然科学博物馆"
+
+[guide.rule]
+requirement = "部分需要"
+scope = "个人参观无需预约，现场凭证领票。团体参观须提前 3 天预约。"
+channel = "到场后在领票处排队，凭有效证件领取个人票。"
+admission = "每人凭本人证件领取 1 张。5 月至 10 月 10:00 至 17:30 开放，11 月至次年 4 月 10:30 至 17:30 开放。周一闭馆，法定节假日除外。"
+special = "身高低于 1.4 米的儿童可由成年人陪同免费进场。"
+source_title = "拉萨市文旅部门《游拉萨，文博场所预约指南请收好》"
+source_url = "https://www.lasa.gov.cn/lasa/jdjs/202609/bcbf08cd42b945a884d4d55dd0fde2c4.shtml"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "ls-yak-museum"
+version = 1
+city = "拉萨"
+name = "西藏牦牛博物馆"
+
+[guide.rule]
+requirement = "部分需要"
+scope = "个人参观免费且无需预约，团体参观须另行预约。"
+channel = "个人可在开放时间到馆，团体请按拉萨文旅公布的预约联系方式提前联系。"
+admission = "周一闭馆，法定节假日正常开放。夏季 10:00 至 17:30 开放，16:30 停止检票。冬季 11:00 至 17:00 开放，16:00 停止检票。冬夏切换日期请向馆方确认。"
+source_title = "拉萨市文旅部门《游拉萨，文博场所预约指南请收好》"
+source_url = "https://www.lasa.gov.cn/lasa/jdjs/202609/bcbf08cd42b945a884d4d55dd0fde2c4.shtml"
+checked_on = 2026-12-24
+review_by = 2027-03-24
+
+[[guide]]
+id = "ls-art-museum"
+version = 2
+city = "拉萨"
+name = "西藏美术馆"
+
+[guide.rule]
+requirement = "无需预约"
+scope = "一般展览免费，无需提前预约。特殊展览和节假日另核。"
+channel = "普通展览直接到馆。节假日可通过“西藏美术馆”微信公众号核对临时调整。"
+admission = "周二至周日 10:00 至 18:00 开放，17:30 停止入馆，周一闭馆。"
+admit_from = "10:00"
+admit_until = "17:30"
+source_title = "拉萨市文旅部门《游拉萨，文博场所预约指南请收好》"
+source_url = "https://www.lasa.gov.cn/lasa/jdjs/202609/bcbf08cd42b945a884d4d55dd0fde2c4.shtml"
+checked_on = 2026-12-24
+review_by = 2027-03-24
