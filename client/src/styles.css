@@ -345,11 +345,25 @@ code,pre,kbd,samp{font-size-adjust:none;font-family:ui-monospace,SFMono-Regular,
 .guide-source .text-button{display:inline-flex;gap:4px;align-items:center;padding:4px 0;font-size:12px}
 .booking-guide>.secondary-button{justify-self:start}
 .guide-reply .booking-guide{margin-top:5px;padding:10px}
+.activity>img.activity-thumb,.place-card--real .place-photo>img{object-fit:cover}
+.place-card--real .place-photo:has(img){height:clamp(90px,15vh,150px)}
+.place-card--real .place-photo>img{width:100%;height:100%;border-radius:9px}
+.place-card--real .place-photo>img+.favorite-button{background:#fffffff2;border-radius:50%;padding:6px}
+/* 地图工具和地点卡共用右侧空间。预约提醒会压低地图，矮窗口把工具排成两列。 */
+.place-card--real{max-height:calc(100% - 380px);overflow:auto}
+@media(min-width:1061px) and (max-height:900px){
+  .workspace--real:not(.workspace--empty) .map-tools{display:grid;grid-auto-flow:column;grid-template-rows:1fr 1fr;top:16px}
+  .workspace--real .zoom-tools{grid-row:span 2}
+  .workspace--real .day-tabs{max-width:calc(100% - 550px)}
+  .place-card--real{max-height:calc(100% - 230px)}
+  .place-card--real:has(img){display:flex;flex-direction:column}
+  .place-card--real .place-photo:has(img){min-height:64px}
+}
 .place-photos{margin-bottom:16px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;font-size:12px;color:#425f85}
 .photo-controls,.photo-credit,.photo-credit .text-button,.photo-view span{display:flex;align-items:center;gap:6px}
 .photo-controls,.photo-credit{flex-wrap:wrap}
 .photo-controls .secondary-button{margin-right:4px}
-.place-photos details[open],.place-photos figure{grid-column:1/-1;margin:0;min-width:0}
+.place-photos details[open],.place-photos figure,.place-photos .photo-search-status{grid-column:1/-1;margin:0;min-width:0}
 .place-photos summary{cursor:pointer;padding:8px 0;color:var(--blue)}
 .photo-credit{gap:3px 12px;padding-top:8px;line-height:1.7;font-size:12px;overflow-wrap:anywhere}
 .photo-credit strong{width:100%;font-size:13px;color:var(--ink)}

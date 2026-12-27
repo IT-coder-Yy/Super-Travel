@@ -68,7 +68,8 @@ export function RealMap({ days, lodging, activities, selected, zoom, layers, onS
     const compact = window.innerWidth <= 1060
     const chatTop = document.querySelector('.companion-area')!.getBoundingClientRect().top
     const bottom = container.current!.getBoundingClientRect().bottom - chatTop
-    const top = window.innerHeight <= 540 ? 128 : 156
+    // 位置蓝点居中，无需为行程的水滴标记额外留高，避免被展开的计划遮住。
+    const top = (window.innerHeight <= 540 ? 128 : 156) - (view.current.showTrip ? 0 : markerSize)
     return {
       paddingTopLeft: L.point((compact ? 374 : Math.min(430, size.x * .39)) + offset, top),
       paddingBottomRight: L.point(compact ? 224 : 290, Math.min(bottom + 16, size.y - top - markerSize)),

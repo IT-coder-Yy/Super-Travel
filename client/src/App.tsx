@@ -8,7 +8,7 @@ import { HomeBookingReminders, returnToHomeBooking } from './components/HomeBook
 import type { HomeBooking, PreferenceChoice } from './types'
 import { BookingDraftPreview } from './components/BookingDifference'
 import { Photo, PHOTO, PHOTO_TWO } from './components/Photo'
-import { PlacePhotos } from './components/PlacePhotos'
+import { PlacePhotos, useTripPhotos } from './components/PlacePhotos'
 import { useAppUpdate } from './hooks/useAppUpdate'
 import { useActivityDrag } from './hooks/useActivityDrag'
 import { Activity as ReactActivity, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -174,6 +174,16 @@ export default function App() {
   const selectedActivity = visibleActivities.find(item => item.id === selected) ?? visibleActivities[0] ?? null
   const selectedIndex = visibleActivities.findIndex(item => item.id === selectedActivity?.id)
   const visitDay = selectedActivity && days.find(item => item.activities.includes(selectedActivity))
+  // “全部”在地图上可选别天的地点，列表仍只展示一天。
+  const photoFor = useTripPhotos(current?.id, trip?.destination, !day || replay === 'playing' ? [] :
+    selectedActivity && visitDay !== day ? [...day.activities, selectedActivity] : day.activities)
+  function thumbnail(activity: Activity, className?: string) {
+    const { result } = photoFor(activity.place)
+    if (!result || typeof result === 'string') return null
+    const { photo, src } = result
+    return <img className={className} src={src} alt={photo.caption}
+      title={`${photo.author} · ${photo.license} · 在详情中查看照片出处`} />
+  }
   const { agent } = workspace
   const agentWorking = !!workspace.agentPending || ['running', 'replanning'].includes(agent?.status ?? '')
   // 普通回复或追问会保留上个任务，只有当前任务的回执才展示采用结果。
@@ -1169,7 +1179,7 @@ export default function App() {
             {trip && day.day > 1 && <LodgingLeg trip={trip} day={day} direction="departure" />}
             {day.activities.length === 0 && <div className="empty-day"><CalendarDays size={24} /><h3>自由安排</h3><p>这一天还没有活动，可以继续添加想去的地点。</p><button className="secondary-button" onClick={startEdit} disabled={agentWorking || applying || !!locating}>新增当天活动</button></div>}{day.activities.map((activity, index) => <div className="activity-entry" key={activity.id}><button className={`activity ${selectedActivity?.id === activity.id ? 'selected' : ''}`} onClick={() => narrow ? openDetail(activity.id, 'trip') : selectPlace(activity.id)}><span className="step-number">{index + 1}</span><span className="activity-copy"><span className="activity-heading"><time>{activity.time}</time><strong>{activity.title}</strong></span><span className="activity-duration"><Clock3 size={13} />{activity.duration}</span><span className="activity-description">{activity.description}</span>
             {ticketsFor(activity).map(item => <span key={item.id} className="activity-booking">{hasDraft ? '草稿待办' : '订票待办'} · {item.name} · {reminderLabel(item, day, trip?.departureDate)}</span>)}
-            {trip && <><span className="activity-cost">{activity.cost ? `${formatCost(activity.cost.amountFen)} · 用户填写` : '活动费用未知'}</span></>}{trip && !activity.place && <span className="location-pending">地点已改，等待重新定位</span>}</span>{isExample && <Photo className={`activity-thumb thumb-${index}`} src={index === 1 ? PHOTO_TWO : PHOTO} />}</button>
+            {trip && <><span className="activity-cost">{activity.cost ? `${formatCost(activity.cost.amountFen)} · 用户填写` : '活动费用未知'}</span></>}{trip && !activity.place && <span className="location-pending">地点已改，等待重新定位</span>}</span>{isExample ? <Photo className={`activity-thumb thumb-${index}`} src={index === 1 ? PHOTO_TWO : PHOTO} /> : thumbnail(activity, 'activity-thumb')}</button>
             {trip && activity.place && <button className="text-button guide-trigger" aria-label={`查看${activity.title}的预约攻略与实景`} onClick={() => openDetail(activity.id, 'trip')}>预约攻略与实景 <ChevronRight size={14} /></button>}
             {trip && <TripLeg previous={day.activities[index - 1]} activity={activity} mode={trip.transportMode ?? 'walking'} />}</div>)}
             {trip && day.day <= nights && (day.activities.length > 0 || day.day === 1) && <LodgingLeg trip={trip} day={day} direction="return" />}
@@ -1191,7 +1201,7 @@ export default function App() {
             {chatDraft.lastAccessRevision && !agentWorking && !sending && <small>补答如需附带无障碍需求，请在本条偏好中重新勾选。</small>}
           </div>
         </section>
-        {selectedActivity && <section className={`place-card ${isExample ? '' : 'place-card--real'}`} aria-label="选中地点"><div className="place-photo">{isExample && <Photo />}<button className={`favorite-button ${workspace.favorites.includes(selectedActivity.id) ? 'is-favorite' : ''}`} aria-label={workspace.favorites.includes(selectedActivity.id) ? '取消收藏地点' : '收藏地点'} aria-pressed={workspace.favorites.includes(selectedActivity.id)} onClick={() => favorite(selectedActivity.id)}><Heart size={24} /></button></div><div className="place-content"><h2>{selectedActivity.title}</h2><p>{selectedActivity.place?.address || selectedActivity.description}</p><div className="place-footer"><span className="place-chip"><MapPin size={12} />第 {Math.max(selectedIndex + 1, 1)} 站</span><button onClick={() => openDetail(selectedActivity.id, 'map')}>查看详情 <ArrowRight size={15} /></button></div></div></section>}
+        {selectedActivity && <section className={`place-card ${isExample ? '' : 'place-card--real'}`} aria-label="选中地点"><div className="place-photo">{isExample ? <Photo /> : thumbnail(selectedActivity)}<button className={`favorite-button ${workspace.favorites.includes(selectedActivity.id) ? 'is-favorite' : ''}`} aria-label={workspace.favorites.includes(selectedActivity.id) ? '取消收藏地点' : '收藏地点'} aria-pressed={workspace.favorites.includes(selectedActivity.id)} onClick={() => favorite(selectedActivity.id)}><Heart size={24} /></button></div><div className="place-content"><h2>{selectedActivity.title}</h2><p>{selectedActivity.place?.address || selectedActivity.description}</p><div className="place-footer"><span className="place-chip"><MapPin size={12} />第 {Math.max(selectedIndex + 1, 1)} 站</span><button onClick={() => openDetail(selectedActivity.id, 'map')}>查看详情 <ArrowRight size={15} /></button></div></div></section>}
         <div className="map-footer"><span className="storage-indicator" title={connectionError || dataDir}><span className={`connection-dot ${ready ? 'online' : ''}`} />{loading ? '正在连接本地服务' : ready ? saving ? '正在保存到本机' : dirty ? '有未保存修改' : workspace.agent?.persisted === false ? '部分任务进度未保存' : current ? '已保存到本机' : '本地服务已连接' : '本地服务未连接'}{!ready && !loading && <button onClick={() => setPanel('settings')}>查看</button>}</span><span className="map-disclaimer" aria-live="polite"><Navigation size={11} />{exampleMap ? '概念预览 · 示意地图与示例行程，非实时数据' : showTrip ? visibleActivities.length ? '地点已查询 · 时间为建议，开放与预约请另行确认' : '当天自由安排' : !day ? '选择行程后，在地图上查看地点' : position ? '我的位置' : '北京 · 默认视角'}</span></div>
       </main>
     </div>
@@ -1209,7 +1219,9 @@ export default function App() {
         {recoverySection}
         <section><h3>客户端更新 <span className="version">v{version}</span></h3><p>发现新版本后由你确认下载，校验通过并保存当前内容后重启更新。</p><button className="secondary-button" onClick={() => void checkUpdate()} disabled={checking || installing || !!recovering}>{checking ? <LoaderCircle size={16} className="spin" /> : <RotateCcw size={16} />}{checking ? '正在检查' : '检查更新'}</button>{update && <div className="update-result">{!update.configured ? <p>更新源尚未配置。发布仓库与签名配置完成后即可检查新版本。</p> : update.version ? <><strong>发现新版本 v{update.version}</strong><p className="release-notes">{update.body || '此版本没有附加更新说明。'}</p><button className="primary-button" onClick={() => void runUpdate()} disabled={installing || !ready || !!recovering || profilePending}>{installing ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />}{installing ? updatePhase === 'installing' ? '校验完成，正在安装并重启…' : progress === null ? '正在下载并校验…' : `下载中 ${Math.round(progress)}%` : '保存并更新'}</button>{installing && <button className="text-button" disabled={updatePhase === 'installing'} onClick={() => void cancelUpdate().catch(error => notify(describeError(error), true))}>取消下载</button>}</> : <p>当前已是最新版本。</p>}</div>}</section>
         <ModelSettings disabled={!!recovering || installing || sending} />
-        <details className="attributions"><summary>照片与界面说明</summary><p>西湖照片来自 Wikimedia Commons：DXR（桥畔日落）与 Tyler Valentine（西湖暮色），CC BY-SA 4.0。以裁切方式展示，不能视为特定活动的现场照片。</p><a href="https://commons.wikimedia.org/wiki/File:Sunset_over_the_Zigzag_Bridge,_West_Lake,_Hangzhou_20090909_1.jpg" target="_blank" rel="noreferrer">桥畔日落来源</a><a href="https://commons.wikimedia.org/wiki/File:West_lake_twilight.jpg" target="_blank" rel="noreferrer">西湖暮色来源</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a><p>界面沿用 SuperTravel-Agent README 预览风格。地图使用 OpenStreetMap 底图。启动时请求一次设备定位，仅用于显示地图，未获定位时默认显示北京。底图服务会收到可见区域的图块请求，位置不会写入行程或发送给模型。选择示例行程可查看示意地图。地点连线仅表示访问顺序，不是导航路线。</p></details>
+        <details className="attributions"><summary>照片与界面说明</summary>
+          <p>行程会自动配图。查找新图时，Wikimedia 会收到城市和地点全名。坐标只在本机核对。列表和地点卡片会裁切照片，详情中可查看完整缩略图、作者和许可。</p>
+          <p>西湖照片来自 Wikimedia Commons：DXR（桥畔日落）与 Tyler Valentine（西湖暮色），CC BY-SA 4.0。以裁切方式展示，不能视为特定活动的现场照片。</p><a href="https://commons.wikimedia.org/wiki/File:Sunset_over_the_Zigzag_Bridge,_West_Lake,_Hangzhou_20090909_1.jpg" target="_blank" rel="noreferrer">桥畔日落来源</a><a href="https://commons.wikimedia.org/wiki/File:West_lake_twilight.jpg" target="_blank" rel="noreferrer">西湖暮色来源</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a><p>界面沿用 SuperTravel-Agent README 预览风格。地图使用 OpenStreetMap 底图。启动时请求一次设备定位，仅用于显示地图，未获定位时默认显示北京。底图服务会收到可见区域的图块请求，位置不会写入行程或发送给模型。选择示例行程可查看示意地图。地点连线仅表示访问顺序，不是导航路线。</p></details>
       </div>
     </Dialog>}
     {profileClose && <Dialog title="旅行画像尚未保存" onClose={() => finishProfileClose(false)}>
@@ -1319,7 +1331,7 @@ export default function App() {
       {trip && !isLocated(selectedActivity) && <p className="muted-note">此活动暂无可用坐标，地图无法标记。可在编辑行程中重新定位。</p>}
       {trip && selectedActivity.place && visitDay && <>
         <PlacePhotos key={JSON.stringify([current?.id, hasDraft, visitDay.day, selectedActivity.id, trip.destination, selectedActivity.place])}
-          city={trip.destination} place={selectedActivity.place} />
+          city={trip.destination} place={selectedActivity.place} {...photoFor(selectedActivity.place)} />
         <BookingGuide city={trip.destination} activity={selectedActivity} date={visitDate(visitDay.day, trip.departureDate) || undefined}
           saved={(workspace.draftBookingGuides ?? workspace.bookingGuides)?.[selectedActivity.id]}
           disabled={!ready || agentWorking || sending || applying || !!locating || hasInvalidInput || needsReload}

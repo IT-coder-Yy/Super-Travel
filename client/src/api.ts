@@ -1,6 +1,6 @@
 import { getBackendConnection } from './desktop'
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import type { BookingAction, BookingDraftChange, BookingReminder, BookingReminderList, GuideResult, HomeBookingList, LodgingEdit, PhotoPlace, PlacePhoto, PreferenceChoice } from './types'
+import type { BookingAction, BookingDraftChange, BookingReminder, BookingReminderList, GuideResult, HomeBookingList, LodgingEdit, PhotoPlace, Place, PlacePhoto, PreferenceChoice } from './types'
 import type { ActivityDeletePreview, ActivityMove, CandidatePlaceSelection, CandidateSlots, Conversation, ConversationSummary, DayRoutePreview, PlaceCategory, PlaceSearchResult, PlaceSelection, RecoveryOption, TravelPreferences, TravelPreferencesResponse, TripExportFormat, TripExportSnapshot, TripRoute, TripRouteOptions, WorkspaceData } from './types'
 
 export class ApiError extends Error {
@@ -25,12 +25,32 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const listConversations = () => request<ConversationSummary[]>('/conversations')
-export const queryPlacePhotos = (place: PhotoPlace, signal: AbortSignal) => request<PlacePhoto[]>('/place-photos/query',
-  { method: 'POST', body: JSON.stringify(place), signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
-export const previewPlacePhoto = (place: PhotoPlace, digest: string, signal: AbortSignal) => request<string>('/place-photos/preview',
-  { method: 'POST', body: JSON.stringify({ ...place, digest }), signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
-export const queryBookingGuides = (body: string, signal: AbortSignal) => request<{ results: GuideResult[] }>(
-  '/booking-guides/query', { method: 'POST', body, signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
+// Older system WebViews lack AbortSignal.any. Keep both cancellation and the deadline.
+async function postWithTimeout<T>(path: string, body: string, signal: AbortSignal) {
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  if (signal.aborted) cancel()
+  signal.addEventListener('abort', cancel)
+  const timer = setTimeout(cancel, 15_000)
+  try {
+    return await request<T>(path, { method: 'POST', body, signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', cancel)
+  }
+}
+export const queryPlacePhotos = (place: PhotoPlace, signal: AbortSignal) =>
+  postWithTimeout<PlacePhoto[]>('/place-photos/query', JSON.stringify(place), signal)
+export const previewPlacePhoto = (place: PhotoPlace, digest: string, signal: AbortSignal) =>
+  postWithTimeout<string>('/place-photos/preview', JSON.stringify({ ...place, digest }), signal)
+export type OnlinePhoto = Omit<PlacePhoto, 'checked_on'> & { retrieved_on: string }
+export function searchPlacePhoto(city: string, place: Place, signal: AbortSignal) {
+  const { provider, id: place_id, name, latitude, longitude, coordinateSystem } = place
+  return postWithTimeout<{ photo: PlacePhoto | OnlinePhoto; src: string } | null>('/place-photos/search',
+    JSON.stringify({ city, provider, place_id, name, latitude, longitude, coordinateSystem }), signal)
+}
+export const queryBookingGuides = (body: string, signal: AbortSignal) =>
+  postWithTimeout<{ results: GuideResult[] }>('/booking-guides/query', body, signal)
 export const readBookingReminders = (id: string, signal?: AbortSignal) => request<BookingReminderList>(
   `/conversations/${encodeURIComponent(id)}/trip/bookings`, { signal: signal && AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
 export const readHomeBookings = (signal: AbortSignal) => request<HomeBookingList>('/conversations/booking-reminders',
