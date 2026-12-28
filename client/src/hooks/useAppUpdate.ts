@@ -1,12 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
-import { checkForUpdate, installUpdate, type UpdateCheck, type UpdatePhase } from '../desktop'
+import { cancelUpdate, checkForUpdate, installUpdate, type UpdateCheck, type UpdatePhase } from '../desktop'
 
-let startupUpdateCheck: Promise<UpdateCheck> | null = null
-const describeError = (error: unknown) => error instanceof Error ? error.message : '操作没有完成，请重试。'
+type UpdateFeedback = { role: 'alert' | 'status'; message: string }
+const updateReason = (error: unknown) => error instanceof Error ? error.message : String(error)
 
-export function useAppUpdate(persist: () => Promise<void>, notify: (message: string, error?: boolean) => void) {
+// 启动检查未结束时，手动检查复用同一请求，避免桌面端拒绝并发检查。
+let pendingCheck: Promise<UpdateCheck> | null = null
+function requestUpdateCheck() {
+  return pendingCheck ??= checkForUpdate().finally(() => { pendingCheck = null })
+}
+
+export function useAppUpdate(persist: () => Promise<void>) {
   const [update, setUpdate] = useState<UpdateCheck | null>(null)
+  const [updateFeedback, setUpdateFeedback] = useState<UpdateFeedback | null>(null)
   const [checking, setChecking] = useState(false)
   const [installing, setInstalling] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
@@ -15,19 +22,54 @@ export function useAppUpdate(persist: () => Promise<void>, notify: (message: str
   useEffect(() => {
     if (!isTauri()) return
     let disposed = false
-    startupUpdateCheck ??= checkForUpdate()
-    void startupUpdateCheck.then(result => { if (!disposed) setUpdate(result) }).catch(() => undefined)
+    void requestUpdateCheck().then(result => { if (!disposed) setUpdate(result) }).catch(() => undefined)
     return () => { disposed = true }
   }, [])
 
+  const clearUpdateFeedback = useCallback(() => setUpdateFeedback(null), [])
+  function showError(message: string) { setUpdateFeedback({ role: 'alert', message }) }
+
   async function checkUpdate() {
-    setChecking(true); setUpdate(null)
-    try { setUpdate(await checkForUpdate()) } catch (error) { notify(describeError(error), true) }
-    finally { setChecking(false) }
+    clearUpdateFeedback()
+    setChecking(true)
+    setUpdate(null)
+    try {
+      setUpdate(await requestUpdateCheck())
+    } catch (error) {
+      // 原生错误可能带有更新源地址，只展示可操作的提示。
+      showError(updateReason(error).startsWith('更新配置无效') ? '更新配置无效，请联系维护者。' : '暂时无法检查更新，请检查网络连接后重试。')
+    } finally {
+      setChecking(false)
+    }
   }
+
   async function runUpdate() {
-    setInstalling(true); setProgress(null); setUpdatePhase('downloading')
-    try { await persist(); await installUpdate((percent, phase) => { setProgress(percent); setUpdatePhase(phase) }) } catch (error) { notify(describeError(error), true); setInstalling(false) }
+    clearUpdateFeedback()
+    setInstalling(true)
+    setProgress(null)
+    setUpdatePhase('downloading')
+    try {
+      await persist()
+    } catch {
+      showError('当前内容未能保存，已停止更新。请先保存行程后重试。')
+      setInstalling(false)
+      return
+    }
+    try {
+      await installUpdate((percent, phase) => { setProgress(percent); setUpdatePhase(phase) })
+    } catch (error) {
+      const reason = updateReason(error)
+      if (reason === '下载已取消') setUpdateFeedback({ role: 'status', message: '下载已取消。' })
+      else if (reason.startsWith('更新安装失败')) showError('更新安装失败，请重新启动客户端后重试。')
+      else showError('更新包下载或校验失败，当前版本保持不变。请稍后重试。')
+      setInstalling(false)
+    }
   }
-  return { update, checking, installing, progress, updatePhase, checkUpdate, runUpdate }
+
+  async function cancelDownload() {
+    try { await cancelUpdate() }
+    catch { showError('未能取消下载，请查看当前更新进度。') }
+  }
+
+  return { update, checking, installing, progress, updatePhase, updateFeedback, clearUpdateFeedback, checkUpdate, runUpdate, cancelDownload }
 }

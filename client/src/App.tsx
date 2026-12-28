@@ -14,7 +14,7 @@ import { useActivityDrag } from './hooks/useActivityDrag'
 import { Activity as ReactActivity, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, Check, CirclePlay, ChevronRight, Clock3, Download, FolderOpen, BookmarkPlus, GripVertical, Heart, History, Image as ImageIcon, Layers, Lightbulb, LoaderCircle, LocateFixed, Map, MapPin, MapPinned, MessageCircle, Minus, Navigation, Pencil, Plus, RotateCcw, Save, Send, Settings, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react'
 import { ApiError, exportTrip, addTripCandidate, deleteTripCandidate, discardTripDraft, insertTripCandidate, parkTripActivity, applyTripDraft, cancelAgent, createConversation, deleteTripActivity, listConversations, moveTripActivity, readConversation, resolveTripPlace, restorePreviousTrip, selectDayRoute, selectTripPlace, selectTripRoute, setTripLodging, setTripLegTransport, setTripTransport, sendAgentMessage } from './api'
-import { cancelUpdate, chooseDataDirectory, getAppVersion, onBeforeClose } from './desktop'
+import { chooseDataDirectory, getAppVersion, onBeforeClose } from './desktop'
 import { MapCanvas } from './components/MapCanvas'
 import { isLocated, RealMap, useMapLocation } from './components/RealMap'
 import { TripLeg } from './components/TripLeg'
@@ -152,7 +152,16 @@ export default function App() {
   const [openingHome, setOpeningHome] = useState<{ ticket: HomeBooking; confirm: boolean } | null>(null)
   const [newTitle, setNewTitle] = useState('我的新旅程')
   const [creating, setCreating] = useState(false)
-  const { update, checking, installing, progress, updatePhase, checkUpdate, runUpdate } = useAppUpdate(persist, notify)
+  const {
+    update, checking, installing, progress, updatePhase, updateFeedback,
+    clearUpdateFeedback, checkUpdate, runUpdate, cancelDownload,
+  } = useAppUpdate(persist)
+  const updateFeedbackRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (!updateFeedback) return
+    if (panel === 'settings') updateFeedbackRef.current?.scrollIntoView({ block: 'nearest' })
+    else clearUpdateFeedback()
+  }, [panel, updateFeedback, clearUpdateFeedback])
   const chatEnd = useRef<HTMLDivElement>(null)
   const hasDraft = hasTripDraft(workspace)
   const canExport = !!workspace.trip && workspace.days.length > 0
@@ -1217,7 +1226,28 @@ export default function App() {
         <section><h3>本地数据</h3><p>会话和行程以 JSON 文件保存在本机，应用升级不会替换这些文件。</p><div className="path-field"><FolderOpen size={17} /><span>{dataDir}</span></div><div className="button-row"><button className="secondary-button" onClick={() => void selectDataDirectory()} disabled={!ready || saving || !!recovering}>选择数据目录</button><button className="text-button" onClick={() => void connect()} disabled={loading || !!recovering}>{loading ? '连接中…' : '重新连接服务'}</button></div>{connectionError && <p className="inline-error">{connectionError}</p>}</section>
         <TravelPreferences disabled={!!recovering || installing} onStateChange={setProfileState} onRevision={syncProfileRevision} />
         {recoverySection}
-        <section><h3>客户端更新 <span className="version">v{version}</span></h3><p>发现新版本后由你确认下载，校验通过并保存当前内容后重启更新。</p><button className="secondary-button" onClick={() => void checkUpdate()} disabled={checking || installing || !!recovering}>{checking ? <LoaderCircle size={16} className="spin" /> : <RotateCcw size={16} />}{checking ? '正在检查' : '检查更新'}</button>{update && <div className="update-result">{!update.configured ? <p>更新源尚未配置。发布仓库与签名配置完成后即可检查新版本。</p> : update.version ? <><strong>发现新版本 v{update.version}</strong><p className="release-notes">{update.body || '此版本没有附加更新说明。'}</p><button className="primary-button" onClick={() => void runUpdate()} disabled={installing || !ready || !!recovering || profilePending}>{installing ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />}{installing ? updatePhase === 'installing' ? '校验完成，正在安装并重启…' : progress === null ? '正在下载并校验…' : `下载中 ${Math.round(progress)}%` : '保存并更新'}</button>{installing && <button className="text-button" disabled={updatePhase === 'installing'} onClick={() => void cancelUpdate().catch(error => notify(describeError(error), true))}>取消下载</button>}</> : <p>当前已是最新版本。</p>}</div>}</section>
+        <section>
+          <h3>客户端更新 <span className="version">v{version}</span></h3>
+          <p>发现新版本后由你确认下载，校验通过并保存当前内容后重启更新。</p>
+          <button className="secondary-button" onClick={() => void checkUpdate()} disabled={checking || installing || !!recovering}>
+            {checking ? <LoaderCircle size={16} className="spin" /> : <RotateCcw size={16} />}
+            {checking ? '正在检查' : '检查更新'}
+          </button>
+          {update && <div className="update-result">
+            {!update.configured ? <p>更新源尚未配置。发布仓库与签名配置完成后即可检查新版本。</p> : update.version ? <>
+              <strong>发现新版本 v{update.version}</strong>
+              <p className="release-notes">{update.body || '此版本没有附加更新说明。'}</p>
+              <button className="primary-button" onClick={() => void runUpdate()} disabled={installing || !ready || !!recovering || profilePending}>
+                {installing ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />}
+                {installing ? updatePhase === 'installing' ? '校验完成，正在安装并重启…' : progress === null ? '正在下载并校验…' : `下载中 ${Math.round(progress)}%` : '保存并更新'}
+              </button>
+              {installing && <button className="text-button" disabled={updatePhase === 'installing'} onClick={() => void cancelDownload()}>取消下载</button>}
+            </> : <p>当前已是最新版本。</p>}
+          </div>}
+          {updateFeedback && <p ref={updateFeedbackRef} role={updateFeedback.role} className={`update-feedback ${updateFeedback.role === 'alert' ? 'inline-error' : 'muted-note'}`}>
+            {updateFeedback.message}
+          </p>}
+        </section>
         <ModelSettings disabled={!!recovering || installing || sending} />
         <details className="attributions"><summary>照片与界面说明</summary>
           <p>行程会自动配图。查找新图时，Wikimedia 会收到城市和地点全名。坐标只在本机核对。列表和地点卡片会裁切照片，详情中可查看完整缩略图、作者和许可。</p>
