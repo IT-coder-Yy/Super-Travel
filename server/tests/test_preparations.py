@@ -12,6 +12,7 @@ from supertravel_server.app import create_app
 from supertravel_server.bookings import booking_now
 from .test_booking_actions import ticket
 from .test_candidates import insert, slots
+from .test_place_selection import SearchTools, select, token
 from .test_trip_api import AUTH, app, create, save
 from .test_trip_mutations import document, move, post, read
 from .test_trip_routes import RouteMaps
@@ -149,6 +150,74 @@ def test_parked_deleted_and_reassigned_tasks_do_not_create_false_reminders(app):
         assert reminders(client)[item["id"]][1]["scope"].startswith("第 2 天")
 
 
+def test_replacing_a_place_preserves_tasks_for_reassignment_and_history(app):
+    app.dependency_overrides[booking_now] = lambda: datetime.fromisoformat("2028-02-28T12:00:00Z")
+    app.state.agents.tools = SearchTools()
+    with TestClient(app) as client:
+        old = document(client, change=lambda data: data["trip"].update(departureDate="2028-02-29"))
+        item = task("取原地点专属票", activityId="b", reminder={"enabled": True, "amount": 1, "unit": "hours"})
+        items = [item, task("带水", activityId="b", completed=True), task(activityId="d"), task(day=1)]
+        initial = stage(client, old, items, draftBookingActions=[ticket("b")]).raise_for_status().json()
+        saved = post(client, initial, "apply").raise_for_status().json()
+        assert reminders(client)[item["id"]][1]["dueTime"] == "2028-02-29 10:00"
+        editing = save(client, saved, {**saved["data"], "draft": saved["data"]["days"]}).raise_for_status().json()
+        changed = select(client, editing, token(client, editing), activity_id="b", time="11:30").raise_for_status().json()
+        data = changed["data"]
+        assert data["preparations"] == items and data["bookingActions"] == saved["data"]["bookingActions"]
+        assert data["draft"][0]["activities"][1]["id"] == "b" and data["favorites"] == saved["data"]["favorites"]
+        pending = deepcopy(items)
+        for entry in pending[:2]:
+            del entry["activityId"]
+            entry["replacedPlace"] = "固定地点b"
+        assert data["draftPreparations"] == pending
+        assert reminders(client)[item["id"]][1]["dueTime"] == "2028-02-29 10:00"
+        applied = post(client, changed, "apply").raise_for_status().json()
+        assert item["id"] not in reminders(client) and applied["data"]["preparations"] == pending
+        restored = post(client, applied, "restore").raise_for_status().json()
+        assert restored["data"]["preparations"] == items
+        assert reminders(client)[item["id"]][1]["scope"] == "第 1 天 · 固定地点b"
+
+
+def test_same_place_keeps_pending_tasks_and_discard_restores_original_link(app):
+    app.state.agents.tools = SearchTools()
+    app.state.agents.tools.rows[0].update(uid="fixturepoi")
+    with TestClient(app) as client:
+        item = task(activityId="fixture-stop")
+        stored = stage(client, create(client), [item]).raise_for_status().json()
+        saved = post(client, stored, "apply").raise_for_status().json()
+        updated = [{**item, "completed": True}]
+        draft = stage(client, saved, updated).raise_for_status().json()
+        same = select(client, draft, token(client, draft), activity_id="fixture-stop").raise_for_status().json()
+        assert same["data"]["draftPreparations"] == updated
+        # Both results are named 同名公园, only the second has a different provider ID.
+        changed = select(client, same, token(client, same, 1), activity_id="fixture-stop").raise_for_status().json()
+        detached = changed["data"]["draftPreparations"][0]
+        assert detached["completed"] and detached["replacedPlace"] == "同名公园" and "activityId" not in detached
+        discarded = post(client, changed, "discard").raise_for_status().json()["data"]
+        assert "draftPreparations" not in discarded and discarded["preparations"] == [item]
+
+
+@pytest.mark.parametrize("place_id", ["fixturepoi", "different"])
+def test_relocation_checks_place_identity_instead_of_title(app, place_id):
+    app.state.agents.tools = SearchTools()
+    app.state.agents.tools.rows[0].update(uid=place_id, name="新的地点名称")
+    with TestClient(app) as client:
+        old = create(client)
+        item = task(activityId="fixture-stop")
+        days = deepcopy(old["data"]["days"])
+        days[0]["activities"][0].update(title="新的地点名称", place=None)
+        edited = stage(client, old, [item], draft=days).raise_for_status().json()
+        assert edited["data"]["draftPreparations"] == [item]
+        located = client.post(f"/api/conversations/{old['id']}/resolve-place", headers=AUTH, json={
+            "expected_revision": edited["revision"], "activity_id": item["activityId"], "query": "新的地点名称",
+        }).raise_for_status().json()
+        current = located["data"]["draftPreparations"][0]
+        if place_id == "fixturepoi":
+            assert current == item
+        else:
+            assert current["replacedPlace"] == "固定测试公园" and "activityId" not in current
+
+
 def test_normalized_draft_can_be_retried_but_cannot_rewrite_its_history(app):
     with TestClient(app) as client:
         old = document(client, draft=False)
@@ -168,7 +237,7 @@ def test_normalized_draft_can_be_retried_but_cannot_rewrite_its_history(app):
 
 @pytest.mark.parametrize("change", [
     {"name": "  "}, {"name": "x" * 2001}, {"id": "wrong"}, {"day": 0}, {"day": 3}, {"day": True},
-    {"activityId": "unknown"}, {"day": 1, "activityId": "a"}, {"extra": 123}, {"completed": 0},
+    {"activityId": "unknown"}, {"day": 1, "activityId": "a"}, {"replacedPlace": "伪造地点"}, {"extra": 123}, {"completed": 0},
     {"reminder": {"enabled": True, "amount": 1, "unit": "hours"}},
     {"day": 1, "reminder": {"enabled": True, "amount": 1, "unit": "days", "time": "25:00"}},
 ])
