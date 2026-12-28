@@ -237,7 +237,8 @@ class GuideSession:
                         raise GuideConflict(f"{venue.name}与指定馆区不符，请核对地点。")
                     continue
             else:
-                venue = self._choice(venue, "branch", options.get("branch", []), text, labels)
+                branches = set(options.get("branch", [])).union(row.get("other_branches", []))
+                venue = self._choice(venue, "branch", branches, text, labels)
             tickets = {v.ticket for v in queried if v.name in labels
                        and v.place_id in (None, venue.place_id) and v.visit_date in (None, venue.visit_date)
                        and v.branch in (None, venue.branch)}

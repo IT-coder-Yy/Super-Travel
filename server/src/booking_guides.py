@@ -197,7 +197,8 @@ def _lookup(guides, city, venue, today):
     if missing:
         options = {key: sorted({getattr(g, key) for g in candidates} - {None}) for key in missing}
         if "branch" in options:
-            options["branch"] = sorted(set(options["branch"]).union(*(g.other_branches for g in candidates)))
+            # Recognise a change of branch without suggesting an unavailable destination.
+            identity["other_branches"] = sorted({b for g in candidates for b in g.other_branches})
         return {"status": "ambiguous", **identity, "missing": missing, "options": options}
 
     visit = date.fromisoformat(venue.visit_date) if venue.visit_date else None

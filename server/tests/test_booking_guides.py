@@ -203,6 +203,10 @@ def test_natural_history_group_rules_do_not_cross_city_boundaries(reviewed_catal
                             {"name": "浙江自然博物院", "branch": "杭州馆"}, city="湖州")["results"]
     assert anji["branch"] == "安吉馆" and hangzhou["status"] == "not_found"
     assert "3 天" in anji["release"] and "4 天" in anji["special"] and "release_time" not in anji
+    for city, guide in (("杭州", natural), ("湖州", anji)):
+        assert "调休" in guide["scope"] and "特殊开放日" in guide["scope"]
+        options, = lookup({"name": "浙江自然博物院"}, city=city)["results"]
+        assert options["options"]["branch"] == [guide["branch"]]
 
 
 def test_hangzhou_guide_keeps_conditional_rules_separate_from_walk_ins(reviewed_catalog):
