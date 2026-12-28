@@ -18,7 +18,7 @@ from supertravel_server.candidates import (Candidate, active_candidates, as_cand
 from supertravel_server.day_routes import compare_day, confirm_day
 from supertravel_server.guide_planning import update_draft_guides
 from supertravel_server.mcp_client import ToolError
-from supertravel_server.preparations import guard_preparations
+from supertravel_server.preparations import detach_replaced_preparations, guard_preparations
 from supertravel_server.trips import (ActivityCost, IncomingRoute, IncomingTransportOverride, Lodging, Place, TransportMode,
                                       TripMeta, TripResearch, TripResult, TripTimingError, lodging_legs, lodging_stops,
                                       lodging_time, retain_lodging_routes, validate_result)
@@ -61,6 +61,7 @@ class SelectPlace(TripRevision):
     selection_id: str = Field(min_length=1, max_length=100)
     day: int = Field(ge=1, le=7)
     activity_id: str | None = Field(default=None, min_length=1, max_length=200)
+    inherit_preparations: bool = False
     restore_booking_id: str | None = Field(default=None, min_length=36, max_length=36)
     time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     duration_minutes: int = Field(ge=15, le=720)
@@ -286,6 +287,7 @@ def guard_trip_write(previous, proposed, error_type):
             if activity.get("incomingTransportOverride") and route and route["mode"] != leg_transport_mode(activity, None):
                 raise error_type(422, "route_unverified", "路线与本段指定的交通方式不符。")
     guard_booking_write(previous, proposed, error_type)
+    detach_replaced_preparations(previous, proposed)
     update_draft_guides(previous, proposed)
 
 
@@ -417,10 +419,12 @@ def trip_router(agents, store, error_type):
             raise error_type(422, "candidate_destination", "该候选属于其他目的地，不能排入当前行程；候选仍保留。")
         return candidate
 
-    def save_draft(identifier, revision, days, meta, **changes):
+    def save_draft(identifier, revision, days, meta, *, inherit_preparations=False, **changes):
         def update(current):
             previous = current.copy()
             current.update(draft=days, draftTrip=retain_lodging_routes(meta, days, current["days"]), **changes)
+            if not inherit_preparations:
+                detach_replaced_preparations(previous, current)
             update_draft_guides(previous, current)
         return store.mutate(identifier, update, expected_revision=revision)
 
@@ -979,7 +983,7 @@ def trip_router(agents, store, error_type):
                 raise error_type(422, "trip_transfer_conflict", str(error)) from None
             except (ValueError, TypeError):
                 raise error_type(422, "trip_invalid", "草稿存在重叠时间或不完整活动，请调整后重试；原草稿已保留。") from None
-            saved = save_draft(identifier, payload.expected_revision, draft, meta)
+            saved = save_draft(identifier, payload.expected_revision, draft, meta, inherit_preparations=payload.inherit_preparations)
             selections.pop(identifier, None)
             return saved
 

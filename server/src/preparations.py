@@ -1,4 +1,6 @@
 """Versioned trip checklist. Activities keep their IDs when moved or parked."""
+from copy import deepcopy
+
 from pydantic import Field, model_validator
 
 from supertravel_server.bookings import ActionId, ReminderRule, ShortText
@@ -12,13 +14,14 @@ class Preparation(StrictModel):
     completed: bool
     day: int | None = Field(default=None, ge=1, le=7)
     activityId: ShortText | None = None
+    replacedPlace: ShortText | None = None
     reminder: ReminderRule | None = None
 
     @model_validator(mode="after")
     def check_scope(self):
-        if self.day and self.activityId:
+        if sum(value is not None for value in (self.day, self.activityId, self.replacedPlace)) > 1:
             raise ValueError("准备事项只能关联一种范围。")
-        if self.reminder and not self.activityId and not self.reminder.time:
+        if self.reminder and not (self.activityId or self.replacedPlace or self.reminder.time):
             raise ValueError("全程和单日提醒需要指定钟点。")
         return self
 
@@ -30,6 +33,25 @@ def validate_preparations(items):
     if len({entry.id for entry in entries}) != len(entries):
         raise ValueError("准备事项 ID 重复。")
     return entries
+
+
+def detach_replaced_preparations(previous, proposed):
+    items = proposed.get("draftPreparations", proposed.get("preparations", []))
+    if not items or proposed.get("draft") is None:
+        return
+    # Editing the title clears the draft location until the user locates it again.
+    before = {a["id"]: a["place"] for days in (previous["days"], previous.get("draft") or [])
+              for day in days for a in day["activities"] if a.get("place")}
+    before.update((item["id"], item["place"]) for item in active_candidates(previous))
+    replaced = {a["id"] for day in proposed["draft"] for a in day["activities"]
+                if a.get("place") and a["id"] in before and a["place"]["id"] != before[a["id"]]["id"]}
+    if not any(item.get("activityId") in replaced for item in items):
+        return
+    proposed["draftPreparations"] = deepcopy(items)
+    for item in proposed["draftPreparations"]:
+        if item.get("activityId") in replaced:
+            name = before[item.pop("activityId")].get("name")
+            item["replacedPlace"] = (name or "").strip()[:200] or "未命名地点"
 
 
 def guard_preparations(previous, proposed, error_type):
@@ -61,6 +83,8 @@ def guard_preparations(previous, proposed, error_type):
         known = {item["id"]: item for item in previous.get("draftPreparations", previous.get("preparations", []))}
         for item in entries:
             original = known.get(item.id, {})
+            if item.replacedPlace and item.replacedPlace != original.get("replacedPlace"):
+                raise ValueError("原地点不能自行填写。")
             # Deleted stops keep their tasks for reassignment. Never match by title or position.
             if item.activityId and item.activityId not in activities and item.activityId != original.get("activityId"):
                 raise ValueError("活动已移除。")

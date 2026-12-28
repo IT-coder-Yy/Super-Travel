@@ -262,7 +262,7 @@ def _preparation_rows(data, departure, now):
     numbers = {day["day"] for day in days}
     for item in data["preparations"]:
         rule = item.get("reminder")
-        if item["completed"] or not rule or not rule["enabled"]:
+        if item["completed"] or item.get("replacedPlace") or not rule or not rule["enabled"]:
             continue
         day, clock = item.get("day") or 1, rule.get("time")
         scope = f"第 {day} 天" if item.get("day") else "全程"
