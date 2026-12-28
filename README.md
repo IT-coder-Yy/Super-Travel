@@ -1,6 +1,8 @@
 # Super-Travel
 
-本地优先的旅行规划桌面客户端：**Tauri 2 + React + Python、本地 JSON 会话、双 Agent、三平台打包与签名更新**。[下载发行版](https://github.com/IT-coder-Yy/Super-Travel/releases/latest)。当前源码版本为 **0.1.5**，支持单日路线比较、整程和单段交通方式、公交方案选择，以及 Markdown/PDF 正式行程导出。
+SuperTravel 是一款旅行规划桌面应用，使用 Tauri 2、React 和 Python 构建。双 Agent 协作规划行程，会话以 JSON 保存在本机，支持三平台签名更新。当前源码版本为 **0.1.6**。[下载最新正式版](https://github.com/IT-coder-Yy/Super-Travel/releases/latest)。
+
+**从 0.1.5 升级**　请先保存修改并备份数据。原有会话、行程和未应用的草稿可继续使用。旧版的常用旅行偏好和备份会保留在原处，新旅行画像不会自动导入它们。请在「设置与更新」中重新填写需要沿用的预算、旅行节奏、饮食偏好和同行方式，启用后保存。
 
 界面按 [原项目 README 的 C1 Glacier White Preview](https://github.com/IT-coder-Yy/SuperTravel-Agent#preview) 重新实现。主分支支持真实地点行程生成、地图展示、草稿修改和本地保存；新会话从空白开始，旧示例会话仍明确标注。
 

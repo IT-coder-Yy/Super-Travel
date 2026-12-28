@@ -1,7 +1,7 @@
 """Exercise the real native updater against an isolated published old installation.
 
 The CI-only Rust example uses the locked updater plugin's public API. This is
-not old-client GUI automation: Windows covers the actual settings-button flow.
+separate from the public update flow in the old client's settings.
 macOS/Linux evidence covers old/new native startup, real verification/install,
 corrupt/interrupted download rejection, and byte-for-byte profile preservation.
 """
@@ -75,14 +75,32 @@ def make_profile(profile: Path) -> dict[Path, bytes]:
     conversations.mkdir(parents=True)
     config = (profile / "home/Library/Application Support" if sys.platform == "darwin" else profile / "config") / "com.supertravel.desktop/desktop.json"
     config.parent.mkdir(parents=True, exist_ok=True)
-    activity = {"id": "bridge", "title": "更新前的行程", "time": "09:30", "duration": "1 小时", "description": "升级保留的备注", "x": 1010, "y": 235}
-    day = {"day": 1, "title": "杭州", "subtitle": "升级保留测试", "activities": [activity]}
-    draft = {**day, "activities": [{**activity, "title": "尚未应用的草稿"}]}
-    conversation = {"id": "13cd4818-f20c-4f75-8e47-aa5ad295e260", "title": "原生升级保留测试", "revision": 2, "updated_at": "2026-10-26T00:00:00Z", "data": {
-        "schema": 1, "selectedDay": 1, "days": [day], "draft": [draft], "favorites": ["bridge"],
+    # v0.1.5 has no lodging, departure date, ticket reminders or new travel profile.
+    # One stop per day lets the upgraded client apply the draft without network calls.
+    def day(number, identifier, name):
+        place = {"id": f"amap:{identifier}", "name": name, "address": "杭州测试地点", "provider": "amap",
+                 "latitude": 30.25, "longitude": 120.15, "coordinateSystem": "wgs84"}
+        activity = {"id": identifier, "title": name, "time": "09:30", "duration": "约 60 分钟",
+                    "description": "升级保留的备注 🚆", "place": place, "x": 0, "y": 0,
+                    "cost": {"amountFen": 1250, "currency": "CNY", "source": "user"}}
+        return {"day": number, "title": "杭州", "subtitle": "升级保留测试", "activities": [activity]}
+
+    first = day(1, "bridge", "测试桥")
+    second = day(2, "park", "测试公园")
+    draft = {**first, "activities": [{**first["activities"][0], "time": "10:15"}]}
+    # An address-like test destination keeps the automatic photo lookup offline.
+    trip = {"destination": "杭州市测试路123号", "summary": "升级验证", "generatedAt": "2026-12-10T08:30:00Z", "transportMode": "walking"}
+    conversation = {"id": "13cd4818-f20c-4f75-8e47-aa5ad295e260", "title": "原生升级保留测试", "revision": 2, "updated_at": "2026-12-10T08:35:00Z", "data": {
+        "schema": 1, "selectedDay": 1, "trip": trip, "days": [first, second], "draft": [draft, second],
+        "candidates": [], "draftCandidates": [], "favorites": ["bridge"],
         "messages": [{"id": "before-update", "role": "user", "content": "升级后保留的旅行对话"}],
     }}
-    files = {config: {"dataDirectory": str(custom)}, conversations / f"{conversation['id']}.json": conversation}
+    legacy = {"schema": 1, "enabled": True, "budgetAmountFen": 300000, "pace": "relaxed",
+              "dietaryNotes": "旧偏好", "companionMode": "family"}
+    files = {config: {"dataDirectory": str(custom)}, conversations / f"{conversation['id']}.json": conversation,
+             custom / "tools.json": {"base_url": "http://127.0.0.1:18080"},
+             custom / "travel-preferences.json": legacy,
+             custom / "travel-preferences.json.previous": {**legacy, "enabled": False}}
     for path, value in files.items():
         path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
     return {path: path.read_bytes() for path in files}
