@@ -463,3 +463,14 @@ code,pre,kbd,samp{font-size-adjust:none;font-family:ui-monospace,SFMono-Regular,
   .workspace[data-view=map] .map-footer{display:none}
   .map-tools{max-height:calc(100% - 16px);overflow-y:auto}
 }
+
+/* 键盘覆盖页面时只使用屏幕上仍然可见的部分，保留原生缩放。 */
+@media(max-width:760px),(any-pointer:coarse){
+  .workspace .chat-composer input,.dialog :is(input:not([type=checkbox],[type=radio]),textarea,select){font-size:16px}
+  [data-keyboard] .app-shell{margin-top:var(--keyboard-top);min-height:0;height:var(--keyboard-height)}
+  [data-keyboard] .dialog[open]{top:var(--keyboard-top);bottom:auto;margin-block:8px;max-height:calc(var(--keyboard-height) - 16px)}
+  [data-keyboard] .dialog-header{padding-block:8px}
+  [data-keyboard] .workspace[data-view=chat]{scroll-padding-block:12px}
+  [data-keyboard] .home-bookings:has(~ .workspace[data-view=chat]),
+  [data-keyboard] .workspace[data-view=chat] .intro{display:none}
+}
