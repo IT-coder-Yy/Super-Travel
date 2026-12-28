@@ -11,6 +11,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from supertravel_server.mcp_client import ToolError
+from supertravel_server.rail import RailPlan
 from supertravel_server.search_tools import search_payload
 from supertravel_server.trip_routes import MODES, RouteSelectionExpired, TripLegError, leg_transport_mode, query_route, route_cache_key, route_contexts, route_fresh, route_matches, unknown_route
 
@@ -159,6 +160,7 @@ class TripMeta(StrictModel):
     transportMode: TransportMode | None = None
     departureDate: str | None = None
     lodging: Lodging | None = None
+    rail: RailPlan | None = None
 
     @field_validator("departureDate", mode="before")
     @classmethod
