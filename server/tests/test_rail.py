@@ -121,6 +121,19 @@ def test_partial_failure_does_not_invent_availability_or_block_return(app, railw
         assert draft["data"]["draftTrip"]["rail"]["outbound"] == []
 
 
+@pytest.mark.parametrize("seats,status", [("待核实", "unverified"), ("无", "sold_out"), ("有", "ready")])
+def test_availability_only_counts_trains_inside_the_selected_window(app, railway, seats, status):
+    rows, _ = railway
+    rows[("NJH", "HZH")] = [row("G110", "12:00", "13:30"), row("G111", "13:15", "14:45", seats=seats)]
+    rows[("HZH", "NJH")] = [row("G112", "12:00", "13:30", origin="HGH", destination="NKH", seats="待核实"),
+                            row("G113", "13:00", "14:30", origin="HGH", destination="NKH", seats="无")]
+    with TestClient(app) as client:
+        result = lookup(client, document(client), outbound_after="13:00", inbound_after="13:00")
+        assert result["outbound"]["status"] == status
+        assert [item["legs"][0]["number"] for item in result["outbound"]["options"]] == (["G111"] if status == "ready" else [])
+        assert result["inbound"] == {"status": "sold_out", "options": []}
+
+
 def test_later_return_preserves_only_the_same_origin_outbound_and_its_original_timestamp(app, railway, monkeypatch):
     class Later(datetime):
         @classmethod

@@ -144,7 +144,7 @@ def _fare(raw, seat):
         return value
 
 
-def _read_train(row, when, origin, destination, stations, now):
+def _read_train(row, when, origin, destination, stations, now, after="00:00"):
     fields = row.split("|")
     if (len(fields) < 33 or not _matches(origin, fields[6], stations)
             or not _matches(destination, fields[7], stations)):
@@ -158,6 +158,8 @@ def _read_train(row, when, origin, destination, stations, now):
         return "unverified", None
     if depart <= now:
         return "past", None
+    if fields[8] < after:
+        return "filtered", None
     if fields[11] != "Y":
         return "unverified", None
     for column, name, code in SEATS:
@@ -171,7 +173,7 @@ def _read_train(row, when, origin, destination, stations, now):
     return ("sold_out" if counts and counts <= {"无", "0", "候补"} else "unverified"), None
 
 
-async def _trains(client, path, when, origin, destination, stations, now):
+async def _trains(client, path, when, origin, destination, stations, now, after="00:00"):
     params = {"leftTicketDTO.train_date": when.isoformat(), "leftTicketDTO.from_station": origin,
               "leftTicketDTO.to_station": destination, "purpose_codes": "ADULT"}
     response = await client.get(f"{ROOT}/{path}", params=params, headers={"Referer": SOURCE, "Accept": "application/json"})
@@ -182,13 +184,13 @@ async def _trains(client, path, when, origin, destination, stations, now):
     statuses, trains = set(), {}
     for row in data["result"]:
         try:
-            status, leg = _read_train(row, when, origin, destination, stations, now)
+            status, leg = _read_train(row, when, origin, destination, stations, now, after)
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
             status, leg = "unverified", None
         statuses.add(status)
         if leg:
             trains[(leg.number, leg.fromStation, leg.toStation, leg.depart)] = leg
-    for status in ("ready", "unverified", "sold_out", "past"):
+    for status in ("ready", "unverified", "sold_out", "filtered", "past"):
         if status in statuses:
             return status, list(trains.values())
     return "empty", []
@@ -209,12 +211,9 @@ async def _direction(client, path, when, origin, destination, via, stations, sal
     if when.isoformat() not in sale_dates:
         return "outside_window", []
     try:
-        status, first = await _trains(client, path, when, origin, via or destination, stations, now)
+        status, first = await _trains(client, path, when, origin, via or destination, stations, now, after)
         if not first:
             return status, []
-        first = [leg for leg in first if leg.depart[-5:] >= after]
-        if not first:
-            return "filtered", []
         if via:
             status, second = await _trains(client, path, when, via, destination, stations, now)
             if not second:
