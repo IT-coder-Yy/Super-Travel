@@ -396,6 +396,12 @@ def test_fixed_visit_cannot_be_silently_moved_for_admission(catalog):
 
 
 @pytest.mark.parametrize("city,name,departure,time,request_text,reason", [
+    ("杭州", "雷峰塔", "2027-01-08", "10:00", "只去免预约景点", ""),
+    ("杭州", "浙江自然博物院杭州馆", "2027-01-09", "10:00", "只去免预约景点", "免预约"),
+    ("杭州", "浙江省博物馆之江馆区", "2027-01-08", "16:30", "参观浙博之江馆区", "16:30"),
+    ("成都", "成都永陵博物馆", "2027-01-08", "10:00", "只去免预约景点，去成都永陵博物馆普通散客", ""),
+    ("成都", "四川博物院", "2027-01-08", "16:00", "参观四川博物院", "16:00"),
+    ("成都", "成都自然博物馆", "2027-01-08", "16:00", "参观成都自然博物馆", ""),
     ("北京", "国博", None, "09:00", "不去博物馆", "博物馆"),
     ("北京", "国博", None, "09:00", "不去博物馆，去国博学生票", "博物馆"),
     ("北京", "故宫", None, "09:00", "只去不需要提前预约的景点", "免预约"),
@@ -428,7 +434,7 @@ def test_fixed_visit_cannot_be_silently_moved_for_admission(catalog):
     ("敦煌", "莫高窟", "2027-02-10", "16:30", "去莫高窟", "15:10"),
 ])
 def test_shipped_guide_constraints_at_submission(monkeypatch, city, name, departure, time, request_text, reason):
-    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
     days = existing_trip()["days"][:1]
     stop = days[0]["activities"][0]
     stop["title"] = stop["place"]["name"] = name
@@ -692,7 +698,7 @@ def test_explicit_branch_change_invalidates_only_the_wrong_day(monkeypatch, text
 
 @pytest.mark.parametrize("options", ["双峰馆区或龙井馆区", "龙井馆区或双峰馆区"])
 def test_unconfirmed_branches_do_not_depend_on_order(monkeypatch, options):
-    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
     days = existing_trip()["days"][:1]
     stop = days[0]["activities"][0]
     stop["title"] = stop["place"]["name"] = "中国茶叶博物馆"
