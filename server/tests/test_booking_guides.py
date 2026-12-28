@@ -239,16 +239,19 @@ def test_zhejiang_museum_matches_only_the_requested_branch(reviewed_catalog):
 
 
 def test_chengdu_tickets_and_admission_cutoffs_are_venue_specific(reviewed_catalog):
-    options, ordinary, school, sichuan, natural = lookup(
+    options, ordinary, school, sichuan, natural, group, other = lookup(
         {"name": "成都永陵博物馆"}, {"name": "成都永陵博物馆", "ticket": "普通散客"},
         {"name": "成都永陵博物馆", "ticket": "学生集体免费参观"}, {"name": "四川博物院"},
-        {"name": "成都自然博物馆（成都理工大学博物馆）"}, city="成都",
+        {"name": "成都自然博物馆（成都理工大学博物馆）"},
+        {"name": "成都自然博物馆", "ticket": "免费团队"}, {"name": "成都自然博物馆", "ticket": "团队"}, city="成都",
     )["results"]
     assert options["options"]["ticket"] == ["学生集体免费参观", "普通散客"]
     assert ordinary["requirement"] == "无需预约" and school["requirement"] == "必须预约"
     assert "release_days" not in school and "1 至 4 周" in school["release"]
     assert sichuan["admit_until"] == "16:00"
     assert "16:00 停止售票" in natural["admission"] and "admit_until" not in natural
+    assert natural["requirement"] == "无需预约" and group["requirement"] == "必须预约"
+    assert group["source_url"].startswith("https://www.cdmnh.com/") and other["requirement"] == "待核实"
 
 
 def test_only_explicit_release_offsets_support_reminders(reviewed_catalog):

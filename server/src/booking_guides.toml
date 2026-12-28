@@ -1,7 +1,7 @@
 # 仅收录已核对的官方来源域名。无 [guide.rule] 的场馆只标记“待核实”。
 source_hosts = [
   "www.hzzx.gov.cn", "www.teamuseum.cn", "www.gongshu.gov.cn", "www.lzmuseum.cn", "zmnh.cn", "www.hzrd.gov.cn",
-  "www.panda.org.cn", "www.cdmuseum.com", "www.jinshasitemuseum.com",
+  "www.panda.org.cn", "www.cdmuseum.com", "www.cdmnh.com", "www.jinshasitemuseum.com",
   "www.wuhouci.net.cn", "en.wuhouci.net.cn", "www.cddfct.cn", "www.djy517.com", "www.shlycmuseum.com",
   "www.visitbeijing.com.cn", "www.chnmuseum.cn", "tamgw.beijing.gov.cn", "www.bmy.com.cn",
   "www.sxhm.com", "www.shanghaimuseum.net", "www.szmuseum.com", "www.njmuseum.com",
@@ -562,14 +562,14 @@ review_by = 2027-03-28
 
 [[guide]]
 id = "cd-natural-history"
-version = 1
+version = 2
 city = "成都"
 name = "成都自然博物馆"
 aliases = ["成都自然博物馆（成都理工大学博物馆）", "成都自然博物馆(成都理工大学博物馆)"]
 default_ticket = "普通散客"
 
 [guide.rule]
-requirement = "部分需要"
+requirement = "无需预约"
 scope = "普通散客购票入馆，无需提前预约。免费团队须按馆方公告办理预约，活动另查。"
 channel = "散客可在线或现场购票，每日数量有限。免费团队请查馆方微信公众号。票务咨询 028-60828500，免费团队咨询 028-60828509。"
 admission = "准备本人身份证，刷证并安检入馆。通常周二至周日 09:00 至 17:00 开放，16:00 停止售票。周一闭馆，法定节假日除外。除年卡外，门票限当日使用一次。"
@@ -579,6 +579,25 @@ source_title = "成都博物馆 2026 年 9 月刊载的成都自然博物馆副�
 # 购票须知 https://www.cdmnh.com/?name=announcement&pagename=detail&id=979&colid=6&scolid=25
 # 入馆须知 https://www.cdmnh.com/?name=announcement&pagename=detail&id=980&colid=6&scolid=25
 source_url = "https://www.cdmuseum.com/xinwen/202609/4522.html"
+checked_on = 2026-12-28
+review_by = 2027-03-28
+
+[[guide]]
+id = "cd-natural-history-free-group"
+version = 1
+city = "成都"
+name = "成都自然博物馆"
+aliases = ["成都自然博物馆（成都理工大学博物馆）", "成都自然博物馆(成都理工大学博物馆)"]
+ticket = "免费团队"
+
+[guide.rule]
+requirement = "必须预约"
+scope = "仅适用于符合馆方条件的免费团队。"
+channel = "请按馆方微信公众号的免费团队预约参观公告办理。咨询电话 028-60828509。"
+admission = "办妥手续后到游客中心换取免费票。通常 09:00 开馆，周一闭馆，法定节假日除外。"
+admit_from = "09:00"
+source_title = "成都自然博物馆（成都理工大学博物馆）《购票须知》免票政策第十四项"
+source_url = "https://www.cdmnh.com/?name=announcement&pagename=detail&id=979&colid=6&scolid=25"
 checked_on = 2026-12-28
 review_by = 2027-03-28
 

@@ -188,6 +188,9 @@ def _lookup(guides, city, venue, today):
         if not tickets:
             return {"status": "not_found", **identity}
         candidates = tickets
+    elif defaults := {g.branch for g in candidates if not g.ticket and g.default_ticket}:
+        # An explicit default still applies when the same branch has a separate group ticket.
+        candidates = [g for g in candidates if not g.ticket or g.branch not in defaults]
     missing = []
     branches = {g.branch for g in candidates}
     if not venue.branch and (len(branches) > 1 or not (identified or qualified) and branches != {None}):
