@@ -16,7 +16,9 @@ _DAY = re.compile(r"第\s*([1-7一二三四五六七])\s*[天日]|(首日|次日
 _DAYS = re.compile(rf"(?:{_DAY.pattern})(?:\s*(?:和|与|及|以及|、)\s*(?:{_DAY.pattern}))*")
 _ACTION = r"(?:去|选择?|安排|考虑|看|玩|逛|参观)"
 _EXCLUDE = rf"(?:(?:不(?:想|要|打算)?|别)(?:给我)?(?:{_ACTION}|改[去用]|购买|买|用|订|预约)|不要|避开|排除)"
-_TICKET = re.compile(r"(?:学生|儿童|成人|老人|老年|团体|优待|优惠|普通日|研学联)票|普通散客")
+_GROUP = r"(?:(?:免费)?(?:团队|团体|旅行团队?)票?|组团)"
+_TICKET = re.compile(rf"(?:大?学生|儿童|成人|老人|老年|优待|优惠|普通日|研学联|年|免费)票"
+                     rf"|特展票?|年卡|普通散客|{_GROUP}")
 
 
 def _visit_date(departure, day):
@@ -188,12 +190,14 @@ class GuideSession:
         name = "(?:" + "|".join(map(re.escape, labels)) + ")"
         if field == "ticket" and venue.branch:
             name += rf"(?:[（(]?{re.escape(venue.branch)}[）)]?)?"
-        if field == "ticket" and re.search(rf"{name}，?[^，]*票(?:还是|或)[^，]*票", text):
+        kind = rf"(?:票|散客|个人|{_GROUP})"
+        alternatives = rf"{kind}(?:参观)?(?:还是|或)[^，]*{kind}"
+        if field == "ticket" and re.search(rf"{name}，?[^，]*{alternatives}|{alternatives}[^，]*{name}", text):
             raise GuideConflict(f"请确认{venue.name}要用的票种。")
         if current and _choice_excluded(text, name, field, current):
             venue = venue.model_copy(update={field: None})
         # Unselected map hits cannot invalidate a known branch when checking for a conflict.
-        identified = pinned_branch or len({v.place_id for v in self.cache if v.name in labels and v.place_id}) == 1
+        identified = pinned_branch or not venue.place_id or len({v.place_id for v in self.cache if v.name in labels and v.place_id}) == 1
         changing_branch = field == "branch" and current and identified
         replies = text.split("，") if field == "ticket" or changing_branch else [text.strip("， ")]
         choices = []
@@ -201,16 +205,25 @@ class GuideSession:
             if value not in text or _choice_excluded(text, name, field, value):
                 continue
             qualified = venue.model_copy(update={field: value})
-            choice = rf"(?:只|就|确认|想)?(?:选择?|去|要|安排|改[成用去]|换[成到]|购买|买|订|用|预约)?{re.escape(value)}"
+            choice = rf"(?:只|就|确认|想)?(?:选择?|去|要|安排|改[成用去为]|换[成到]|购买|买|订|用|预约|看)?{re.escape(value)}"
             named = rf"{name}[（(，,·\s]*(?:的|馆区是|票种是?)?{choice}"
             if field == "ticket":
-                named += rf"|{choice}(?:去|逛|参观|游览|规划){name}"
+                named += rf"|{choice}(?:想|一起|身份)?(?:去|逛|预约|(?:去|预约)?参观|游览|规划|安排){name}"
             queried = any(v.name in labels and v.place_id == venue.place_id and v.visit_date in (None, venue.visit_date)
                           and (v.branch, v.ticket) == (qualified.branch, qualified.ticket) for v in self.cache)
             confirmed = (queried or changing_branch) and any(
                 re.fullmatch(rf"(?:第\d天)?(?:我|请|请帮我)?{choice}", part) for part in replies)
-            if confirmed or (identified and re.search(named, text)):
+            group = field == "ticket" and re.fullmatch(_GROUP, value)
+            if group:
+                if re.search(rf"(?:不(?:是|跟|想|参加|打算)?|没有|别){value}", text):
+                    continue
+                # A standalone declaration applies to this day even without a named venue.
+                declaration = rf"(?:第\d天)?(?:全程|我们?|本次)?(?:是|作为|按)?(?:\d+人|一个|学生)?{choice}"
+                confirmed = confirmed or any(re.match(rf"{declaration}(?:参观|出行|出?游|旅游|游客)?(?:$|只|仅)", part) for part in replies)
+            if confirmed or ((identified or group) and re.search(named, text)):
                 choices.append(qualified)
+        if field == "ticket" and len(choices) > 1:
+            raise GuideConflict(f"请确认{venue.name}要用的票种。")
         return choices[0] if len(choices) == 1 else venue
 
     def _match(self, visits, request, *, submitting=False):
@@ -223,7 +236,7 @@ class GuideSession:
         for key, place in places.items():
             day, venue = key
             if day not in texts:
-                texts[day] = _day_request(request, day, self.departure)
+                texts[day] = _day_request(request, day, self.departure, include_global=True)
             text = texts[day]
             row = rows.get(place, {})
             labels = _labels(place, row)
@@ -267,7 +280,7 @@ class GuideSession:
         return [{**_hint(row), **({"day": day} if not self.departure and len(dates) > 1 else {})}
                 for (day, _), row in rows.items() if row["status"] == "matched" or _entry_limits(row)]
 
-    def explicit(self, arguments):
+    def explicit(self, arguments, request=""):
         query = BookingGuideQuery.model_validate(arguments)
         if self.city and query.city.removesuffix("市") != self.city.removesuffix("市"):
             raise ValueError("预约查询须与本次目的地同城。")
@@ -278,7 +291,14 @@ class GuideSession:
                    and (not venue.visit_date or v.visit_date == venue.visit_date)
                    and (not v.branch or v.branch == venue.branch)}
             venues.append(venue.model_copy(update={"place_id": ids.pop()}) if len(ids) == 1 else venue)
-        rows = self.query(query.city, venues).values()
+        matches = self.query(query.city, venues)
+        # A tool call can omit a ticket the traveller specified. Never return a default exemption in its place.
+        if tickets := set(_TICKET.findall(request)):
+            text = re.sub(r"[,。；;！!？?\n]", "，", request)
+            venues = [self._choice(v, "ticket", tickets, text, _labels(v, row))
+                      if row["requirement"] == "无需预约" else v for v, row in matches.items()]
+            matches = self.query(query.city, venues)
+        rows = matches.values()
         if self.city:
             return [_hint(row) for row in rows]
         self.city = query.city

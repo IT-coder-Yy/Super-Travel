@@ -68,6 +68,22 @@ def test_consultation_has_no_remote_discovery_trip_or_duplicate_writes(app, cata
             assert ref["source_url"] == "https://museum.example/notice" and ref["version"] == 1
 
 
+@pytest.mark.parametrize("city,name,request_text,expected", [
+    ("杭州", "浙江省博物馆之江馆区", "我们团队想去浙博之江馆区", "待核实"),
+    ("杭州", "浙江省博物馆之江馆区", "团队预约浙江省博物馆之江馆区", "待核实"),
+])
+def test_consultation_keeps_group_when_model_omits_ticket(monkeypatch, city, name, request_text, expected):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
+    async def run():
+        model = FakeModel([consultation()], lambda _: ask(name, city))
+        session, _ = session_for(model, FakeTools())
+        await session.chat(request_text + "需要预约吗？")
+        state = await finish(session)
+        assert state["status"] == "completed" and expected in state["content"]
+        assert "无需预约" not in state["content"] and state["external_calls"] == 0
+    asyncio.run(run())
+
+
 def test_chat_weather_and_progress_never_run_local_tool(monkeypatch):
     monkeypatch.setattr(booking_guides, "query_booking_guides", lambda _: pytest.fail("意外查询预约"))
     async def run():
@@ -399,6 +415,15 @@ def test_fixed_visit_cannot_be_silently_moved_for_admission(catalog):
     ("杭州", "雷峰塔", "2027-01-08", "10:00", "只去免预约景点", ""),
     ("杭州", "浙江自然博物院杭州馆", "2027-01-09", "10:00", "只去免预约景点", "免预约"),
     ("杭州", "浙江省博物馆之江馆区", "2027-01-08", "16:30", "参观浙博之江馆区", "16:30"),
+    ("杭州", "浙博孤山馆区", None, "10:00", "只去免预约景点，团队参观浙江省博物馆孤山馆区", "免预约"),
+    ("杭州", "浙博孤山馆区", None, "10:00", "只去免预约景点，团队游，想去浙江省博物馆", "免预约"),
+    ("杭州", "浙博孤山馆区", None, "10:00", "只去免预约景点，以团队身份参观浙江省博物馆", "免预约"),
+    ("杭州", "浙江省博物馆之江馆区", None, "10:00", "只去免预约景点，我们想组团参观浙江省博物馆", "免预约"),
+    ("杭州", "浙江省博物馆之江馆区", None, "10:00", "只去免预约景点，不组团参观浙江省博物馆", ""),
+    ("杭州", "浙江省博物馆之江馆区", None, "10:00", "只去免预约景点，团队参观还是个人参观浙江省博物馆还没定", "票种"),
+    ("杭州", "浙江省博物馆", None, "10:00", "我们是团体，参观浙江省博物馆之江馆区，只去免预约景点", "免预约"),
+    ("杭州", "浙江省博物馆之江馆区", None, "10:00", "只去免预约景点，团队参观雷峰塔，个人参观浙博之江馆区", ""),
+    ("杭州", "浙江省博物馆之江馆区", None, "10:00", "只去免预约景点，去浙博之江馆区，不要团体票", ""),
     ("成都", "成都永陵博物馆", "2027-01-08", "10:00", "只去免预约景点，去成都永陵博物馆普通散客", ""),
     ("成都", "四川博物院", "2027-01-08", "16:00", "参观四川博物院", "16:00"),
     ("成都", "成都自然博物馆", "2027-01-08", "16:00", "参观成都自然博物馆", ""),
@@ -447,6 +472,22 @@ def test_shipped_guide_constraints_at_submission(monkeypatch, city, name, depart
     else:
         guides.check(days, request_text, None)
         assert (stop["id"] in guides.references) == (name != "金沙遗址博物馆")
+
+
+def test_group_change_replaces_saved_individual_exemption(monkeypatch):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    stop["title"] = stop["place"]["name"] = "浙江省博物馆之江馆区"
+    query = {"name": stop["title"], "place_id": stop["place"]["id"], "ticket": "普通散客"}
+    guides = GuideSession("杭州", saved={stop["id"]: query}, previous=days)
+    text = "我们团队想去浙博之江馆区"
+    hint, = guides.hints([stop["place"]], 1, text)
+    assert hint["requirement"] == "待核实" and hint["admit_until"] == "16:30"
+    with pytest.raises(GuideConflict, match="免预约"):
+        guides.check(days, text + "，只去免预约景点", days)
+    guides.check(days, text, days)
+    assert guides.references[stop["id"]] == {"query": {**query, "ticket": "团队"}}
 
 
 def test_unknown_ticket_keeps_only_valid_venue_limits(monkeypatch):
