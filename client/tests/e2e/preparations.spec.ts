@@ -132,6 +132,50 @@ test('窄窗准备清单关联活动，删除前提示保留事项，放弃后�
   await expect(row(page, name)).toContainText('12:00 公园')
 })
 
+for (const transfer of [false, true]) {
+  test(transfer ? '替换地点勾选转移后，准备提醒跟随新地点和时间' : '替换地点默认暂停旧提醒，保留事项供重新关联', async ({ page, read }) => {
+    await page.goto('/')
+    await open(page)
+    const name = '取公园专属票'
+    await add(page, name, 'activity:公园', true)
+    await list(page).getByRole('button', { name: '应用修改' }).click()
+    const reminder = page.locator('.home-bookings').getByRole('button', { name: /取公园专属票/ })
+    await expect(reminder).toContainText('2028-02-28 12:00')
+    const original = (await read()).preparations
+    await page.getByRole('button', { name: '编辑当天行程' }).click()
+    await expect(page.locator('[data-activity-id="公园"]')).toContainText('重新定位到其他地点时，准备事项会保留并暂停提醒')
+    await page.locator('#replace-trip-place-公园').click()
+    await page.getByLabel('搜索地点').fill('固定测试花园')
+    await page.getByLabel('搜索地点').press('Enter')
+    const choice = page.getByRole('checkbox', { name: /将这些准备事项转到新地点/ })
+    await page.getByRole('radio', { name: /固定测试公园地址/ }).check()
+    await choice.check()
+    await page.getByRole('radio', { name: /固定测试花园地址/ }).check()
+    await expect(page.getByText(/原活动关联了 1 项准备事项/)).toBeVisible()
+    await expect(choice).not.toBeChecked()
+    if (transfer) await choice.check()
+    await page.getByLabel('开始时间', { exact: true }).fill('13:00')
+    await page.getByRole('button', { name: '保存到草稿' }).click()
+    await page.getByRole('dialog', { name: '编辑当天行程' }).getByRole('button', { name: /^准备清单/ }).click()
+    await expect(row(page, name)).toContainText(transfer ? '13:00 固定测试花园' : '原地点「公园」已替换')
+    expect((await read()).preparations).toEqual(original)
+    await list(page).getByRole('button', { name: '应用修改' }).click()
+    if (!transfer) {
+      await expect(reminder).toHaveCount(0)
+      await open(page)
+      await expect(row(page, name)).toContainText('提醒暂停')
+      await row(page, name).getByRole('button', { name: '编辑准备事项' }).click()
+      await expect(list(page).getByRole('button', { name: '保存到草稿' })).toBeDisabled()
+      await list(page).getByLabel('关联范围').selectOption('activity:公园')
+      await list(page).getByRole('button', { name: '保存到草稿' }).click()
+      await list(page).getByRole('button', { name: '应用修改' }).click()
+    }
+    await expect(reminder).toContainText('固定测试花园')
+    await expect(reminder).toContainText('2028-02-28 13:00')
+    expect((await read()).preparations).toEqual(original)
+  })
+}
+
 test('两个窗口同时新增准备事项，保留输入，重新读取后不会覆盖另一窗口', async ({ page, context, localApp, read }) => {
   await page.goto('/')
   await open(page)
