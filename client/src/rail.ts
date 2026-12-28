@@ -1,5 +1,5 @@
 import type { TripDay, TripMeta } from './types'
-import { activityMinutes } from './tripDetails'
+import { activityMinutes, connectionDetails } from './tripDetails'
 
 export type TrainLeg = {
   number: string; fromStation: string; toStation: string; depart: string; arrive: string
@@ -59,11 +59,25 @@ export function trainConflict(days: TripDay[], trip: TripMeta) {
   }
   const { earliest, latest } = railBounds(plan)
   if (earliest && latest && earliest >= latest) return { message: '去返程之间没有可安排活动的时间，请更换车次或核对预留时间。' }
+  const stay = trip.lodging, mode = trip.transportMode ?? 'walking'
   for (const day of days) for (const item of day.activities) {
     const visit = railDate(start, day.day) + ' ' + item.time
     if (earliest && visit < earliest) return { activityId: item.id, message: '去程到站后还需预留时间，请把' + item.title + '调整到 ' + earliest + ' 或之后。' }
-    if (latest && minute(visit) + activityMinutes(item) > minute(latest)) {
+    if (earliest && stay && day.day > 1 && item === day.activities[0]) {
+      const departure = connectionDetails(stay.place, item.place, stay.routes?.[day.day]?.departure, mode).duration
+      if (departure && minute(visit) - departure < minute(earliest)) {
+        return { activityId: item.id, message: `去程到站后最早 ${earliest} 可从住宿出发，前往${item.title}还需 ${departure} 分钟，请推迟活动或更换车次。` }
+      }
+    }
+    const finish = minute(visit) + activityMinutes(item)
+    if (latest && finish > minute(latest)) {
       return { activityId: item.id, message: '为赶上返程，请在 ' + latest + ' 前结束' + item.title + '，或更换车次。' }
+    }
+    if (latest && stay && day.day < days.length && item === day.activities.at(-1)) {
+      const back = connectionDetails(item.place, stay.place, stay.routes?.[day.day]?.return, mode).duration
+      if (back && finish + back > minute(latest)) {
+        return { activityId: item.id, message: `从${item.title}返回住宿需 ${back} 分钟，为赶上返程最晚 ${latest} 要抵达住处，请提前结束活动或更换车次。` }
+      }
     }
   }
 }

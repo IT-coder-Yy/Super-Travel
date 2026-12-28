@@ -1117,11 +1117,11 @@ def trip_router(agents, store, error_type):
                 pool = deepcopy(active_candidates(data))
                 validate_candidate_snapshot(days, pool)
                 meta = deepcopy(data.get("draftTrip") or data["trip"])
-                if issue := rail.conflict(days, meta):
-                    raise error_type(422, "rail_conflict", issue[0], activity_id=issue[1])
                 formal = data["trip"]
                 result = {"days": days, "trip": meta}
+                rail_changed = meta.get("rail") and meta["rail"] != formal.get("rail")
                 if (_route_meta(formal) == _route_meta(meta) and (data.get("draftBookingActions") or meta != formal)
+                        and not (rail_changed and meta.get("lodging"))
                         and days == data["days"] and pool == data.get("candidates", [])):
                     validate_result(result)
                     check_selected_routes_fresh(days, meta.get("transportMode") or "walking")
@@ -1131,6 +1131,8 @@ def trip_router(agents, store, error_type):
                     meta = result["trip"] = retain_lodging_routes(meta, days, data["days"])
                     await refresh_routes(agents.tools, days, meta["destination"], meta.get("transportMode") or "walking", meta.get("lodging"))
                     result = validate_result(result)
+                if issue := rail.conflict(days, meta):
+                    raise error_type(422, "rail_conflict", issue[0], activity_id=issue[1])
             except RouteSelectionExpired as error:
                 raise error_type(409, "route_selection_expired", str(error), activity_id=error.activity_id) from None
             except TripTimingError as error:

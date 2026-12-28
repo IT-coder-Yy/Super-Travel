@@ -10,13 +10,15 @@ import pytest
 
 from supertravel_server import rail, trip_api
 from supertravel_server.app import create_app
+from .test_booking_actions import stage, ticket
 from .test_candidate_agents import run_service
 from .test_lodging import HotelMaps, choose
 from .test_route_options import OptionsTools, select as select_transit
-from .test_trip_api import AUTH, app, save
+from .test_trip_api import AUTH, app, chat_trip, save
 from .test_trip_identity import submission
-from .test_trip_mutations import document, post
+from .test_trip_mutations import document, post, read
 from .test_trip_transport import setup_document
+from .test_trips import FakeModel, reply, trip_route
 
 
 START = "2099-01-01"
@@ -193,6 +195,67 @@ def test_overnight_and_return_conflicts_leave_the_draft_editable(app, railway):
         fixed["draft"][-1]["activities"][0]["time"] = "09:30"
         updated = save(client, draft, fixed).raise_for_status().json()
         assert post(client, updated, "apply").status_code == 200
+
+
+@pytest.mark.parametrize("chat", [False, True])
+@pytest.mark.parametrize("outbound", [True, False])
+def test_apply_checks_new_lodging_routes_against_both_train_limits(app, railway, chat, outbound):
+    maps = app.state.agents.tools = HotelMaps()
+    maps.route_result["structuredContent"]["result"]["routes"][0]["duration"] = (120 if outbound else 45) * 60
+    rows, _ = railway
+    rows[("NJH", "HZH")] = [row(start="23:00", end="09:00", length="10:00")] if outbound else []
+    rows[("HZH", "NJH")] = [] if outbound else [row("G102", "00:30", "02:00", origin="HGH", destination="NKH")]
+    with TestClient(app) as client:
+        doc = setup_document(client)
+        days = doc["data"]["draft"]
+        days[0 if outbound else 1]["activities"] = []
+        if not outbound:
+            days[0]["activities"][-1]["time"] = "22:00"
+        stay = choose(client, save(client, doc, doc["data"]).raise_for_status().json())
+        draft = select(client, stay, lookup(client, stay, buffer_minutes=0 if outbound else 60))
+        if chat:
+            plan = submission({"days": days}, identifiers=True)
+            model = FakeModel([trip_route(days=2)], lambda _: reply(name="submit_trip", arguments=plan))
+            draft = chat_trip(client, draft, model, "保留空白日和活动时间")
+        failure = post(client, draft, "apply")
+        assert failure.status_code == 422 and read(app, draft) == draft
+        error = failure.json()["detail"]
+        assert error["code"] == "rail_conflict" and error["activity_id"] == ("d" if outbound else "c")
+        assert ("09:00" if outbound else "23:30") in error["message"] and "住宿" in error["message"]
+        assert "往返车次" not in post(client, draft, "export").raise_for_status().json()["markdown"]
+
+        # Exactly enough time to leave or return to the hotel is allowed.
+        corrected = draft["data"]
+        corrected["draft"][1 if outbound else 0]["activities"][-1]["time"] = "11:00" if outbound else "21:45"
+        fixed = save(client, draft, corrected).raise_for_status().json()
+        formal = post(client, fixed, "apply").raise_for_status().json()
+        exported = post(client, formal, "export").raise_for_status().json()["markdown"]
+        assert ("09:00 从住处出发" if outbound else "23:30 抵达住处") in exported
+
+
+def test_train_change_but_not_ticket_reminder_rechecks_expired_lodging_route(app, railway):
+    maps = app.state.agents.tools = HotelMaps()
+    railway[0][("NJH", "HZH")] = [row(start="23:00", end="09:00", length="10:00")]
+    with TestClient(app) as client:
+        doc = setup_document(client)
+        doc["data"]["draft"][0]["activities"] = []
+        stay = choose(client, save(client, doc, doc["data"]).raise_for_status().json())
+        chosen = select(client, stay, lookup(client, stay, buffer_minutes=0))
+        formal = post(client, chosen, "apply").raise_for_status().json()
+
+        def expire(data):
+            expired = datetime.now(rail.BEIJING) - timedelta(days=2)
+            data["trip"]["lodging"]["routes"]["2"]["departure"]["queriedAt"] = expired.isoformat()
+
+        old = app.state.store.mutate(UUID(formal["id"]), expire).model_dump(mode="json")
+        maps.route_result["structuredContent"]["result"]["routes"][0]["duration"] = 120 * 60
+        maps.calls.clear()
+        staged = stage(client, old, [ticket("d")]).raise_for_status().json()
+        reminder = post(client, staged, "apply").raise_for_status().json()
+        assert not maps.calls
+        draft = select(client, reminder, lookup(client, reminder, buffer_minutes=15))
+        assert post(client, draft, "apply").json()["detail"]["code"] == "rail_conflict"
+        assert read(app, draft) == draft
 
 
 def test_unchanged_legacy_put_and_dated_changes_cannot_forge_trains(app, railway):

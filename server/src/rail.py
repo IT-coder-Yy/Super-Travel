@@ -88,14 +88,24 @@ def conflict(days, meta):
     earliest, latest = limits(rail)
     if earliest and latest and earliest >= latest:
         return "去返程之间没有可安排活动的时间，请更换车次或核对预留时间。", None
+    # Apply checks the current lodging routes after refresh. Unknown legs have no duration.
+    routes = (meta.get("lodging") or {}).get("routes") or {}
     for day in days:
-        for item in day["activities"]:
+        stops = day["activities"]
+        legs = routes.get(str(day["day"]), {})
+        departure = legs.get("departure", {}).get("durationMinutes")
+        back = legs.get("return", {}).get("durationMinutes")
+        for item in stops:
             visit = datetime.fromisoformat(f"{start} {item['time']}") + timedelta(days=day["day"] - 1)
             finish = visit + timedelta(minutes=int(re.search(r"\d+", item["duration"])[0]))
             if earliest and visit < datetime.fromisoformat(earliest):
                 return f"去程到站后还需预留时间，请把{item['title']}调整到 {earliest} 或之后。", item["id"]
+            if earliest and departure and item is stops[0] and visit - timedelta(minutes=departure) < datetime.fromisoformat(earliest):
+                return f"去程到站后最早 {earliest} 可从住宿出发，前往{item['title']}还需 {departure} 分钟，请推迟活动或更换车次。", item["id"]
             if latest and finish > datetime.fromisoformat(latest):
                 return f"为赶上返程，请在 {latest} 前结束{item['title']}，或更换车次。", item["id"]
+            if latest and back and item is stops[-1] and finish + timedelta(minutes=back) > datetime.fromisoformat(latest):
+                return f"从{item['title']}返回住宿需 {back} 分钟，为赶上返程最晚 {latest} 要抵达住处，请提前结束活动或更换车次。", item["id"]
 
 
 def _stations(text):
