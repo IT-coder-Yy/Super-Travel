@@ -1,0 +1,125 @@
+import type { Page } from '@playwright/test';
+import { test, expect, type LocalApp } from '../fixtures/local-app';
+
+async function openSettings(page: Page, { connection }: LocalApp, onUpdate: (command: string) => unknown) {
+  await page.exposeFunction('invokeUpdate', onUpdate);
+  await page.addInitScript(connection => {
+    const desktop = window as typeof window & { invokeUpdate(command: string): Promise<unknown> };
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      __TAURI_INTERNALS__: {
+        metadata: { currentWindow: { label: 'main' } },
+        transformCallback: (fn: unknown) => fn,
+        async invoke(command: string) {
+          if (command === 'backend_connection') return connection;
+          if (command === 'app_version') return '0.1.0';
+          if (command === 'get_model_settings') return { baseUrl: '', model: '', storageAvailable: true, hasKey: false };
+          if (command.endsWith('_update')) return desktop.invokeUpdate(command);
+        },
+      },
+    });
+  }, connection);
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置与更新', exact: true }).click();
+  return page.getByRole('dialog', { name: '设置与更新' });
+}
+
+test('启动断网保持静默，手动检查失败在设置窗口内可见，恢复网络后可重试', async ({ page, localApp }) => {
+  let offline = true;
+  const dialog = await openSettings(page, localApp, () => {
+    if (offline) throw '暂时无法检查新版本：https://example.invalid/private';
+    return { configured: true };
+  });
+  const check = dialog.getByRole('button', { name: '检查更新' });
+  const error = dialog.getByRole('alert');
+  await expect(page.locator('.toast--error')).toHaveCount(0);
+  await expect(error).toHaveCount(0);
+  await check.evaluate(button => button.scrollIntoView({ block: 'end' }));
+  await check.click();
+  await expect(error).toContainText('请检查网络连接后重试');
+  await expect(error).toBeInViewport({ ratio: 1 });
+  await expect(error).not.toContainText('example.invalid');
+  await expect(page.locator('.toast--error')).toHaveCount(0);
+
+  offline = false;
+  await check.click();
+  await expect(dialog.getByText('当前已是最新版本。')).toBeInViewport({ ratio: 1 });
+  await expect(error).toHaveCount(0);
+  await dialog.getByRole('button', { name: '关闭窗口' }).click();
+  await expect(page.locator('.toast--error')).toHaveCount(0);
+});
+
+test('启动检查未返回时手动检查复用请求，关闭再打开设置不残留错误', async ({ page, localApp }) => {
+  let checks = 0;
+  const pending = Promise.withResolvers<void>();
+  const dialog = await openSettings(page, localApp, async () => {
+    checks++;
+    await pending.promise;
+    throw '暂时无法检查新版本：超时';
+  });
+  await dialog.getByRole('button', { name: '检查更新' }).click();
+  await expect(dialog.getByRole('button', { name: '正在检查' })).toBeDisabled();
+  pending.resolve();
+  await expect(dialog.getByRole('alert')).toContainText('暂时无法检查更新');
+  expect(checks).toBe(1);
+  await dialog.getByRole('button', { name: '关闭窗口' }).click();
+  await page.getByRole('button', { name: '设置与更新', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+});
+
+test('关闭设置后才返回的检查错误不会弹到主页面或下次设置窗口', async ({ page, localApp }) => {
+  const pending = Promise.withResolvers<void>();
+  const dialog = await openSettings(page, localApp, async () => {
+    await pending.promise;
+    throw '暂时无法检查新版本：超时';
+  });
+  await dialog.getByRole('button', { name: '检查更新' }).click();
+  await dialog.getByRole('button', { name: '关闭窗口' }).click();
+  await expect(dialog).toHaveCount(0);
+  pending.resolve();
+  await page.getByRole('button', { name: '设置与更新', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: '检查更新' })).toBeEnabled();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('.toast--error')).toHaveCount(0);
+});
+
+test('保存行程失败时在更新区域说明原因，不启动下载', async ({ page, localApp }) => {
+  const commands: string[] = [];
+  const dialog = await openSettings(page, localApp, command => {
+    commands.push(command);
+    return { configured: true, version: '0.2.0' };
+  });
+  await page.route(/\/api\/conversations(?:\/[^/]+)?$/, route =>
+    ['POST', 'PUT'].includes(route.request().method()) ? route.fulfill({ status: 409 }) : route.fallback());
+  const install = dialog.getByRole('button', { name: '保存并更新' });
+  await install.click();
+  await expect(dialog.getByRole('alert')).toContainText('当前内容未能保存');
+  await expect(install).toBeEnabled();
+  expect(commands).not.toContain('install_update');
+});
+
+test('下载失败可在设置窗口内重试，取消后仍保留可用版本', async ({ page, localApp }) => {
+  const download = Promise.withResolvers<void>();
+  let attempts = 0;
+  const dialog = await openSettings(page, localApp, command => {
+    if (command === 'check_update') return { configured: true, version: '0.2.0' };
+    if (command === 'install_update') {
+      if (++attempts === 1) throw '镜像与官方源均未取得可信更新包，当前版本保持不变：下载超时';
+      return download.promise;
+    }
+    if (command === 'cancel_update') download.reject('下载已取消');
+  });
+  const install = dialog.getByRole('button', { name: '保存并更新' });
+  await install.click();
+  await expect(dialog.getByRole('alert')).toContainText('下载或校验失败');
+  await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 });
+  await install.click();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect.poll(() => attempts).toBe(2);
+  await dialog.getByRole('button', { name: '取消下载' }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: '下载已取消' })).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByText('发现新版本 v0.2.0')).toBeVisible();
+  await expect(install).toBeEnabled();
+  await expect(page.locator('.toast--error')).toHaveCount(0);
+});
