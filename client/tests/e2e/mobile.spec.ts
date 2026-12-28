@@ -1,7 +1,7 @@
 import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import type { Page } from '@playwright/test'
-import type { Conversation } from '../../src/types'
+import type { Locator, Page } from '@playwright/test'
+import type { Conversation, HomeBooking } from '../../src/types'
 import { expect, test, type LocalApp } from '../fixtures/local-app'
 
 test.use({ reducedMotion: 'reduce', hasTouch: true })
@@ -37,9 +37,96 @@ async function start(page: Page, app: LocalApp) {
   return () => app.request('/conversations/' + doc.id) as Promise<Conversation>
 }
 
+// 部分移动浏览器只缩小视觉视口，键盘出现时布局高度和媒体查询不变。
+async function visibleArea(page: Page, height: number, offsetTop = 0, scale = 1) {
+  await page.evaluate(({ height, offsetTop, scale }) => {
+    const viewport = window.visualViewport!
+    for (const [name, value] of Object.entries({ height, offsetTop, scale })) {
+      Object.defineProperty(viewport, name, { configurable: true, value })
+    }
+    viewport.dispatchEvent(new Event('resize'))
+    viewport.dispatchEvent(new Event('scroll'))
+  }, { height, offsetTop, scale })
+}
+
+async function unobstructed(element: Locator) {
+  await expect.poll(() => element.evaluate(node => {
+    const viewport = window.visualViewport!
+    const rect = node.getBoundingClientRect()
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+    return rect.top >= viewport.offsetTop && rect.bottom <= viewport.offsetTop + viewport.height && node.contains(hit)
+  }), { timeout: 3000 }).toBe(true)
+}
+
+test('键盘仅缩小视觉视口时仍可写对话，切换和缩放不改变未发内容', async ({ page, localApp }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  // 其他行程的到期提醒会占满首页上方空间。确保用例单跑时同样覆盖它。
+  const attention = ['入馆票', '特展票'].map((name, i): HomeBooking => ({
+    id: String(i), name, conversationId: 'other', title: '另一趟旅行', revision: 1, conflict: false,
+    departureDate: '2027-01-09', state: 'due', dueTime: '2027-01-08 09:00',
+    visit: { day: 1, time: '09:00', placeId: 'museum', placeName: '博物馆', departureDate: '2027-01-09' },
+  }))
+  await page.route('**/api/conversations/booking-reminders', route => route.fulfill({
+    json: { groups: { attention, today: [], upcoming: [], undated: [] }, unavailable: 0 },
+  }))
+  await start(page, localApp)
+  const reminders = page.locator('.home-bookings')
+  await expect(reminders.getByRole('button')).toHaveCount(2)
+  await button(page, '对话').tap()
+  const input = page.getByLabel('旅行对话输入')
+  await input.fill('周末出发，先不发送')
+  const shell = page.locator('.app-shell')
+  const height = () => shell.evaluate(el => el.clientHeight)
+  const original = await height()
+  await visibleArea(page, 372, 51)
+  await unobstructed(input)
+  await unobstructed(button(page, '发送消息'))
+  await expect(input).toBeFocused()
+  await visibleArea(page, 340, 120)
+  await unobstructed(input)
+  await unobstructed(button(page, '发送消息'))
+  await visibleArea(page, 370, 120, 1.5)
+  await expect.poll(height).toBe(original)
+  await visibleArea(page, 844)
+  await expect(reminders).toBeVisible()
+  await expect(reminders.getByRole('button')).toHaveCount(2)
+  await button(page, '行程').tap()
+  await button(page, '对话').tap()
+  await expect(input).toHaveValue('周末出发，先不发送')
+  await unobstructed(input)
+})
+
+test('键盘覆盖订票表单时可改时间、选词和保存，关闭后返回原详情', async ({ page, localApp }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const read = await start(page, localApp)
+  await entry(page).tap()
+  await button(page, '添加订票提醒').tap()
+  const form = page.getByRole('dialog', { name: '添加订票待办' })
+  const time = form.getByLabel('提醒钟点')
+  await time.fill('11:45')
+  await visibleArea(page, 354, 40)
+  await unobstructed(time)
+  await unobstructed(button(page, '存入草稿'))
+  const name = form.getByLabel('票名')
+  await name.fill('周末入场券')
+  await unobstructed(name)
+  expect(await name.evaluate(el => el.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'Enter', isComposing: true, bubbles: true, cancelable: true,
+  })))).toBe(false)
+  await expect(form).toBeVisible()
+  await expect(time).toHaveValue('11:45')
+  await visibleArea(page, 844)
+  await button(page, '存入草稿').tap()
+  await expect(form).toHaveCount(0)
+  await expect(button(page, '添加订票提醒')).toBeFocused()
+  expect((await read()).data.draftBookingActions).toMatchObject([{ name: '周末入场券', reminder: { time: '11:45' } }])
+})
+
 for (const [width, height] of [[360, 800], [390, 844], [430, 932]]) {
   test(`触控切换保留输入、日期、攻略、实景和滚动位置 ${width}`, async ({ page, localApp }, info) => {
     await page.setViewportSize({ width, height })
+    // 明确模拟备用底图返回错误，避免各浏览器对中止图片请求的超时行为不同。
+    await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({ status: 503 }))
     const calls: string[] = []
     page.on('request', request => {
       const path = new URL(request.url()).pathname
