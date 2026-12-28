@@ -143,6 +143,7 @@ export function mergeBookings(saved: BookingEdit[] = [], edits: BookingEdit[] = 
 }
 
 export const bookingTime = /^([01][0-9]|2[0-3]):[0-5][0-9]$/
+export const validReminderAmount = (amount: string) => /^[1-9][0-9]*$/.test(amount) && Number.isSafeInteger(Number(amount))
 const actionId = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 function validRule(rule: BookingRule) {
   return rule && typeof rule.enabled === 'boolean' && Number.isSafeInteger(rule.amount) && rule.amount > 0 &&

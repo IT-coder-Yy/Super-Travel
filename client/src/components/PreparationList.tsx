@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, Circle, ListChecks, Pencil, Plus, Trash2 } from 'lucide-react'
-import { bookingTime, currentCandidates, hasTripDraft, type Preparation, type WorkspaceData } from '../types'
+import { bookingTime, currentCandidates, hasTripDraft, validReminderAmount, type Preparation, type WorkspaceData } from '../types'
 import { visitDate } from './BookingDifference'
 import { Dialog } from './Dialog'
 import './preparations.css'
@@ -56,7 +56,7 @@ function PreparationForm({ item, isNew, stale, scopes, departure, onSave, onCanc
   const target = scopes.find(option => option.key === scope)
   const activityId = scope.startsWith('activity:') ? scope.slice('activity:'.length) : undefined
   const byHour = !!activityId && unit === 'hours'
-  const validAmount = /^[1-9][0-9]*$/.test(amount) && Number.isSafeInteger(Number(amount))
+  const validAmount = validReminderAmount(amount)
   const validTime = byHour || (activityId && !clock) || bookingTime.test(clock)
   const valid = !stale && !!target && !!name.trim() && (!enabled || validAmount && validTime)
   return <form className="preparation-form" onSubmit={event => {
