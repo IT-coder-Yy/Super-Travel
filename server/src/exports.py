@@ -10,6 +10,7 @@ from fastapi import APIRouter
 from pydantic import ValidationError
 
 from supertravel_server.candidates import clock
+from supertravel_server.rail import SOURCE, limits
 from supertravel_server.trip_api import TripRevision
 from supertravel_server.trip_routes import leg_transport_mode, route_fresh, route_matches
 from supertravel_server.trips import ActivityCost, IncomingRoute, TripResult, lodging_time, trip_overview
@@ -130,6 +131,25 @@ def export_blocks(days, trip, revision):
               ("item", f"行程生成时间：{_plain(trip['generatedAt'])}"),
               ("item", f"导出生成时间：{datetime.now(timezone.utc).isoformat()}"),
               ("heading", "正式行程概览"), ("body", trip_overview(days))]
+    if rail := trip.get("rail"):
+        blocks.append(("heading", "往返车次"))
+        for direction, label in (("outbound", "去程"), ("inbound", "返程")):
+            if not rail[direction]:
+                blocks.append(("item", f"{label}待选"))
+                continue
+            blocks.append(("item", f"{label} · 12306 查询于 {_plain(rail['queriedAt'][direction])}"))
+            for leg in rail[direction]:
+                fare = _money(leg["fareFen"]) if leg.get("fareFen") else "待确认"
+                blocks.append(("item", f"{label} {_plain(leg['number'])} · {_plain(leg['fromStation'])} {leg['depart']} → "
+                                      f"{_plain(leg['toStation'])} {leg['arrive']} · {_plain(leg['seat'])} · 参考票价 {fare}"))
+        first, last = limits(rail)
+        window = f"进出站和接驳各预留 {rail['bufferMinutes']} 分钟。"
+        if first:
+            window += f"活动开始不早于 {first}。"
+        if last:
+            window += f"活动结束不晚于 {last}。"
+        blocks += [("item", window),
+                   ("body", f"北京时间。仅用于规划，未代购，车费另计。出发前请在 {SOURCE} 核对。")]
     if lodging:
         place, nights = lodging["place"], len(days) - 1
         cost = _optional(ActivityCost, lodging.get("nightlyCost"))
