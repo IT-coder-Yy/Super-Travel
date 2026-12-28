@@ -35,6 +35,14 @@ async function search(page: Page, origin = '南京') {
   await page.getByRole('button', { name: '查询往返直达' }).click()
 }
 
+test('旧版 WebView 没有 AbortSignal.any 也能发起查询并显示车次', async ({ page, localApp }) => {
+  await page.addInitScript(() => Object.defineProperty(AbortSignal, 'any', { value: undefined }))
+  await open(page, localApp)
+  await search(page)
+  await expect(page.getByRole('radio', { name: /G101/ })).toBeVisible()
+  await expect(page.locator('.rail-editor [role=alert]')).toHaveCount(0)
+})
+
 test('去返分别选车次，正式版隔离、重启和上一版恢复', async ({ page, localApp }) => {
   const read = await open(page, localApp)
   await search(page)

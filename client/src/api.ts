@@ -27,12 +27,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const listConversations = () => request<ConversationSummary[]>('/conversations')
 // Older system WebViews lack AbortSignal.any. Keep both cancellation and the deadline.
-async function postWithTimeout<T>(path: string, body: string, signal: AbortSignal) {
+async function postWithTimeout<T>(path: string, body: string, signal: AbortSignal, timeout = 15_000) {
   const controller = new AbortController()
   const cancel = () => controller.abort()
   if (signal.aborted) cancel()
   signal.addEventListener('abort', cancel)
-  const timer = setTimeout(cancel, 15_000)
+  const timer = setTimeout(() => controller.abort(new DOMException('请求超时。', 'TimeoutError')), timeout)
   try {
     return await request<T>(path, { method: 'POST', body, signal: controller.signal })
   } finally {
@@ -94,8 +94,8 @@ export const searchTripPlaces = (current: ConversationSummary, query: string, ca
   `/conversations/${encodeURIComponent(current.id)}/trip/places/search`, { method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(75_000)]), body: JSON.stringify({ expected_revision: current.revision, query, category, restore_booking_id: restoreBookingId }) })
 export const setTripLodging = (current: ConversationSummary, edit: LodgingEdit) => request<Conversation>(
   `/conversations/${encodeURIComponent(current.id)}/trip/lodging`, { method: 'POST', body: JSON.stringify({ expected_revision: current.revision, ...edit }) })
-export const searchTrains = (current: ConversationSummary, query: TrainSearch, signal: AbortSignal) => request<TrainOptions>(
-  `/conversations/${encodeURIComponent(current.id)}/trip/trains/search`, { method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(25_000)]), body: JSON.stringify({ expected_revision: current.revision, ...query }) })
+export const searchTrains = (current: ConversationSummary, query: TrainSearch, signal: AbortSignal) => postWithTimeout<TrainOptions>(
+  `/conversations/${encodeURIComponent(current.id)}/trip/trains/search`, JSON.stringify({ expected_revision: current.revision, ...query }), signal, 25_000)
 export const selectTrains = (current: ConversationSummary, edit: TrainEdit) => request<Conversation>(
   `/conversations/${encodeURIComponent(current.id)}/trip/trains/select`, { method: 'POST', body: JSON.stringify({ expected_revision: current.revision, ...edit }) })
 export const selectTripPlace = (current: ConversationSummary, selection: PlaceSelection) => request<Conversation>(
