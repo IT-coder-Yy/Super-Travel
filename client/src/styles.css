@@ -471,6 +471,7 @@ code,pre,kbd,samp{font-size-adjust:none;font-family:ui-monospace,SFMono-Regular,
   [data-keyboard] .dialog[open]{top:var(--keyboard-top);bottom:auto;margin-block:8px;max-height:calc(var(--keyboard-height) - 16px)}
   [data-keyboard] .dialog-header{padding-block:8px}
   [data-keyboard] .workspace[data-view=chat]{scroll-padding-block:12px}
+  [data-keyboard] .home-bookings:has(~ .workspace:not([data-view])),
   [data-keyboard] .home-bookings:has(~ .workspace[data-view=chat]),
   [data-keyboard] .workspace[data-view=chat] .intro{display:none}
 }
