@@ -1,3 +1,5 @@
+import { validRail, type RailPlan } from './rail'
+
 export type Place = { id: string; name: string; address: string; latitude: number; longitude: number; coordinateSystem: 'wgs84'; provider: 'baidu' | 'amap'; sourceLocation?: { latitude: number; longitude: number; coordinateSystem: 'bd09ll' | 'gcj02' } | null }
 export type PhotoPlace = { city: string; provider: Place['provider']; place_id: string; name: string }
 export type PlacePhoto = { digest: string; caption: string; author: string; license: string; license_url: string; source_url: string; checked_on: string }
@@ -8,7 +10,7 @@ export type ActivityMove = { activity_id: string; target_day: number; target_ind
 export type ActivityDeletePreview = { revision: number; activity_id: string; title: string; day: number; has_note: boolean; is_favorite: boolean; has_map_point: boolean; affected_routes: number }
 export type Lodging = { place: Place; nightlyCost?: Activity['cost']; routes?: Record<string, { departure?: TripRoute; return?: TripRoute }> | null }
 export type LodgingEdit = { selection_id?: string; nightly_cost_fen: number | null } | { remove: true }
-export type TripMeta = { destination: string; summary: string; generatedAt: string; transportMode?: 'walking' | 'driving' | 'transit' | null; departureDate?: string | null; lodging?: Lodging | null }
+export type TripMeta = { destination: string; summary: string; generatedAt: string; transportMode?: 'walking' | 'driving' | 'transit' | null; departureDate?: string | null; lodging?: Lodging | null; rail?: RailPlan | null }
 export type BookingRule = { enabled: boolean; amount: number; unit: 'days' | 'hours'; time?: string | null }
 export type BookingVisit = { placeId: string; placeName: string; day: number; time: string; departureDate?: string | null }
 export type BookingEdit = { id: string; activityId: string; name: string; reminder: BookingRule; visit?: BookingVisit; readDueMinute?: string; completedAt?: string; endedAt?: string }
@@ -128,6 +130,7 @@ function validTrip(value: unknown): value is TripMeta {
   const stay = trip.lodging
   return typeof trip.destination === 'string' && typeof trip.summary === 'string' && typeof trip.generatedAt === 'string' &&
     (trip.departureDate == null || validDepartureDate(trip.departureDate)) &&
+    (trip.rail == null || validRail(trip.rail)) &&
     (stay == null || validPlace(stay.place) && validCost(stay.nightlyCost) &&
       (stay.routes == null || typeof stay.routes === 'object' && !Array.isArray(stay.routes) &&
         Object.entries(stay.routes).every(([day, legs]) => /^[1-7]$/.test(day) && legs && typeof legs === 'object' && !Array.isArray(legs) &&

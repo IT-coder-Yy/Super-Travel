@@ -13,13 +13,15 @@ import { useAppUpdate } from './hooks/useAppUpdate'
 import { useActivityDrag } from './hooks/useActivityDrag'
 import { Activity as ReactActivity, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, Check, CirclePlay, ChevronRight, Clock3, Download, FolderOpen, BookmarkPlus, GripVertical, Heart, History, Image as ImageIcon, Layers, Lightbulb, LoaderCircle, LocateFixed, Map, MapPin, MapPinned, MessageCircle, Minus, Navigation, Pencil, Plus, RotateCcw, Save, Send, Settings, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react'
-import { ApiError, exportTrip, addTripCandidate, deleteTripCandidate, discardTripDraft, insertTripCandidate, parkTripActivity, applyTripDraft, cancelAgent, createConversation, deleteTripActivity, listConversations, moveTripActivity, readConversation, resolveTripPlace, restorePreviousTrip, selectDayRoute, selectTripPlace, selectTripRoute, setTripLodging, setTripLegTransport, setTripTransport, sendAgentMessage } from './api'
+import { ApiError, exportTrip, addTripCandidate, deleteTripCandidate, discardTripDraft, insertTripCandidate, parkTripActivity, applyTripDraft, cancelAgent, createConversation, deleteTripActivity, listConversations, moveTripActivity, readConversation, resolveTripPlace, restorePreviousTrip, selectDayRoute, selectTrains, selectTripPlace, selectTripRoute, setTripLodging, setTripLegTransport, setTripTransport, sendAgentMessage } from './api'
 import { cancelUpdate, chooseDataDirectory, getAppVersion, onBeforeClose } from './desktop'
 import { MapCanvas } from './components/MapCanvas'
 import { isLocated, RealMap, useMapLocation } from './components/RealMap'
 import { TripLeg } from './components/TripLeg'
 import { TripExport } from './components/TripExport'
 import { LodgingEditor, LodgingLeg, stayDates } from './components/Lodging'
+import { RailEditor, RailSummary } from './components/RailEditor'
+import { trainConflict } from './rail'
 import { visitDate } from './components/BookingDifference'
 import { PlacePicker } from './components/PlacePicker'
 import { ActivityAction } from './components/ActivityAction'
@@ -44,7 +46,7 @@ const requireReview = (draft: ChatDraft) => ({ ...draft, stale: true, includeAcc
 type PlacePickerState = { lodging?: boolean; candidate?: boolean; conversation: ConversationSummary; day: number; activity?: Activity; initialTime: string; restore?: BookingDraftChange }
 type CandidateActionState = { kind: 'insert' | 'delete'; conversation: ConversationSummary; candidate: Candidate }
 type RouteComparisonState = TransportLeg & { conversation: ConversationSummary }
-type TransportActionState = { conversation: ConversationSummary; leg?: TransportLeg }
+type TransportActionState = { conversation: ConversationSummary; leg?: TransportLeg; rail?: boolean }
 type ActivityActionState = { kind: 'move' | 'delete'; conversation: ConversationSummary; activity: Activity; initialTargetIndex?: number; initialTargetDay?: number }
 const describeError = (error: unknown) => error instanceof Error ? error.message : '操作没有完成，请重试。'
 
@@ -195,7 +197,7 @@ export default function App() {
     invalidInputs['time:' + a.id] !== undefined || invalidInputs['cost:' + a.id] !== undefined))
   const favoriteActivities = [...days.flatMap(item => item.activities), ...candidates].filter(activity => workspace.favorites.includes(activity.id))
   const costSummary = knownCosts(days)
-  const routeConflict = trip ? firstRouteConflict(days, trip.transportMode ?? 'walking') : undefined
+  const routeConflict = trip ? trainConflict(days, trip) ?? firstRouteConflict(days, trip.transportMode ?? 'walking') : undefined
 
   const dragDisabled = !ready || !trip || !day || panel !== 'edit' || placeFlow || needsReload || applying || !!locating || !!recovering || saving || agentWorking || sending || hasInvalidInput
   const activityDrag = useActivityDrag(`${current?.id}:${current?.revision}:${day?.day}`, dragDisabled, (activityId, beforeId, targetDay) => {
@@ -612,11 +614,11 @@ export default function App() {
     setPlaceError('')
     return true
   }
-  async function openTransportAction(request?: { kind: 'day' } | { kind: 'mode' | 'compare'; previous: Activity; activity: Activity }) {
+  async function openTransportAction(request?: { kind: 'day' } | { kind: 'rail' } | { kind: 'mode' | 'compare'; previous: Activity; activity: Activity }) {
     if (!ready || !day || !trip || applying || locating || agentWorking || sending || placeFlowRef.current || hasInvalidInput) return
     const identifier = currentRef.current?.id
     const targetDay = day.day
-    placeFocusRef.current = request?.kind === 'day' ? 'select-day-route' : request ? (request.kind === 'mode' ? 'edit-leg-mode-' : 'compare-trip-route-') + request.activity.id : 'change-trip-transport'
+    placeFocusRef.current = request?.kind === 'rail' ? 'edit-trains' : request?.kind === 'day' ? 'select-day-route' : request ? (request.kind === 'mode' ? 'edit-leg-mode-' : 'compare-trip-route-') + request.activity.id : 'change-trip-transport'
     placeFlowRef.current = true
     setPreparingPlace(true); setPlaceError('')
     try {
@@ -626,8 +628,8 @@ export default function App() {
       const current = currentRef.current
       if (!current || current.id !== identifier) throw new Error('会话已变化，请重新打开编辑。')
       const conversation = { ...current }
-      if (!request) {
-        setTransportAction({ conversation })
+      if (!request || request.kind === 'rail') {
+        setTransportAction({ conversation, rail: !!request })
         return
       }
       if (request.kind === 'day') {
@@ -1095,7 +1097,7 @@ export default function App() {
   function favorite(id: string) { if (applying || locating || placeFlowRef.current) return; if (agentWorking) { notify('请等待任务结束或先取消任务，再修改收藏。'); return } change({ ...dataRef.current, favorites: dataRef.current.favorites.includes(id) ? dataRef.current.favorites.filter(item => item !== id) : [...dataRef.current.favorites, id] }) }
 
   const editorError = placeError && <p ref={editErrorRef} tabIndex={-1} className="inline-error" role="alert">{placeError}</p>
-  const conflictNotice = routeConflict && (editError.activityId !== routeConflict.activityId || !day?.activities.some(item => item.id === editError.activityId)) && <div className="inline-error" role="alert">{routeConflict.message} <button type="button" className="text-button" onClick={() => showLegError(routeConflict.message, routeConflict.activityId)}>查看冲突路段</button></div>
+  const conflictNotice = routeConflict && (editError.activityId !== routeConflict.activityId || !day?.activities.some(item => item.id === editError.activityId)) && <div className="inline-error" role="alert">{routeConflict.message} {routeConflict.activityId && <button type="button" className="text-button" onClick={() => showLegError(routeConflict.message, routeConflict.activityId)}>查看冲突路段</button>}</div>
   const editorRecovery = needsReload && <ConversationReload key={placeFlow ? 'action' : 'edit'} message={staleRevision.message} hasUnsaved={dirty || hasInvalidInput || !!bookingEditor || !!(staleRevision.unsavedChoice && (transportAction || routeAction || selectingRouteDay || placePicker?.lodging))} onReload={reloadCurrentConversation}
     confirmation={bookingEditor ? '重新读取会保留你改过的票面输入，其他行程字段会载入已保存的版本。核对后再存入草稿。' : undefined}
     onBack={routeAction || transportAction || selectingRouteDay || placePicker?.lodging ? closeEditorAction : undefined} />
@@ -1176,6 +1178,7 @@ export default function App() {
           {bookingReminders}
           <div className={`day-cover ${isExample ? '' : 'day-cover--real'}`}>{isExample && <><Photo /><div className="day-cover-shade" /></>}<div className="day-cover-copy"><h2>{isExample ? day.title : `第 ${day.day} 天行程`}</h2><p>{isExample ? `第 ${day.day} 天 · ${day.subtitle}` : <>{trip?.departureDate && visitDate(day.day, trip.departureDate) + ' · '}{day.activities.length ? `${day.activities.length} 项活动` : '自由安排'}</>}</p></div>{isExample && <span className="example-badge">示例行程</span>}</div>
           <div className="activities">
+            {trip?.rail && day.day === 1 && <RailSummary trip={trip} count={days.length} direction="outbound" />}
             {trip && day.day > 1 && <LodgingLeg trip={trip} day={day} direction="departure" />}
             {day.activities.length === 0 && <div className="empty-day"><CalendarDays size={24} /><h3>自由安排</h3><p>这一天还没有活动，可以继续添加想去的地点。</p><button className="secondary-button" onClick={startEdit} disabled={agentWorking || applying || !!locating}>新增当天活动</button></div>}{day.activities.map((activity, index) => <div className="activity-entry" key={activity.id}><button className={`activity ${selectedActivity?.id === activity.id ? 'selected' : ''}`} onClick={() => narrow ? openDetail(activity.id, 'trip') : selectPlace(activity.id)}><span className="step-number">{index + 1}</span><span className="activity-copy"><span className="activity-heading"><time>{activity.time}</time><strong>{activity.title}</strong></span><span className="activity-duration"><Clock3 size={13} />{activity.duration}</span><span className="activity-description">{activity.description}</span>
             {ticketsFor(activity).map(item => <span key={item.id} className="activity-booking">{hasDraft ? '草稿待办' : '订票待办'} · {item.name} · {reminderLabel(item, day, trip?.departureDate)}</span>)}
@@ -1183,6 +1186,7 @@ export default function App() {
             {trip && activity.place && <button className="text-button guide-trigger" aria-label={`查看${activity.title}的预约攻略与实景`} onClick={() => openDetail(activity.id, 'trip')}>预约攻略与实景 <ChevronRight size={14} /></button>}
             {trip && <TripLeg previous={day.activities[index - 1]} activity={activity} mode={trip.transportMode ?? 'walking'} />}</div>)}
             {trip && day.day <= nights && (day.activities.length > 0 || day.day === 1) && <LodgingLeg trip={trip} day={day} direction="return" />}
+            {trip?.rail && day.day === days.length && <RailSummary trip={trip} count={days.length} direction="inbound" />}
           </div>
           <div className="itinerary-summary"><MapPin size={18} /><span>{day.activities.length} 个地点 · 建议安排</span>{trip && nights > 0 && <button className="stay-link" type="button" disabled={agentWorking || applying || !!locating} onClick={() => { placeFocusRef.current = 'edit-lodging'; startEdit() }}>{stay ? nights + ' 晚住宿' : '安排住宿'}</button>}{hasDraft && <span className="draft-label">修改草稿</span>}</div>
           {trip && <p className="trip-cost-summary" aria-label="行程费用">{stay ? '活动小计' : '已知费用小计'} <strong>{formatCost(costSummary.amountFen)}</strong>{stay && <> · 房费 {stay.nightlyCost ? formatCost(stay.nightlyCost.amountFen * nights) : '待确认'}</>}<span>{costSummary.unknown ? `另有 ${costSummary.unknown} 项活动费用未知` : '活动费用均已填写'} · 全部天数，交通费另计</span></p>}
@@ -1241,8 +1245,11 @@ export default function App() {
       {history.length === 0 ? <div className="empty-state"><History size={34} /><h3>旅行，从这里留下足迹</h3><p>保存第一份行程后，下次打开就能继续。</p><button className="primary-button" disabled={!ready || saving || !!recovering} onClick={() => void persist().then(() => notify('第一份行程已保存。')).catch(error => notify(describeError(error), true))}>保存当前行程</button></div> : history.map(item => <button className="history-item" key={item.id} disabled={saving || !!recovering} onClick={() => void openHistory(item.id)}><span className="history-icon"><Map size={22} /></span><span><strong>{item.title}</strong><small>{new Date(item.updated_at).toLocaleString('zh-CN')} · 本地会话</small></span>{current?.id === item.id ? <span className="current-label">当前</span> : <ChevronRight size={18} />}</button>)}
     </div></Dialog>}
     {panel === 'new' && <Dialog title="开始一段新旅程" busy={creating} onClose={() => setPanel(null)}><div className="new-trip-content"><p>先给这段旅程取个名字。</p><label className="field-label">会话名称<input autoFocus maxLength={80} value={newTitle} onChange={event => setNewTitle(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void newConversation() }} /></label><p className="muted-note">创建空白会话，再告诉旅伴国内目的地、1～7 天行程和你的偏好。</p><button className="primary-button" disabled={!ready || creating || !newTitle.trim() || saving || !!recovering || applying || !!locating} onClick={() => void newConversation()}><Plus size={17} />创建本地会话</button></div></Dialog>}
-    {panel === 'edit' && day && <Dialog className={routeAction ? 'dialog--route-comparison' : ''} title={placePicker?.lodging ? '安排住宿' : placePicker ? placePicker.activity ? '替换地点' : '新增地点' : activityAction ? activityAction.kind === 'move' ? '移动活动' : '删除活动' : transportAction ? (transportAction.leg ? '本段交通方式' : '整程交通方式') : routeAction ? '比较公交方案' : '编辑当天行程'} onClose={() => { if (placePicker || activityAction || transportAction || routeAction) closeEditorAction(); else setPanel(null) }} wide busy={applying || !!locating || preparingPlace || placeSaving}><div className="edit-content">
-      {placePicker?.lodging ? <>{editorRecovery}<LodgingEditor trip={trip!} nights={nights} conversation={placePicker.conversation} blocked={needsReload}
+    {panel === 'edit' && day && <Dialog className={routeAction || transportAction?.rail ? 'dialog--route-comparison' : ''} title={transportAction?.rail ? '往返车次' : placePicker?.lodging ? '安排住宿' : placePicker ? placePicker.activity ? '替换地点' : '新增地点' : activityAction ? activityAction.kind === 'move' ? '移动活动' : '删除活动' : transportAction ? (transportAction.leg ? '本段交通方式' : '整程交通方式') : routeAction ? '比较公交方案' : '编辑当天行程'} onClose={() => { if (placePicker || activityAction || transportAction || routeAction) closeEditorAction(); else setPanel(null) }} wide busy={applying || !!locating || preparingPlace || placeSaving}><div className="edit-content">
+      {transportAction?.rail ? <>{editorRecovery}<RailEditor trip={trip!} days={days} conversation={transportAction.conversation} blocked={needsReload}
+        onCancel={closeEditorAction} onConflict={error => showRevisionConflict(error, transportAction.conversation, true)}
+        onSave={edit => saveDraftChange(transportAction.conversation, () => selectTrains(transportAction.conversation, edit), '往返车次已更新到草稿，请核对时间后应用修改。')} /></>
+        : placePicker?.lodging ? <>{editorRecovery}<LodgingEditor trip={trip!} nights={nights} conversation={placePicker.conversation} blocked={needsReload}
         onCancel={closeEditorAction} onConflict={error => showRevisionConflict(error, placePicker.conversation, true)}
         onSave={edit => saveDraftChange(placePicker.conversation, () => setTripLodging(placePicker.conversation, edit), '住宿已更新到草稿，应用修改后生效。')} /></>
         : placePicker ? <PlacePicker conversation={placePicker.conversation} day={placePicker.day} destination={trip!.destination} activity={placePicker.activity} restore={placePicker.restore} initialTime={placePicker.initialTime} onSelect={savePlaceSelection} onCancel={closeEditorAction} /> : activityAction ? <ActivityAction kind={activityAction.kind} conversation={activityAction.conversation} activity={activityAction.activity} days={days} initialTargetIndex={activityAction.initialTargetIndex} initialTargetDay={activityAction.initialTargetDay} onSave={saveActivityAction} onPark={() => parkActivity(activityAction.activity)} onCancel={closeEditorAction} />
@@ -1259,6 +1266,10 @@ export default function App() {
           {invalidInputs.departureDate !== undefined && <p id="departure-date-error" className="inline-error" role="alert">请填写有效的公历日期，例如 2028-02-29，或留空。</p>}
         </div>}
         {trip && <div className="editor-transport"><div><strong>整程交通方式：{transportModes[trip.transportMode ?? 'walking']}</strong><p>跟随整程的路段使用此方式</p></div><button id="change-trip-transport" type="button" className="secondary-button" disabled={!ready || hasInvalidInput} onClick={() => void openTransportAction()}>切换交通方式</button></div>}
+        {trip && <div className="editor-transport">
+          <div><strong>往返车次</strong><p>{trip.rail ? [...trip.rail.outbound, ...trip.rail.inbound].map(leg => leg.number).join(' / ') + ' · 进出站各预留 ' + trip.rail.bufferMinutes + ' 分钟' : '查找与首末日活动时间合适的去程和返程列车'}</p></div>
+          <button id="edit-trains" type="button" className="secondary-button" disabled={!ready || hasInvalidInput || sending} onClick={() => void openTransportAction({ kind: 'rail' })}>{trip.rail ? '修改车次' : '查询往返车次'}</button>
+        </div>}
         {trip && nights > 0 && <div className="editor-transport editor-lodging">
           <div><strong>{stay ? '住宿 · ' + stay.place.name : '安排住宿'}</strong>
             <p>{stayDates(trip, nights)}{stay && (stay.nightlyCost ? ' · 合计 ' + formatCost(stay.nightlyCost.amountFen * nights) : ' · 房费待确认')}</p>

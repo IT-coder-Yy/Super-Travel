@@ -34,6 +34,7 @@ export default defineConfig({
         codeSplitting: { groups: [
           { name: 'leaflet', test: /[\\/]node_modules[\\/](?:protomaps-)?leaflet[\\/]/ },
           { name: 'replay', test: /[\\/]src[\\/]replay\.ts$/ },
+          { name: 'rail', test: /[\\/]src[\\/](?:rail\.ts|components[\\/]RailEditor\.tsx)$/ },
         ] },
       },
     },
