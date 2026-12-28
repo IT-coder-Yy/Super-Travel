@@ -58,8 +58,7 @@ async function unobstructed(element: Locator) {
   }), { timeout: 3000 }).toBe(true)
 }
 
-test('键盘仅缩小视觉视口时仍可写对话，切换和缩放不改变未发内容', async ({ page, localApp }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
+async function startWithReminders(page: Page, localApp: LocalApp) {
   // 其他行程的到期提醒会占满首页上方空间。确保用例单跑时同样覆盖它。
   const attention = ['入馆票', '特展票'].map((name, i): HomeBooking => ({
     id: String(i), name, conversationId: 'other', title: '另一趟旅行', revision: 1, conflict: false,
@@ -72,6 +71,35 @@ test('键盘仅缩小视觉视口时仍可写对话，切换和缩放不改变�
   await start(page, localApp)
   const reminders = page.locator('.home-bookings')
   await expect(reminders.getByRole('button')).toHaveCount(2)
+  return reminders
+}
+
+for (const [width, height, visible, resizeWindow] of [[960, 640, 260, false], [375, 667, 300, true], [844, 390, 180, true]] as const) {
+  test(`触屏键盘弹出且有首页提醒时能直接发送消息 ${width}×${height}`, async ({ page, localApp }) => {
+    await page.setViewportSize({ width, height })
+    const reminders = await startWithReminders(page, localApp)
+    await localApp.request('/model/configure', 'POST', { base_url: 'https://fixture.invalid/v1', model: 'fixture', api_key: 'fixture' })
+    if (width <= 760) await button(page, '对话').tap()
+    const input = page.getByLabel('旅行对话输入')
+    const send = button(page, '发送消息')
+    await input.fill('你好')
+    if (resizeWindow) await page.setViewportSize({ width, height: visible })
+    else await visibleArea(page, visible, 15)
+    await expect(reminders).toBeHidden()
+    await unobstructed(input)
+    await unobstructed(send)
+    await send.tap()
+    await expect(input).toHaveValue('')
+    if (resizeWindow) await page.setViewportSize({ width, height })
+    else await visibleArea(page, height)
+    await expect(reminders).toBeVisible()
+    await expect(page.locator('.message--user p')).toHaveText('你好')
+  })
+}
+
+test('键盘仅缩小视觉视口时仍可写对话，切换和缩放不改变未发内容', async ({ page, localApp }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const reminders = await startWithReminders(page, localApp)
   await button(page, '对话').tap()
   const input = page.getByLabel('旅行对话输入')
   await input.fill('周末出发，先不发送')
