@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, createConversation, listConversations, listRecoveryOptions, readConversation, recoverConversation, saveConversation } from '../api'
+import { ApiError, createConversation, discardTripDraft, listConversations, listRecoveryOptions, readConversation, recoverConversation, saveConversation } from '../api'
 import { getBackendConnection } from '../desktop'
-import { createWorkspace, hasTripDraft, isWorkspaceData, type ConversationSummary, type RecoveryOption, type WorkspaceData } from '../types'
+import { createWorkspace, hasTripDraft, isWorkspaceData, type Conversation, type ConversationSummary, type RecoveryOption, type WorkspaceData } from '../types'
 
+type WriteMode = 'save' | 'discard'
 const describeError = (error: unknown) => error instanceof Error ? error.message : '操作没有完成，请重试。'
 function workspaceJSON(data: WorkspaceData) {
-  // 放弃草稿时发送空列表，服务端落盘时省略这个字段。
+  // 旧会话可能带有空的订票草稿，服务端落盘时省略这个字段。
   if (!hasTripDraft(data) && data.draftBookingActions?.length === 0) data = { ...data, draftBookingActions: undefined }
   // 草稿依据由服务端随到访日期和地点重新计算，不属于客户端提交的修改。
   return JSON.stringify({ ...data, draftBookingGuides: undefined }, (_key, value) =>
@@ -15,7 +16,7 @@ function workspaceJSON(data: WorkspaceData) {
 export function useConversations(notify: (message: string, error?: boolean) => void, onRecovered: () => void, onFirstSave: (id: string) => void) {
   const [workspace, setWorkspace] = useState<WorkspaceData>(createWorkspace)
   const dataRef = useRef(workspace)
-  const currentRef = useRef<ConversationSummary | null>(null)
+  const currentRef = useRef<Conversation | null>(null)
   const queueRef = useRef<Promise<unknown>>(Promise.resolve())
   const connectionRef = useRef<Promise<void> | null>(null)
   const dirtyRef = useRef(false)
@@ -36,42 +37,49 @@ export function useConversations(notify: (message: string, error?: boolean) => v
     if (next.selectedDay !== 0 && !nextDays.some(item => item.day === next.selectedDay)) next = { ...next, selectedDay: nextDays[0]?.day ?? 1 }
     dataRef.current = next; dirtyRef.current = isDirty; setWorkspace(next); setDirty(isDirty)
   }
-  function setDocument(document: ConversationSummary | null) { currentRef.current = document; setCurrent(document) }
+  function setDocument(document: Conversation | null) { currentRef.current = document; setCurrent(document) }
 
-  async function writeWorkspace(next: WorkspaceData, expected = next): Promise<void> {
+  async function writeWorkspace(next: WorkspaceData, expected = next, mode: WriteMode = 'save'): Promise<void> {
     const base = currentRef.current
     let document
     if (!base) document = await createConversation(next.trip ? `${next.trip.destination}之旅` : '我的新旅程', next)
     else {
-      try { document = await saveConversation(base, next) }
+      try { document = mode === 'discard' ? await discardTripDraft(base) : await saveConversation(base, next) }
       catch (error) {
         if (error instanceof ApiError && error.status < 500) throw error
         const observed = await readConversation(base.id).catch(() => null)
         if (!observed || observed.id !== base.id || observed.revision <= base.revision) throw error
         // Only acknowledge the attempted write if the whole saved workspace matches.
-        if (observed.revision !== base.revision + 1 || observed.title !== base.title || workspaceJSON(observed.data) !== workspaceJSON(next)) {
+        const written = mode === 'discard' ? { ...next, selectedDay: base.data.selectedDay, favorites: base.data.favorites } : next
+        if (observed.revision !== base.revision + 1 || observed.title !== base.title || workspaceJSON(observed.data) !== workspaceJSON(written)) {
           throw new ApiError('保存应答中断，行程已有其他修改，请重新读取后核对。', 409, 'revision_conflict')
         }
         document = observed
       }
       if (document.id !== base.id || document.revision !== base.revision + 1) throw new Error('保存返回的行程版本有误，请重新读取。')
+      if (mode === 'discard' && (!isWorkspaceData(document.data) || hasTripDraft(document.data))) throw new Error('放弃草稿的结果无法确认，请重新读取。')
     }
     if (currentRef.current?.id !== base?.id || currentRef.current?.revision !== base?.revision) throw new Error('行程已变化，请重新核对保存结果。')
     if (!base) onFirstSave(document.id)
     setDocument(document)
     if (dataRef.current === expected) {
-      if (next !== expected || next.draftBookingGuides !== document.data.draftBookingGuides) {
+      if (mode === 'discard') {
+        // 放弃只清除草稿。尚未保存的收藏和日期选择仍走正常的自动保存。
+        const { selectedDay, favorites } = next
+        const pending = selectedDay !== document.data.selectedDay || JSON.stringify(favorites) !== JSON.stringify(document.data.favorites)
+        change({ ...document.data, selectedDay, favorites }, pending)
+      } else if (next !== expected || next.draftBookingGuides !== document.data.draftBookingGuides) {
         change({ ...next, draftBookingGuides: document.data.draftBookingGuides }, false)
       } else { dirtyRef.current = false; setDirty(false) }
     }
     setHistory(items => [document, ...items.filter(item => item.id !== document.id)])
   }
 
-  async function persist(next: WorkspaceData = dataRef.current, expected = next): Promise<void> {
+  async function persist(next: WorkspaceData = dataRef.current, expected = next, mode: WriteMode = 'save'): Promise<void> {
     if (connectionRef.current) throw new Error('本地会话仍在加载，请稍后再保存。')
     if (!ready) throw new Error('本地服务尚未连接，当前修改还没有保存。请在设置中重新连接。')
     setSaving(true)
-    const operation = queueRef.current.catch(() => undefined).then(() => writeWorkspace(next, expected))
+    const operation = queueRef.current.catch(() => undefined).then(() => writeWorkspace(next, expected, mode))
     queueRef.current = operation
     try { await operation } finally { if (queueRef.current === operation) setSaving(false) }
   }

@@ -278,6 +278,8 @@ def test_unchanged_legacy_put_and_dated_changes_cannot_forge_trains(app, railway
         forged = deepcopy(draft["data"])
         forged["draftTrip"]["rail"]["outbound"][0]["fareFen"] = 10
         assert save(client, draft, forged).json()["detail"]["code"] == "rail_protected"
+        cleared = {**draft["data"], "draft": None, "draftTrip": None, "draftCandidates": None}
+        assert save(client, draft, cleared).json()["detail"]["code"] == "rail_protected"
         altered = deepcopy(draft["data"])
         altered["draftTrip"]["departureDate"] = "2099-01-02"
         del altered["draftTrip"]["rail"]

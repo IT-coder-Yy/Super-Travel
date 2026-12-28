@@ -13,7 +13,7 @@ import { useAppUpdate } from './hooks/useAppUpdate'
 import { useActivityDrag } from './hooks/useActivityDrag'
 import { Activity as ReactActivity, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, Check, CirclePlay, ChevronRight, Clock3, Download, FolderOpen, BookmarkPlus, GripVertical, Heart, History, Image as ImageIcon, Layers, Lightbulb, LoaderCircle, LocateFixed, Map, MapPin, MapPinned, MessageCircle, Minus, Navigation, Pencil, Plus, RotateCcw, Save, Send, Settings, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react'
-import { ApiError, exportTrip, addTripCandidate, deleteTripCandidate, discardTripDraft, insertTripCandidate, parkTripActivity, applyTripDraft, cancelAgent, createConversation, deleteTripActivity, listConversations, moveTripActivity, readConversation, resolveTripPlace, restorePreviousTrip, selectDayRoute, selectTrains, selectTripPlace, selectTripRoute, setTripLodging, setTripLegTransport, setTripTransport, sendAgentMessage } from './api'
+import { ApiError, exportTrip, addTripCandidate, deleteTripCandidate, insertTripCandidate, parkTripActivity, applyTripDraft, cancelAgent, createConversation, deleteTripActivity, listConversations, moveTripActivity, readConversation, resolveTripPlace, restorePreviousTrip, selectDayRoute, selectTrains, selectTripPlace, selectTripRoute, setTripLodging, setTripLegTransport, setTripTransport, sendAgentMessage } from './api'
 import { cancelUpdate, chooseDataDirectory, getAppVersion, onBeforeClose } from './desktop'
 import { MapCanvas } from './components/MapCanvas'
 import { isLocated, RealMap, useMapLocation } from './components/RealMap'
@@ -811,24 +811,24 @@ export default function App() {
     return { ...data, selectedDay: target.day }
   }
   async function discardDraft() {
-    if (!hasTripDraft(dataRef.current) || applying || locating || placeFlowRef.current || agentWorking) return
+    if (!hasTripDraft(dataRef.current) || applying || locating || placeFlowRef.current || placeSaveRef.current || agentWorking || sending) return
     setPlaceError('')
     setApplying(true)
-    try {
+    const operation = (async () => {
       await queueRef.current.catch(() => undefined)
-      if (dirtyRef.current || !trip) {
-        const next = followSelection({ ...dataRef.current, draft: null, draftTrip: null, draftCandidates: null, draftBookingGuides: undefined })
-        if (next.draftBookingActions) next.draftBookingActions = []
-        await persist(next); change(next, false)
-      } else {
-        if (!currentRef.current) throw new Error('会话尚未保存，请先保存后再放弃草稿。')
-        const document = await discardTripDraft(currentRef.current)
-        if (!isWorkspaceData(document.data)) throw new Error('返回内容无法显示，请重新打开此会话。')
-        setDocument(document); change(followSelection(document.data), false)
-      }
+      if (trip && (!currentRef.current || currentRef.current.id !== current?.id)) throw new Error('会话已变化，请重新打开编辑。')
+      const data = dataRef.current
+      const next = followSelection({ ...data, draft: null, draftTrip: null, draftCandidates: null, draftBookingGuides: undefined, draftBookingActions: undefined })
+      await persist(next, data, trip ? 'discard' : 'save')
+    })()
+    placeSaveRef.current = operation
+    try {
+      await operation
       setInvalidInputs({}); setPanel(null); notify('已放弃日程和候选草稿，正式内容未改变。')
-    } catch (error) { setPlaceError(describeError(error)); notify(describeError(error), true) }
-    finally { setApplying(false) }
+    } catch (error) {
+      if (panel !== 'edit' || !showRevisionConflict(error, currentRef.current)) { setPlaceError(describeError(error)); notify(describeError(error), true) }
+    }
+    finally { placeSaveRef.current = null; setApplying(false) }
   }
   async function applyDraft(forExport = false) {
     const draft = dataRef.current.draft ?? dataRef.current.days

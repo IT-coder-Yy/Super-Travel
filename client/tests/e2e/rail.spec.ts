@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { Conversation } from '../../src/types'
-import { expect, test, type LocalApp } from '../fixtures/local-app'
+import { expect, mockDesktopClose, test, type DesktopWindow, type LocalApp } from '../fixtures/local-app'
 
 test.use({ reducedMotion: 'reduce', timezoneId: 'America/Los_Angeles' })
 
@@ -64,11 +64,64 @@ test('去返分别选车次，正式版隔离、重启和上一版恢复', async
   expect((await read()).data.trip!.rail).toBeUndefined()
 })
 
-test('先选去程，再补返程时保留原去程及其查询时间', async ({ page, localApp }) => {
+async function saveOutbound(page: Page, localApp: LocalApp) {
   const read = await open(page, localApp)
   await search(page)
   await page.getByRole('radio', { name: /G101/ }).check()
   await page.getByRole('button', { name: '保存车次到草稿' }).click()
+  await expect(page.getByRole('button', { name: '修改车次' })).toBeVisible()
+  return read
+}
+
+test('保存车次后立即改期并放弃，只提交一次专用撤销，保留未保存的收藏和日期选择', async ({ page, localApp }) => {
+  const read = await saveOutbound(page, localApp)
+  const before = await read()
+  await page.getByRole('button', { name: '关闭窗口' }).click()
+  await page.getByRole('button', { name: '收藏地点', exact: true }).click()
+  await page.getByRole('button', { name: '继续编辑草稿' }).click()
+  await page.locator('.editor-day-tabs').getByRole('button', { name: '第 2 天' }).click()
+  const response = page.waitForResponse(r => r.request().method() === 'PUT' || r.url().endsWith('/trip/discard'))
+  await page.locator('#departure-date').fill('2099-01-05')
+  await page.getByRole('button', { name: '放弃修改' }).press('Enter')
+  const discarded = await response
+  expect(discarded.url()).toMatch(/\/trip\/discard$/)
+  expect(discarded.status()).toBe(200)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect.poll(async () => (await read()).data).toMatchObject({
+    trip: before.data.trip, days: before.data.days, draft: null, draftTrip: null, favorites: ['stop-1'], selectedDay: 2,
+  })
+})
+
+test('改期自动保存期间放弃并关窗，遇到其他窗口修改会保留窗口和最新草稿', async ({ page, localApp }) => {
+  await mockDesktopClose(page, localApp.connection)
+  const read = await saveOutbound(page, localApp)
+  const before = await read()
+  const path = '/conversations/' + before.id
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api' + path, async route => {
+    const response = await route.fetch()
+    await held
+    await route.fulfill({ response })
+  }, { times: 1 })
+  await page.locator('#departure-date').fill('2099-01-05')
+  await expect.poll(async () => (await read()).data.draftTrip?.departureDate).toBe('2099-01-05')
+  const newer = await read()
+  newer.data.draft![0].activities[0].description = '其他窗口的修改'
+  const saved = await localApp.request(path, 'PUT', { title: newer.title, expected_revision: newer.revision, data: newer.data })
+  const discard = page.getByRole('button', { name: '放弃修改' })
+  await discard.press('Enter')
+  try {
+    await expect(discard).toBeDisabled()
+    await page.evaluate(() => { void (window as DesktopWindow).requestClose() })
+  } finally { release() }
+  await expect(page.getByRole('button', { name: '重新读取会话' })).toBeVisible()
+  await expect(page.locator('body')).toHaveAttribute('data-destroyed', '0')
+  expect(await read()).toEqual(saved)
+})
+
+test('先选去程，再补返程时保留原去程及其查询时间', async ({ page, localApp }) => {
+  const read = await saveOutbound(page, localApp)
   await page.getByRole('button', { name: '应用修改' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const first = (await read()).data.trip!.rail!
