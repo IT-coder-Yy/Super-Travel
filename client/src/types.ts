@@ -10,6 +10,7 @@ export type Lodging = { place: Place; nightlyCost?: Activity['cost']; routes?: R
 export type LodgingEdit = { selection_id?: string; nightly_cost_fen: number | null } | { remove: true }
 export type TripMeta = { destination: string; summary: string; generatedAt: string; transportMode?: 'walking' | 'driving' | 'transit' | null; departureDate?: string | null; lodging?: Lodging | null }
 export type BookingRule = { enabled: boolean; amount: number; unit: 'days' | 'hours'; time?: string | null }
+export type Preparation = { id: string; name: string; completed: boolean; day?: number; activityId?: string; reminder?: BookingRule }
 export type BookingVisit = { placeId: string; placeName: string; day: number; time: string; departureDate?: string | null }
 export type BookingEdit = { id: string; activityId: string; name: string; reminder: BookingRule; visit?: BookingVisit; readDueMinute?: string; completedAt?: string; endedAt?: string }
 export type BookingChange = { kind: 'rescheduled' | 'candidate' | 'removed' | 'replaced' | 'unlocated'; current: (Omit<BookingVisit, 'placeId'> & { placeId: string | null }) | null }
@@ -17,9 +18,9 @@ export type BookingDraftChange = { id: string; name: string; visit: BookingVisit
 export type BookingAction = 'read' | 'complete' | 'reopen' | 'adopt' | 'rebook' | 'end'
 export type BookingReminder = { id: string; activityId: string; name: string; placeName: string; visit: BookingVisit; booked: boolean; change: BookingChange | null; state: 'due' | 'read' | 'upcoming' | 'needs_date' | 'needs_visit' | 'off' | 'completed' | 'ended'; dueTime: string | null }
 export type BookingReminderList = { revision: number; items: BookingReminder[] }
-export type HomeBooking = Pick<BookingReminder, 'id' | 'name' | 'visit' | 'state' | 'dueTime'> & {
+export type HomeBooking = Pick<BookingReminder, 'id' | 'name' | 'state' | 'dueTime'> & {
   conversationId: string; title: string; revision: number; departureDate: string | null; conflict: boolean
-}
+} & ({ kind?: 'booking'; visit: BookingVisit } | { kind: 'preparation'; scope: string })
 export type HomeBookingList = { groups: Record<'attention' | 'today' | 'upcoming' | 'undated', HomeBooking[]>; unavailable: number }
 export type TransitSegment = { mode: 'walking' | 'bus' | 'subway' | 'other'; lineName?: string | null; departureStop?: string | null; arrivalStop?: string | null }
 export type TransitDetails = { segments: TransitSegment[]; transferCount?: number | null; fare?: { amountFen: number; currency: 'CNY' } | null }
@@ -47,7 +48,8 @@ export type Message = { id: string; role: 'user' | 'assistant'; content: string;
 export type AgentState = { preference_summary?: string; persisted?: boolean; run_id?: string | null; status: 'idle' | 'running' | 'replanning' | 'completed' | 'failed' | 'cancelled' | 'needs_input' | 'interrupted'; plan?: string[]; results?: { step: string; content: string }[]; content?: string; error?: string | null; tool_calls?: number; guide_calls?: number; guide_lookups?: number; external_calls?: number }
 export type WorkspaceData = { schema: 1; days: TripDay[]; selectedDay: number; messages: Message[]; favorites: string[]; draft: TripDay[] | null; candidates?: Candidate[]; draftCandidates?: Candidate[] | null; trip?: TripMeta; draftTrip?: TripMeta | null; bookingActions?: BookingEdit[]; draftBookingActions?: BookingEdit[];
   bookingGuides?: Record<string, GuideSource>; draftBookingGuides?: Record<string, GuideSource>
-  previousTrip?: { days: TripDay[]; trip: TripMeta; candidates?: Candidate[]; removedFavorites?: string[] } | null; agent?: AgentState; agentPending?: boolean }
+  preparations?: Preparation[]; draftPreparations?: Preparation[]
+  previousTrip?: { days: TripDay[]; trip: TripMeta; candidates?: Candidate[]; removedFavorites?: string[]; preparations?: Preparation[] } | null; agent?: AgentState; agentPending?: boolean }
 export type ConversationSummary = { id: string; title: string; revision: number; updated_at: string }
 export type Conversation = ConversationSummary & { data: WorkspaceData }
 export const preferenceOptions = {
@@ -141,19 +143,31 @@ export function mergeBookings(saved: BookingEdit[] = [], edits: BookingEdit[] = 
 }
 
 export const bookingTime = /^([01][0-9]|2[0-3]):[0-5][0-9]$/
+const actionId = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+function validRule(rule: BookingRule) {
+  return rule && typeof rule.enabled === 'boolean' && Number.isSafeInteger(rule.amount) && rule.amount > 0 &&
+    ['days', 'hours'].includes(rule.unit) && (rule.time == null || rule.unit === 'days' && typeof rule.time === 'string' && bookingTime.test(rule.time))
+}
+function validPreparations(value: unknown) {
+  return value === undefined || Array.isArray(value) && value.every(item =>
+    typeof item?.id === 'string' && actionId.test(item.id) && typeof item.completed === 'boolean' &&
+    typeof item.name === 'string' && item.name.trim() && [...item.name].length <= 2000 &&
+    (item.day == null || Number.isInteger(item.day) && item.day >= 1 && item.day <= 7) &&
+    (item.activityId == null || item.day == null && typeof item.activityId === 'string' && item.activityId.trim() && [...item.activityId].length <= 200) &&
+    (item.reminder == null || validRule(item.reminder) && (item.activityId || item.reminder.time))
+  ) && new Set(value.map(item => item.id)).size === value.length
+}
 function validSavedBookings(value: unknown): boolean {
   if (!Array.isArray(value)) return false
   const shortText = (text: unknown) => typeof text === 'string' && text.trim().length > 0 && [...text].length <= 200
   const clockTime = (time: unknown) => typeof time === 'string' && bookingTime.test(time)
   return value.every(item => {
     const rule = item?.reminder, visit = item?.visit
-    return typeof item?.id === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(item.id) &&
+    return typeof item?.id === 'string' && actionId.test(item.id) &&
       (item.readDueMinute == null || typeof item.readDueMinute === 'string' && /^-?[0-9]{1,20}$/.test(item.readDueMinute)) &&
       (item.completedAt == null || typeof item.completedAt === 'string' && Number.isFinite(Date.parse(item.completedAt))) &&
       (item.endedAt == null || typeof item.endedAt === 'string' && Number.isFinite(Date.parse(item.endedAt))) &&
-      shortText(item.activityId) && shortText(item.name) && rule && typeof rule.enabled === 'boolean' &&
-      Number.isSafeInteger(rule.amount) && rule.amount > 0 && ['days', 'hours'].includes(rule.unit) &&
-      (rule.time == null || rule.unit === 'days' && clockTime(rule.time)) && visit &&
+      shortText(item.activityId) && shortText(item.name) && validRule(rule) && visit &&
       shortText(visit.placeId) && shortText(visit.placeName) && Number.isInteger(visit.day) && visit.day >= 1 && visit.day <= 7 &&
       clockTime(visit.time) && (visit.departureDate == null || validDepartureDate(visit.departureDate))
   }) && new Set(value.map(item => item.id)).size === value.length
@@ -222,6 +236,7 @@ export function isWorkspaceData(value: unknown): value is WorkspaceData {
   const data = value as Partial<WorkspaceData>
   return data.schema === 1 && validDays(data.days) && typeof data.selectedDay === 'number' &&
     (data.bookingActions === undefined || validSavedBookings(data.bookingActions)) && (data.draftBookingActions === undefined || validSavedBookings(data.draftBookingActions)) &&
+    validPreparations(data.preparations) && validPreparations(data.draftPreparations) && validPreparations(data.previousTrip?.preparations) &&
     (data.trip === undefined || validTrip(data.trip)) && (data.draftTrip == null || validTrip(data.draftTrip)) &&
     (data.previousTrip == null || validTrip(data.previousTrip.trip) && validDays(data.previousTrip.days) && (data.previousTrip.candidates === undefined || validCandidates(data.previousTrip.candidates)) && (data.previousTrip.removedFavorites === undefined || Array.isArray(data.previousTrip.removedFavorites) && data.previousTrip.removedFavorites.every(id => typeof id === 'string'))) &&
     (data.agentPending === undefined || typeof data.agentPending === 'boolean') &&

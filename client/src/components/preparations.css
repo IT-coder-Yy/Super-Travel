@@ -1,0 +1,39 @@
+.day-cover--real:has(.preparation-button) { display:flex; align-items:center; justify-content:space-between; gap:5px }
+.preparation-button { display:inline-flex; flex:none; align-items:center; justify-content:center; gap:4px; border-radius:8px; background:#eaf2ff; color:#225db3; font-size:12px; min-height:36px; padding:6px 9px }
+.preparation-button:hover { background:#dceaff }
+.preparation-button span { font-size:11px; font-variant-numeric:tabular-nums }
+.editor-form > .preparation-button { margin-top:12px }
+.preparation-impact { padding:10px 12px; margin-bottom:12px; color:#845520; font-size:13px; background:#fff6e5; border-radius:8px; line-height:1.65 }
+.preparation-dialog { overflow-wrap:anywhere; scroll-padding:80px 0 24px }
+.preparation-dialog .editor-form { min-width:0 }
+.preparation-dialog .muted-note { margin:8px 0 12px }
+.preparation-dialog .text-button { min-height:38px }
+.preparation-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px }
+.preparation-heading strong { display:block; font-size:17px }
+.preparation-heading small,.preparation-item small { display:block; color:#516886; margin-top:4px; font-size:12px; line-height:1.55 }
+.preparation-empty { padding:22px 18px; color:var(--muted); font-size:13px; line-height:1.7; background:var(--surface); border:1px dashed #cedcf0; border-radius:12px }
+.preparation-form { display:grid; gap:15px }
+.preparation-form .field-label { min-width:0; margin:0 }
+.preparation-form .dialog-actions { margin-top:3px }
+.preparation-item { display:grid; grid-template-columns:38px minmax(0,1fr) 38px 38px; align-items:center; padding:12px 0; border-top:1px solid var(--line); gap:4px }
+.preparation-item strong { white-space:pre-wrap; font-size:14px; line-height:1.5 }
+.preparation-toggle,.preparation-item .text-button { display:grid; place-items:center; height:38px; border-radius:9px }
+.preparation-item button:hover { background:#eef4fe }
+.preparation-toggle { color:#4f6d94 }
+.preparation-toggle[aria-pressed=true] { color:#187354; background:#e5f5f0 }
+.preparation-toggle[aria-pressed=true]+div strong { text-decoration:line-through; color:var(--muted) }
+/* 矮窗里，预约和日期并排。清单与标题同行，不占用下方活动和恢复按钮的高度。 */
+@media (min-width:761px) and (max-height:900px) {
+  .booking-overview:has(+ .day-cover--real .preparation-button) { padding:4px 6px }
+  .booking-overview + .day-cover--real:has(.preparation-button) { display:grid; grid-template-columns:auto auto; gap:0 4px; padding-inline:5px }
+  .booking-overview + .day-cover--real:has(.preparation-button) .day-cover-copy { display:contents }
+  .booking-overview + .day-cover--real:has(.preparation-button) h2 { font-size:15px }
+  .booking-overview + .day-cover--real:has(.preparation-button) p { grid-column:1/-1 }
+  .booking-overview + .day-cover--real .preparation-button { grid-area:1/2; min-height:28px; padding:4px }
+  .booking-overview + .day-cover--real .preparation-button :is(svg,span) { display:none }
+}
+@media (max-width:520px) {
+  .preparation-dialog .field-label :is(input,textarea,select) { font-size:16px }
+  .preparation-item { grid-template-columns:40px minmax(0,1fr) 40px 40px; gap:2px }
+  .preparation-item button,.preparation-dialog .text-button,.preparation-button { min-height:40px }
+}
