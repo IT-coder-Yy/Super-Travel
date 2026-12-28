@@ -18,6 +18,7 @@ from supertravel_server.candidates import (Candidate, active_candidates, as_cand
 from supertravel_server.day_routes import compare_day, confirm_day
 from supertravel_server.guide_planning import update_draft_guides
 from supertravel_server.mcp_client import ToolError
+from supertravel_server.preparations import guard_preparations
 from supertravel_server.trips import (ActivityCost, IncomingRoute, IncomingTransportOverride, Lodging, Place, TransportMode,
                                       TripMeta, TripResearch, TripResult, TripTimingError, lodging_legs, lodging_stops,
                                       lodging_time, retain_lodging_routes, validate_result)
@@ -181,6 +182,7 @@ def _route_meta(meta):
 
 
 def guard_trip_write(previous, proposed, error_type):
+    guard_preparations(previous, proposed, error_type)
     for key in ("bookingGuides", "draftBookingGuides"):
         if key in proposed and proposed[key] != previous.get(key):
             raise error_type(422, "guide_protected", "攻略依据只能来自本地查询。")
@@ -470,6 +472,7 @@ def trip_router(agents, store, error_type):
 
     def discard_draft(current):
         current.update(draft=None, draftTrip=None, draftCandidates=None)
+        current.pop("draftPreparations", None)
         current.pop("draftBookingActions", None)
         current.pop("draftBookingGuides", None)
 
@@ -485,13 +488,19 @@ def trip_router(agents, store, error_type):
                 kept.append(identifier)
         if "bookingGuides" in current:
             previous["bookingGuides"] = current.pop("bookingGuides")
+        if "preparations" in current:
+            previous["preparations"] = current.pop("preparations")
         if has_draft(current):
             apply_booking_changes(current, result["days"], result["trip"])
             guides = current.get("draftBookingGuides", previous.get("bookingGuides"))
+            preparations = current.get("draftPreparations", previous.get("preparations"))
         else:
             guides = current["previousTrip"].get("bookingGuides")
+            preparations = current["previousTrip"].get("preparations")
         if guides:
             current["bookingGuides"] = guides
+        if preparations:
+            current["preparations"] = preparations
         discard_draft(current)
         current.update(previousTrip=previous, days=result["days"], trip=result["trip"], favorites=kept, candidates=pool, selectedDay=1)
 
@@ -1016,7 +1025,8 @@ def trip_router(agents, store, error_type):
                 meta = deepcopy(data.get("draftTrip") or data["trip"])
                 formal = data["trip"]
                 result = {"days": days, "trip": meta}
-                if (_route_meta(formal) == _route_meta(meta) and (data.get("draftBookingActions") or meta != formal)
+                if (_route_meta(formal) == _route_meta(meta)
+                        and (data.get("draftBookingActions") or "draftPreparations" in data or meta != formal)
                         and days == data["days"] and pool == data.get("candidates", [])):
                     validate_result(result)
                     check_selected_routes_fresh(days, meta.get("transportMode") or "walking")

@@ -1,0 +1,71 @@
+"""Versioned trip checklist. Activities keep their IDs when moved or parked."""
+from pydantic import Field, model_validator
+
+from supertravel_server.bookings import ActionId, ReminderRule, ShortText
+from supertravel_server.candidates import active_candidates, has_draft
+from supertravel_server.trips import StrictModel
+
+
+class Preparation(StrictModel):
+    id: ActionId
+    name: str = Field(min_length=1, max_length=2000)
+    completed: bool
+    day: int | None = Field(default=None, ge=1, le=7)
+    activityId: ShortText | None = None
+    reminder: ReminderRule | None = None
+
+    @model_validator(mode="after")
+    def check_scope(self):
+        if self.day and self.activityId:
+            raise ValueError("准备事项只能关联一种范围。")
+        if self.reminder and not self.activityId and not self.reminder.time:
+            raise ValueError("全程和单日提醒需要指定钟点。")
+        return self
+
+
+def validate_preparations(items):
+    if not isinstance(items, list):
+        raise ValueError("准备清单应为列表。")
+    entries = [Preparation.model_validate(item) for item in items]
+    if len({entry.id for entry in entries}) != len(entries):
+        raise ValueError("准备事项 ID 重复。")
+    return entries
+
+
+def guard_preparations(previous, proposed, error_type):
+    # A client predating checklists may omit them during an unrelated save.
+    if "preparations" in previous:
+        proposed.setdefault("preparations", previous["preparations"])
+    if proposed.get("preparations", []) != previous.get("preparations", []):
+        raise error_type(422, "preparations_protected", "请在草稿中修改准备清单，再应用修改。")
+    old, new = previous.get("previousTrip"), proposed.get("previousTrip")
+    if isinstance(old, dict) and isinstance(new, dict) and "preparations" in old:
+        new.setdefault("preparations", old["preparations"])
+
+    if not has_draft(proposed):
+        if "draftPreparations" in proposed:
+            raise error_type(422, "preparations_invalid", "准备事项需要存入行程草稿。")
+        return
+    if "draftPreparations" in previous:
+        proposed.setdefault("draftPreparations", previous["draftPreparations"])
+    if "draftPreparations" not in proposed:
+        return
+    if not previous.get("trip"):
+        raise error_type(422, "preparations_invalid", "请先生成真实行程。")
+    try:
+        entries = validate_preparations(proposed["draftPreparations"])
+        days = proposed["draft"] if proposed.get("draft") is not None else proposed["days"]
+        numbers = {day["day"] for day in days}
+        activities = {item["id"] for day in days for item in day["activities"]}
+        activities.update(item["id"] for item in active_candidates(proposed))
+        known = {item["id"]: item for item in previous.get("draftPreparations", previous.get("preparations", []))}
+        for item in entries:
+            original = known.get(item.id, {})
+            # Deleted stops keep their tasks for reassignment. Never match by title or position.
+            if item.activityId and item.activityId not in activities and item.activityId != original.get("activityId"):
+                raise ValueError("活动已移除。")
+            if item.day and item.day not in numbers and item.day != original.get("day"):
+                raise ValueError("该行程日已移除。")
+        proposed["draftPreparations"] = [entry.model_dump(exclude_none=True) for entry in entries]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise error_type(422, "preparations_invalid", "请核对准备事项、关联范围和提醒时间。") from exc

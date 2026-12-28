@@ -18,6 +18,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 from supertravel_server.agent_service import AgentService
 from supertravel_server.bookings import validate_booking_list
 from supertravel_server.candidates import merge_candidate_fields, normalize_candidate_fields
+from supertravel_server.preparations import validate_preparations
 from supertravel_server.trip_api import guard_trip_write
 from supertravel_server.trips import Lodging, TripMeta
 
@@ -56,6 +57,9 @@ class Conversation(ConversationInput):
         for key in ("bookingActions", "draftBookingActions"):
             if key in value:
                 validate_booking_list(value[key], stored=True, formal=key == "bookingActions")
+        for snapshot, key in ((value, "preparations"), (value, "draftPreparations"), (previous, "preparations")):
+            if isinstance(snapshot, dict) and key in snapshot:
+                validate_preparations(snapshot[key])
         return normalize_candidate_fields(value)
 
     id: UUID
@@ -201,7 +205,8 @@ class ConversationStore:
                 raise StoreError(409, "revision_conflict", "会话已被更新，请重新加载。", current_revision=current.revision)
             data = merge_candidate_fields(current.data, payload.data)
             guard_trip_write(current.data, data, StoreError)
-            if AgentService._active(current.data) and any(data.get(key) != current.data.get(key) for key in ("days", "draft", "draftTrip", "candidates", "draftCandidates", "draftBookingActions")):
+            if AgentService._active(current.data) and any(data.get(key) != current.data.get(key) for key in (
+                    "days", "draft", "draftTrip", "candidates", "draftCandidates", "draftBookingActions", "draftPreparations")):
                 raise StoreError(409, "trip_busy", "请等待当前任务结束或取消后，再修改行程。")
             if "agentPending" in current.data:
                 data = {**data, **{key: current.data[key] for key in ("messages", "agent", "agentPending") if key in current.data}}
