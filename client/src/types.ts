@@ -3,14 +3,14 @@ export type PhotoPlace = { city: string; provider: Place['provider']; place_id: 
 export type PlacePhoto = { digest: string; caption: string; author: string; license: string; license_url: string; source_url: string; checked_on: string }
 export type PlaceCategory = '景点' | '餐饮' | '购物' | '住宿'
 export type PlaceSearchResult = { selection_id: string; place_id?: string; is_current?: boolean; name: string; address: string; provider: Place['provider'] }
-export type PlaceSelection = { selection_id: string; day: number; activity_id: string | null; restore_booking_id?: string; time: string; duration_minutes: number; description: string }
+export type PlaceSelection = { selection_id: string; day: number; activity_id: string | null; inherit_preparations?: boolean; restore_booking_id?: string; time: string; duration_minutes: number; description: string }
 export type ActivityMove = { activity_id: string; target_day: number; target_index: number; time: string }
 export type ActivityDeletePreview = { revision: number; activity_id: string; title: string; day: number; has_note: boolean; is_favorite: boolean; has_map_point: boolean; affected_routes: number }
 export type Lodging = { place: Place; nightlyCost?: Activity['cost']; routes?: Record<string, { departure?: TripRoute; return?: TripRoute }> | null }
 export type LodgingEdit = { selection_id?: string; nightly_cost_fen: number | null } | { remove: true }
 export type TripMeta = { destination: string; summary: string; generatedAt: string; transportMode?: 'walking' | 'driving' | 'transit' | null; departureDate?: string | null; lodging?: Lodging | null }
 export type BookingRule = { enabled: boolean; amount: number; unit: 'days' | 'hours'; time?: string | null }
-export type Preparation = { id: string; name: string; completed: boolean; day?: number; activityId?: string; reminder?: BookingRule }
+export type Preparation = { id: string; name: string; completed: boolean; day?: number; activityId?: string; replacedPlace?: string; reminder?: BookingRule }
 export type BookingVisit = { placeId: string; placeName: string; day: number; time: string; departureDate?: string | null }
 export type BookingEdit = { id: string; activityId: string; name: string; reminder: BookingRule; visit?: BookingVisit; readDueMinute?: string; completedAt?: string; endedAt?: string }
 export type BookingChange = { kind: 'rescheduled' | 'candidate' | 'removed' | 'replaced' | 'unlocated'; current: (Omit<BookingVisit, 'placeId'> & { placeId: string | null }) | null }
@@ -145,6 +145,7 @@ export function mergeBookings(saved: BookingEdit[] = [], edits: BookingEdit[] = 
 export const bookingTime = /^([01][0-9]|2[0-3]):[0-5][0-9]$/
 export const validReminderAmount = (amount: string) => /^[1-9][0-9]*$/.test(amount) && Number.isSafeInteger(Number(amount))
 const actionId = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+const shortText = (text: unknown) => typeof text === 'string' && text.trim().length > 0 && [...text].length <= 200
 function validRule(rule: BookingRule) {
   return rule && typeof rule.enabled === 'boolean' && Number.isSafeInteger(rule.amount) && rule.amount > 0 &&
     ['days', 'hours'].includes(rule.unit) && (rule.time == null || rule.unit === 'days' && typeof rule.time === 'string' && bookingTime.test(rule.time))
@@ -154,13 +155,13 @@ function validPreparations(value: unknown) {
     typeof item?.id === 'string' && actionId.test(item.id) && typeof item.completed === 'boolean' &&
     typeof item.name === 'string' && item.name.trim() && [...item.name].length <= 2000 &&
     (item.day == null || Number.isInteger(item.day) && item.day >= 1 && item.day <= 7) &&
-    (item.activityId == null || item.day == null && typeof item.activityId === 'string' && item.activityId.trim() && [...item.activityId].length <= 200) &&
-    (item.reminder == null || validRule(item.reminder) && (item.activityId || item.reminder.time))
+    (item.activityId == null || item.day == null && shortText(item.activityId)) &&
+    (item.replacedPlace == null || item.day == null && item.activityId == null && shortText(item.replacedPlace)) &&
+    (item.reminder == null || validRule(item.reminder) && (item.activityId || item.replacedPlace || item.reminder.time))
   ) && new Set(value.map(item => item.id)).size === value.length
 }
 function validSavedBookings(value: unknown): boolean {
   if (!Array.isArray(value)) return false
-  const shortText = (text: unknown) => typeof text === 'string' && text.trim().length > 0 && [...text].length <= 200
   const clockTime = (time: unknown) => typeof time === 'string' && bookingTime.test(time)
   return value.every(item => {
     const rule = item?.reminder, visit = item?.visit

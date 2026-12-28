@@ -6,7 +6,9 @@ import { Dialog } from './Dialog'
 import './preparations.css'
 
 const activeItems = (data: WorkspaceData) => data.draftPreparations ?? data.preparations ?? []
-const scopeKey = (item: Preparation) => item.activityId ? 'activity:' + item.activityId : item.day ? 'day:' + item.day : 'trip'
+const scopeKey = (item: Preparation) => item.replacedPlace ? 'replaced' : item.activityId ? 'activity:' + item.activityId : item.day ? 'day:' + item.day : 'trip'
+export const linkedPreparationCount = (data: WorkspaceData, activityId: string) =>
+  activeItems(data).filter(item => item.activityId === activityId).length
 
 function targets(data: WorkspaceData) {
   const days = data.draft ?? data.days
@@ -32,7 +34,7 @@ export function PreparationButton({ data, disabled, onOpen }: { data: WorkspaceD
 }
 
 export function PreparationImpact({ data, activityId }: { data: WorkspaceData; activityId: string }) {
-  const count = activeItems(data).filter(item => item.activityId === activityId).length
+  const count = linkedPreparationCount(data, activityId)
   return count ? <p className="preparation-impact" role="status">关联的 {count} 项准备事项会保留。删除后提醒暂停，可在准备清单里重新关联。</p> : null
 }
 
@@ -52,7 +54,7 @@ function PreparationForm({ item, isNew, stale, scopes, departure, onSave, onCanc
   const [enabled, setEnabled] = useState(item.reminder?.enabled ?? false)
   const [amount, setAmount] = useState(String(item.reminder?.amount ?? 1))
   const [unit, setUnit] = useState(item.reminder?.unit ?? 'days')
-  const [clock, setClock] = useState(item.reminder?.time ?? (item.activityId ? '' : '20:00'))
+  const [clock, setClock] = useState(item.reminder?.time ?? (item.activityId || item.replacedPlace ? '' : '20:00'))
   const target = scopes.find(option => option.key === scope)
   const activityId = scope.startsWith('activity:') ? scope.slice('activity:'.length) : undefined
   const byHour = !!activityId && unit === 'hours'
@@ -76,12 +78,12 @@ function PreparationForm({ item, isNew, stale, scopes, departure, onSave, onCanc
         if (isNew && !enabled && !activityId && event.target.value.startsWith('activity:')) setClock('')
         if (!event.target.value.startsWith('activity:') && !clock) setClock('20:00')
       }}>
-        {!target && <option value={scope} disabled>原安排已移除，请重新关联</option>}
+        {!target && <option value={scope} disabled>{item.replacedPlace ? '原地点已替换' : '原安排已移除'}，请重新关联</option>}
         {scopes.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
       </select>
     </label>
     <label className="preference-enabled"><input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} />在应用内提醒我</label>
-    {enabled && <>
+    {enabled && scope !== 'replaced' && <>
       <div className="place-timing-fields">
         <label className="field-label">提前量<input inputMode="numeric" value={amount} aria-invalid={!validAmount || undefined} onChange={event => setAmount(event.target.value)} /></label>
         <label className="field-label">提前单位<select value={byHour ? 'hours' : 'days'} onChange={event => setUnit(event.target.value as 'hours' | 'days')}>
@@ -194,7 +196,7 @@ export function PreparationList({ data, focusedId, blocked, busy, onSave, onClos
               </button>
               <div>
                 <strong>{item.name}</strong>
-                <small>{item.completed && '已完成 · '}{target?.label ?? '原安排已移除，请编辑并重新关联'}</small>
+                <small>{item.completed && '已完成 · '}{target?.label ?? (item.replacedPlace ? '原地点「' + item.replacedPlace + '」已替换，请编辑并重新关联' : '原安排已移除，请编辑并重新关联')}</small>
                 {!item.completed && rule?.enabled && <small>{!target?.scheduled ? '提醒暂停' : <>提前 {rule.amount} {rule.unit === 'hours' ? '小时' : '天 · ' + (rule.time ?? '活动时刻')}提醒{!departure && ' · 待补出发日期'}</>}</small>}
               </div>
               <button type="button" className="text-button" aria-label="编辑准备事项" onClick={() => { setError(''); setAction({ kind: 'edit', item }) }}><Pencil size={16} /></button>

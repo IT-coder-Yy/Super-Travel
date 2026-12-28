@@ -5,7 +5,7 @@ import { BookingEditor, reminderLabel, type BookingSuggestion } from './componen
 import { BookingGuide, GuideReply } from './components/BookingGuide'
 import { BookingReminders } from './components/BookingReminders'
 import { HomeBookingReminders, returnToHomeBooking } from './components/HomeBookingReminders'
-import { PreparationButton, PreparationImpact, PreparationList } from './components/PreparationList'
+import { linkedPreparationCount, PreparationButton, PreparationImpact, PreparationList } from './components/PreparationList'
 import type { HomeBooking, PreferenceChoice, Preparation } from './types'
 import { BookingDraftPreview } from './components/BookingDifference'
 import { Photo, PHOTO, PHOTO_TWO } from './components/Photo'
@@ -1284,7 +1284,9 @@ export default function App() {
       {placePicker?.lodging ? <>{editorRecovery}<LodgingEditor trip={trip!} nights={nights} conversation={placePicker.conversation} blocked={needsReload}
         onCancel={closeEditorAction} onConflict={error => showRevisionConflict(error, placePicker.conversation, true)}
         onSave={edit => saveDraftChange(placePicker.conversation, () => setTripLodging(placePicker.conversation, edit), '住宿已更新到草稿，应用修改后生效。')} /></>
-        : placePicker ? <PlacePicker conversation={placePicker.conversation} day={placePicker.day} destination={trip!.destination} activity={placePicker.activity} restore={placePicker.restore} initialTime={placePicker.initialTime} onSelect={savePlaceSelection} onCancel={closeEditorAction} />
+        : placePicker ? <PlacePicker conversation={placePicker.conversation} day={placePicker.day} destination={trip!.destination} activity={placePicker.activity}
+          preparationCount={placePicker.activity && linkedPreparationCount(workspace, placePicker.activity.id)}
+          restore={placePicker.restore} initialTime={placePicker.initialTime} onSelect={savePlaceSelection} onCancel={closeEditorAction} />
         : activityAction ? <>
           {activityAction.kind === 'delete' && <PreparationImpact data={workspace} activityId={activityAction.activity.id} />}
           <ActivityAction kind={activityAction.kind} conversation={activityAction.conversation} activity={activityAction.activity} days={days} initialTargetIndex={activityAction.initialTargetIndex} initialTargetDay={activityAction.initialTargetDay} onSave={saveActivityAction} onPark={() => parkActivity(activityAction.activity)} onCancel={closeEditorAction} />
@@ -1331,6 +1333,7 @@ export default function App() {
               <button type="button" className="text-button" disabled={!activity.place || !ready || hasInvalidInput} onClick={() => setBookingEditor({ id: crypto.randomUUID(), activity })}>添加订票待办</button>
             </div>}
             {trip && <div className="editor-location"><span>{activity.place ? activity.place.address || '已定位' : '地点名称已改，请重新定位。'}</span><div className="editor-place-actions"><button id={'replace-trip-place-' + activity.id} type="button" className="text-button" disabled={!ready || hasInvalidInput} onClick={() => void openPlacePicker({ activity })}>替换地点</button><button type="button" className="text-button" disabled={!activity.title.trim() || !ready} onClick={() => void locateActivity(activity)}>{locating === activity.id ? '定位中…' : '重新定位'}</button></div></div>}
+            {trip && linkedPreparationCount(workspace, activity.id) > 0 && <p className="muted-note">重新定位到其他地点时，准备事项会保留并暂停提醒。要一并转移，请用「替换地点」。</p>}
             {trip && <><TripLeg previous={day.activities[index - 1]} activity={activity} mode={trip.transportMode ?? 'walking'} onEditMode={index > 0 ? () => void openTransportAction({ kind: 'mode', previous: day.activities[index - 1]!, activity }) : undefined}
               onCompare={index > 0 && legTransportMode(activity, trip.transportMode) === 'transit' ? () => void openTransportAction({ kind: 'compare', previous: day.activities[index - 1]!, activity }) : undefined} actionsDisabled={!ready || preparingPlace || hasInvalidInput || sending || !activity.place || !day.activities[index - 1]?.place} />
               <ActivityCostInput id={'cost-' + activity.id} amountFen={activity.cost?.amountFen} invalid={invalidInputs['cost:' + activity.id]}

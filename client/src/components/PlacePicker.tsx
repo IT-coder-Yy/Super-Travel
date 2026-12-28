@@ -10,6 +10,7 @@ type Props = {
   day: number
   destination: string
   activity?: Activity
+  preparationCount?: number
   restore?: BookingDraftChange
   initialTime: string
   onSelect: (selection: PlaceSelection) => Promise<void>
@@ -105,8 +106,9 @@ export function PlaceSearch({ conversation, initialQuery, restore, lodging, disa
   </>
 }
 
-export function PlacePicker({ candidate = false, conversation, day, destination, activity, restore, initialTime, onSelect, onCancel }: Props) {
+export function PlacePicker({ candidate = false, conversation, day, destination, activity, preparationCount = 0, restore, initialTime, onSelect, onCancel }: Props) {
   const [selected, setSelected] = useState('')
+  const [inheritPreparations, setInheritPreparations] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [time, setTime] = useState(activity?.time ?? initialTime)
@@ -126,7 +128,8 @@ export function PlacePicker({ candidate = false, conversation, day, destination,
     }
     savingRef.current = true; setSaving(true); setError('')
     try {
-      await onSelect({ selection_id: selected, day, activity_id: activity?.id ?? null, time, duration_minutes: minutes, description })
+      await onSelect({ selection_id: selected, day, activity_id: activity?.id ?? null, time, duration_minutes: minutes, description,
+        ...(inheritPreparations ? { inherit_preparations: true } : {}) })
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '草稿没有保存，请重试。')
     } finally {
@@ -138,7 +141,7 @@ export function PlacePicker({ candidate = false, conversation, day, destination,
   return <div className="place-picker">
     <p className="place-picker-context">{candidate ? destination + ' · 加入候选，暂不排期' : '第 ' + day + ' 天 · ' + destination + (activity ? ' · 替换“' + activity.title + '”' : ' · 新增活动')}</p>
     <PlaceSearch conversation={conversation} restore={restore} initialQuery={restore?.visit.placeName ?? activity?.title} disabled={saving}
-      onChange={place => { setSelected(place?.selection_id ?? ''); setError('') }} />
+      onChange={place => { setSelected(place?.selection_id ?? ''); setInheritPreparations(false); setError('') }} />
     <form onSubmit={event => { event.preventDefault(); void save() }} noValidate>
       <fieldset className="place-picker-fields place-schedule" disabled={saving}>
         <div className="place-timing-fields">
@@ -146,6 +149,10 @@ export function PlacePicker({ candidate = false, conversation, day, destination,
           <label className="field-label">停留时长（分钟）<input type="number" required min={15} max={720} step={15} value={duration} onChange={event => setDuration(event.target.value)} /></label>
         </div>
         <div className="field-label"><label htmlFor="place-picker-notes">活动备注</label><textarea id="place-picker-notes" rows={2} maxLength={500} value={description} onChange={event => setDescription(event.target.value)} placeholder="可选，写下这次活动的安排" /></div>
+        {selected && preparationCount > 0 && <div className="preparation-impact">
+          <p>原活动关联了 {preparationCount} 项准备事项。换到其他地点时，默认保留事项并暂停提醒，可在清单里重新关联。</p>
+          <label className="preference-enabled"><input type="checkbox" checked={inheritPreparations} onChange={event => setInheritPreparations(event.target.checked)} />将这些准备事项转到新地点，提醒随新安排调整</label>
+        </div>}
         <p className="muted-note">{candidate ? '候选暂不占用行程时间，也不计入行程费用。应用修改后保存到正式候选池。' : <>新设时间按 15 分钟递增。{activity ? '更换为其他地点后，原费用将清空；未改动的备注会保留。' : '新增活动的费用先标为未知。'}保存到草稿后，仍需应用修改才会更新正式行程。</>}</p>
         {error && <p className="inline-error" role="alert">{error}</p>}
         <div className="dialog-actions"><button type="button" className="text-button" onClick={onCancel}>{candidate ? '返回候选池' : '返回编辑'}</button><button type="submit" className="primary-button" disabled={!selected}>{saving ? <LoaderCircle size={17} className="spin" /> : <Check size={17} />}{saving ? '正在保存…' : candidate ? '加入候选草稿' : '保存到草稿'}</button></div>
