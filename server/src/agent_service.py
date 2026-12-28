@@ -13,6 +13,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from supertravel_server.agents import AgentSession
+from supertravel_server.rail import dates_match, limits
 from supertravel_server.preferences import PreferencesStore
 from supertravel_server.mcp_client import McpClient, ToolError
 from supertravel_server.external_tools import ExternalTools
@@ -264,6 +265,8 @@ class AgentService:
                             if prior["destination"].removesuffix("市") == result["trip"]["destination"].removesuffix("市"):
                                 if "departureDate" in prior:
                                     result["trip"]["departureDate"] = prior["departureDate"]
+                                if prior.get("rail"):
+                                    result["trip"]["rail"] = prior["rail"]
                                 if prior.get("lodging") and len(result["days"]) > 1:
                                     result["trip"]["lodging"] = prior["lodging"]
                                     result["trip"] = retain_lodging_routes(result["trip"], result["days"], data["days"])
@@ -337,6 +340,12 @@ class AgentService:
         try:
             data = self.store.get(identifier).data
             meta = data.get("draftTrip") or data.get("trip")
+            if meta and (rail := meta.get("rail")):
+                # The planner needs time limits only. Keep origin, ticket details and fares local.
+                meta = {key: value for key, value in meta.items() if key != "rail"}
+                if dates_match(rail, meta.get("departureDate"), len(data.get("draft") or data["days"])):
+                    first, last = limits(rail)
+                    meta["trainWindow"] = {"earliestStart": first, "latestEnd": last}
             if meta and (lodging := meta.get("lodging")):
                 # Only the local route checker needs the lodging coordinates and transfer records.
                 place = {key: lodging["place"][key] for key in ("name", "address")}
