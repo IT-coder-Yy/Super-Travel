@@ -6,9 +6,11 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 ROOT=Path(__file__).resolve().parents[1]
+VERSION = json.loads((ROOT / "package.json").read_bytes())["version"]
 spec=importlib.util.spec_from_file_location("prepare_release",Path(__file__).with_name("prepare-release.py"))
 release=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
@@ -18,6 +20,31 @@ def signature(version="0.1.0"):
     return base64.b64encode(f"untrusted comment: fixture\nRWQfake\ntrusted comment: timestamp:1\tversion:{version}\nfixture\n".encode()).decode()
 
 class ReleaseTests(unittest.TestCase):
+    def test_set_version_syncs_windows_checkout_and_user_agent(self):
+        files = ("scripts/set-version.mjs", "package.json", "package-lock.json", "client/package.json",
+                 "client/src-tauri/tauri.conf.json", "client/src-tauri/Cargo.toml", "client/src-tauri/Cargo.lock",
+                 "server/pyproject.toml", "server/uv.lock")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in files:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text((ROOT / name).read_text(encoding="utf-8"), encoding="utf-8", newline="\r\n")
+            version = "1.2.34"
+            subprocess.run(["node", "scripts/set-version.mjs", version], cwd=root, check=True)
+            for name in ("package.json", "package-lock.json", "client/package.json", "client/src-tauri/tauri.conf.json"):
+                self.assertEqual(json.loads((root / name).read_bytes())["version"], version, name)
+            packages = json.loads((root / "package-lock.json").read_bytes())["packages"]
+            for name in ("", "client"):
+                self.assertEqual(packages[name]["version"], version)
+            config = json.loads((root / "client/src-tauri/tauri.conf.json").read_bytes())
+            self.assertEqual(config["app"]["windows"][0]["userAgent"].split()[0], f"SuperTravel/{version}")
+            for name, section in (("client/src-tauri/Cargo.toml", "package"), ("server/pyproject.toml", "project")):
+                self.assertEqual(tomllib.loads((root / name).read_text(encoding="utf-8"))[section]["version"], version)
+            for name, project in (("client/src-tauri/Cargo.lock", "supertravel-desktop"), ("server/uv.lock", "supertravel-server")):
+                packages = tomllib.loads((root / name).read_text(encoding="utf-8"))["package"]
+                self.assertEqual([p["version"] for p in packages if p["name"] == project], [version])
+
     def test_native_upgrade_fixture_detects_changed_data(self):
         spec = importlib.util.spec_from_file_location("native_upgrade", ROOT / "client/scripts/smoke-native-update.py")
         upgrade = importlib.util.module_from_spec(spec)
@@ -26,7 +53,7 @@ class ReleaseTests(unittest.TestCase):
             root = Path(temporary)
             snapshot = upgrade.make_profile(root / "profile")
             upgrade.assert_profile(snapshot)
-            conversation = next(path for path in snapshot if path.name != "desktop.json")
+            conversation = next(path for path in snapshot if path.parent.name == "conversations")
             data = json.loads(conversation.read_text(encoding="utf-8"))["data"]
             self.assertTrue(data["draft"] and data["messages"] and data["days"])
             before = upgrade.fingerprint(root)
@@ -92,10 +119,10 @@ class ReleaseTests(unittest.TestCase):
 
     def test_release_names_match_update_urls_signatures_and_checksums(self):
         expected = {
-            "x86_64-pc-windows-msvc": ("windows-x86_64-nsis", "SuperTravel_0.1.4_x64-setup.exe", None),
-            "aarch64-apple-darwin": ("darwin-aarch64-app", "SuperTravel_0.1.4_aarch64-apple-darwin.app.tar.gz", "SuperTravel_0.1.4_aarch64.dmg"),
-            "x86_64-apple-darwin": ("darwin-x86_64-app", "SuperTravel_0.1.4_x86_64-apple-darwin.app.tar.gz", "SuperTravel_0.1.4_x64.dmg"),
-            "x86_64-unknown-linux-gnu": ("linux-x86_64-appimage", "SuperTravel_0.1.4_amd64.AppImage", None),
+            "x86_64-pc-windows-msvc": ("windows-x86_64-nsis", f"SuperTravel_{VERSION}_x64-setup.exe", None),
+            "aarch64-apple-darwin": ("darwin-aarch64-app", f"SuperTravel_{VERSION}_aarch64-apple-darwin.app.tar.gz", f"SuperTravel_{VERSION}_aarch64.dmg"),
+            "x86_64-apple-darwin": ("darwin-x86_64-app", f"SuperTravel_{VERSION}_x86_64-apple-darwin.app.tar.gz", f"SuperTravel_{VERSION}_x64.dmg"),
+            "x86_64-unknown-linux-gnu": ("linux-x86_64-appimage", f"SuperTravel_{VERSION}_amd64.AppImage", None),
         }
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -103,19 +130,19 @@ class ReleaseTests(unittest.TestCase):
             expected_platforms = {}
             for target, (platform, name, dmg) in expected.items():
                 with self.subTest(target=target):
-                    part = self.make_part(root, target, "0.1.4")
+                    part = self.make_part(root, target, VERSION)
                     metadata = json.loads((part / "platform.json").read_text(encoding="utf-8"))
                     names = {name, name + ".sig"} | ({dmg} if dmg else set())
                     self.assertEqual(metadata["platform"], platform)
                     self.assertEqual({item["name"] for item in metadata["files"]}, names)
                     self.assertEqual((part / name).read_bytes(), b"signed artifact fixture")
-                    self.assertEqual((part / (name + ".sig")).read_text(encoding="utf-8"), signature("0.1.4") + "\n")
+                    self.assertEqual((part / (name + ".sig")).read_text(encoding="utf-8"), signature(VERSION) + "\n")
                     if dmg:
                         self.assertEqual((part / dmg).read_bytes(), b"installer fixture")
                     filenames.update(names)
                     expected_platforms[platform] = {
-                        "signature": signature("0.1.4"),
-                        "url": "https://github.com/example/app/releases/download/v0.1.4/" + name,
+                        "signature": signature(VERSION),
+                        "url": f"https://github.com/example/app/releases/download/v{VERSION}/{name}",
                     }
             output = root / "release"
             release.merge(root / "collected", output)
@@ -138,12 +165,14 @@ class ReleaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             for target in release.TARGETS:
-                self.make_part(root, target)
+                self.make_part(root, target, VERSION)
             subprocess.run([sys.executable, str(ROOT / "scripts/prepare-release.py"),
                             "--merge", str(root / "collected"), "--output", str(root / "release")],
                            cwd=ROOT, check=True, capture_output=True, text=True)
             manifest = json.loads((root / "release/latest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["version"], VERSION)
             self.assertEqual(manifest["notes"], (ROOT / "docs/RELEASE_NOTES.md").read_text(encoding="utf-8").strip())
+            self.assertIn(VERSION, manifest["notes"].splitlines()[0])
 
 if __name__=="__main__":
     subprocess.run(["node","--test","client/scripts/configure-updater.test.mjs","client/scripts/configure-tools.test.mjs","server/scripts/tools-dev.test.mjs"],cwd=ROOT,check=True)
