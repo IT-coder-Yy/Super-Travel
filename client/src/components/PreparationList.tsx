@@ -129,12 +129,15 @@ export function PreparationList({ data, focusedId, blocked, busy, onSave, onClos
   const stale = action && (action.kind === 'add' ? !!existing : JSON.stringify(existing) !== JSON.stringify(action.item))
   useEffect(() => { if (recovery) setError('') }, [recovery])
   useEffect(() => {
-    if (!action && !writing && focus.current) {
+    if (action || writing || busy || blocked || !focus.current) return
+    // StrictMode 会关闭并重开弹窗，等下一帧再聚焦，避免焦点回到关闭按钮。
+    const frame = requestAnimationFrame(() => {
       const target = document.getElementById('preparation-' + focus.current) ?? addButton.current
       target?.focus()
       focus.current = undefined
-    }
-  }, [action, writing])
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [action, writing, busy, blocked])
   function cancel() {
     if (action) { focus.current = action.item.id; setAction(undefined); setError('') }
     else onClose()
