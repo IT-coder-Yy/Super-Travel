@@ -18,6 +18,10 @@ _ACTION = r"(?:去|选择?|安排|考虑|看|玩|逛|参观)"
 _EXCLUDE = rf"(?:(?:不(?:想|要|打算)?|别)(?:给我)?(?:{_ACTION}|改[去用]|购买|买|用|订|预约)|不要|避开|排除)"
 _GROUP = r"(?:(?:免费)?(?:团队|团体|旅行团队?)票?|组团)"
 _VISITOR = re.compile(rf"普通散客|{_GROUP}|散客|(?<![\d一二两三四五六七八九十])个人(?={_ACTION}|到|身份|$)")
+_NEGATED = r"(?:不再?(?:是|属于|以|按|要|跟|想|参加|打算)?|没有|别|非)"
+_COMPARISON = re.compile(rf"(?:和|跟|与|像|同|比|享受)\s*(?:{_VISITOR.pattern})"
+                         r"(?:的[^，]*|享[受有]|是否|有(?:什么)?)?\s*(?:[一同那]样|[相不]同|一致|同等|区别|差别)")
+_DESTINATION = re.compile(r"(?:去|到(?!馆|场|达)|逛|游览|参观)(?!哪里|哪儿|需|要|能|可|预约|时)\S+")
 _TICKET = re.compile(rf"(?:大?学生|儿童|成人|老人|老年|优待|优惠|普通日|研学联|年|免费)票"
                      rf"|特展票?|年卡|普通散客|{_GROUP}")
 
@@ -117,25 +121,32 @@ def _choice_excluded(text, name, field, value):
                      rf"|(?:或|还是|和|与|、)[^，。]*(?:{alternative}))", text)
 
 
-def _visitor_tickets(name, parts, cache, current):
+def _visitor_tickets(name, parts, current, mentions_venue):
     # A venue's own clause takes precedence over a standalone declaration for the day.
     local, shared = set(), set()
     rejected = False
-    for part in parts:
+    for index, part in enumerate(parts):
         visitors = list(_VISITOR.finditer(part))
         if not visitors:
             continue
+        # “和散客一样” and “散客免约，我们也可以吗” compare against another visitor.
+        # A question naming two groups side by side still needs a ticket choice.
+        if len(visitors) == 1:
+            following = parts[index + 1] if index + 1 < len(parts) else ""
+            if _COMPARISON.search(part) or (local or shared) and re.match(r"(?:那)?我们?也", following):
+                continue
         here = re.search(name, part)
-        if not here and any(label in part for v, row in cache.items() for label in _labels(v, row)):
-            continue  # This clause names a different venue.
+        if not here and (_DESTINATION.search(part) or mentions_venue(part)):
+            continue  # A visit to another venue is not a day-wide declaration.
         for match in visitors:
-            negated = re.search(r"(?:不(?:是|属于|以|按|要|跟|想|参加|打算)?|没有|别|非)$", part[:match.start()])
+            ticket = catalog.canonical_ticket(match[0])
+            negated = re.search(rf"{_NEGATED}$", part[:match.start()])
             if negated or len(visitors) == 1 and _choice_excluded(part, name, "ticket", match[0]):
-                if current and match[0] in current:
+                if current and ticket in current:
                     rejected = True
                 continue
             # Bare "个人" and "散客" retain the normal visit without inventing a ticket.
-            (local if here else shared).add(None if match[0] in ("个人", "散客") else match[0])
+            (local if here else shared).add(None if ticket in ("个人", "散客") else ticket)
     return local or shared or ({None} if rejected else set())
 
 
@@ -191,6 +202,7 @@ class GuideSession:
         version = (catalog._today(), modified, city.removesuffix("市"))
         if version != self.version:
             self.cache.clear()
+            self.venue_names = None
             self.version = version
         missing = [v for v in venues if v not in self.cache]
         for start in range(0, len(missing), 56):
@@ -205,6 +217,13 @@ class GuideSession:
             self.cache.update(zip(batch, rows, strict=True))
         return {venue: self.cache[venue] for venue in venues}
 
+    def _mentions_venue(self, text):
+        # The whole catalogue, not the order of map searches, determines which places are named.
+        if self.venue_names is None:
+            guides, _ = catalog._load(self.version[0])
+            self.venue_names = {label for guide in guides for label in (guide.name, *guide.aliases)}
+        return any(label in text for label in self.venue_names)
+
     def _choice(self, venue, field, options, text, labels, *, pinned_branch=False):
         # A ticket or branch for a different venue in the same sentence is not a choice here.
         current = getattr(venue, field)
@@ -217,15 +236,16 @@ class GuideSession:
         alternatives = rf"{kind}(?:参观)?(?:还是|或)[^，]*{kind}"
         if field == "ticket" and re.search(rf"{name}，?[^，]*{alternatives}|{alternatives}[^，]*{name}", text):
             raise GuideConflict(f"请确认{venue.name}要用的票种。")
-        if current and _choice_excluded(text, name, field, current):
+        groups = field == "ticket" and (re.search(_GROUP, text) or current and re.fullmatch(_GROUP, current))
+        if current and not (groups and _VISITOR.fullmatch(current)) and _choice_excluded(text, name, field, current):
             venue = venue.model_copy(update={field: None})
         # Unselected map hits cannot invalidate a known branch when checking for a conflict.
         identified = pinned_branch or not venue.place_id or len({v.place_id for v in self.cache if v.name in labels and v.place_id}) == 1
         changing_branch = field == "branch" and current and identified
         replies = text.split("，") if field == "ticket" or changing_branch else [text.strip("， ")]
         choices = []
-        if field == "ticket" and (re.search(_GROUP, text) or current and re.fullmatch(_GROUP, current)):
-            visitors = _visitor_tickets(name, replies, self.cache, current)
+        if groups:
+            visitors = _visitor_tickets(name, replies, current, self._mentions_venue)
             choices = [venue.model_copy(update={"ticket": value}) for value in visitors]
             options = [value for value in options if not _VISITOR.fullmatch(value)]
         for value in options:
@@ -246,13 +266,23 @@ class GuideSession:
             raise GuideConflict(f"请确认{venue.name}要用的票种。")
         return choices[0] if len(choices) == 1 else venue
 
+    def _ticket(self, venue, row, text):
+        labels = _labels(venue, row)
+        tickets = {v.ticket for v in self.cache if v.ticket and v.name in labels
+                   and v.place_id in (None, venue.place_id) and v.visit_date in (None, venue.visit_date)
+                   and v.branch in (None, venue.branch)}
+        tickets.update(row.get("options", {}).get("ticket", []))
+        tickets.update(_TICKET.findall(text))
+        if (ticket := catalog.canonical_ticket(venue.ticket)) != venue.ticket:
+            venue = venue.model_copy(update={"ticket": ticket})
+        return self._choice(venue, "ticket", tickets, text, labels)
+
     def _match(self, visits, request, *, submitting=False):
         # One cached lookup may serve several visits, but each day has its own user choices.
         places = {(day, v): v.model_copy(update={"branch": None, "ticket": None}) for day, v in visits}
         rows = self.query(self.city, places.values())
         texts = {}
         lookup = {}
-        queried = [v for v in self.cache if v.ticket]
         for key, place in places.items():
             day, venue = key
             if day not in texts:
@@ -272,12 +302,7 @@ class GuideSession:
             else:
                 branches = set(options.get("branch", [])).union(row.get("other_branches", []))
                 venue = self._choice(venue, "branch", branches, text, labels)
-            tickets = {v.ticket for v in queried if v.name in labels
-                       and v.place_id in (None, venue.place_id) and v.visit_date in (None, venue.visit_date)
-                       and v.branch in (None, venue.branch)}
-            tickets.update(options.get("ticket", []))
-            tickets.update(_TICKET.findall(text))
-            lookup[key] = self._choice(venue, "ticket", tickets, text, labels)
+            lookup[key] = self._ticket(venue, row, text)
         matches = self.query(self.city, lookup.values())
         # A missing ticket cannot override a verified venue restriction or inherit a release time.
         pending = {v: v.model_copy(update={"ticket": None}) for v, row in matches.items()
@@ -311,12 +336,14 @@ class GuideSession:
                    and (not venue.visit_date or v.visit_date == venue.visit_date)
                    and (not v.branch or v.branch == venue.branch)}
             venues.append(venue.model_copy(update={"place_id": ids.pop()}) if len(ids) == 1 else venue)
-        matches = self.query(query.city, venues)
-        # Use the user's ticket even when the tool only supplied the venue.
-        if tickets := set(_TICKET.findall(request)):
+        # Resolve the user's choice against all ticket options, even if the tool repeated an old ticket.
+        if request:
+            bases = {v: v.model_copy(update={"ticket": None}) for v in venues}
+            matches = self.query(query.city, bases.values())
             dates = {_visit_date(self.departure, d): d for d in range(1, 8)} if self.departure else {}
             venues = []
-            for venue, row in matches.items():
+            for venue, base in bases.items():
+                row = matches[base]
                 if day := dates.get(venue.visit_date):
                     text = _day_request(request, day, self.departure, include_global=True)
                 elif venue.visit_date and venue.visit_date in request:
@@ -324,10 +351,9 @@ class GuideSession:
                 else:
                     text = re.sub(r"[,。；;！!？?\n]", "，", request)
                 if row["requirement"] != "暂停开放":
-                    venue = self._choice(venue, "ticket", tickets, text, _labels(venue, row))
+                    venue = self._ticket(venue, row, text)
                 venues.append(venue)
-            matches = self.query(query.city, venues)
-        rows = matches.values()
+        rows = self.query(query.city, venues).values()
         if self.city:
             return [_hint(row) for row in rows]
         self.city = query.city
