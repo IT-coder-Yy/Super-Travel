@@ -316,6 +316,37 @@ def test_transfer_requires_the_same_station_and_sufficient_time(app, railway):
         assert select(client, doc, options)["data"]["draftTrip"]["rail"]["outbound"] == legs
 
 
+@pytest.mark.parametrize("origin,seats,status", [("AOH", "无", "sold_out"), ("AOH", "待核实", "unverified"),
+                                                ("ZZZ", "有", "unverified")])
+def test_only_connecting_trains_count_towards_transfer_availability(app, railway, origin, seats, status):
+    rows, calls = railway
+    rows[("NJH", "SHH")] = [row("G110", "13:15", "14:45", destination="AOH")]
+    rows[("SHH", "HZH")] = [row("G111", "12:00", "13:30", origin="AOH"),
+                             row("G112", "15:15", "16:45", origin=origin, seats=seats),
+                             row("G113", "15:15", "16:45", origin="SHH", seats="待核实"),
+                             row("G114", "18:46", "20:16", origin="AOH", seats="待核实"),
+                             row("G115", "12:01", "13:31", origin="ZZZ")]
+    rows[("HZH", "SHH")] = []
+    with TestClient(app) as client:
+        result = lookup(client, document(client), via="上海")
+        assert result["outbound"] == {"status": status, "options": []}
+        assert calls == [("NJH", "SHH", START), ("SHH", "HZH", START), ("HZH", "SHH", END)]
+
+
+def test_transfer_keeps_all_matching_pairs_including_the_four_hour_limit(app, railway):
+    rows, calls = railway
+    rows[("NJH", "SHH")] = [row("G110", "10:00", "11:30", destination="AOH"),
+                             row("G111", "13:30", "15:00", destination="AOH")]
+    rows[("SHH", "HZH")] = [row("G112", "15:30", "17:00", origin="AOH"),
+                             row("G113", "15:31", "17:01", origin="AOH")]
+    rows[("HZH", "SHH")] = []
+    with TestClient(app) as client:
+        result = lookup(client, document(client), via="上海")
+        pairs = [tuple(leg["number"] for leg in option["legs"]) for option in result["outbound"]["options"]]
+        assert sorted(pairs) == [("G110", "G112"), ("G111", "G112"), ("G111", "G113")]
+        assert calls.count(("SHH", "HZH", START)) == 1
+
+
 def test_station_seat_and_clock_validation():
     _, stations = rail._stations(STATIONS)
     query = rail._TrainQuery(date(2099, 1, 1), "NJH", "HZH", stations, datetime(2099, 1, 1, 3))
