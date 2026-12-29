@@ -814,6 +814,8 @@ export default function App() {
   }
   // 仅在同一活动跨日时跟随。普通重读和“全部”视图沿用保存的日期。
   function followSelection(data: WorkspaceData) {
+    // 回到正式行程时，清单也跟随正式版，不能带回草稿中的事项。
+    if (!hasTripDraft(data) && data.draftPreparations) data = { ...data, draftPreparations: undefined }
     const target = data.selectedDay && (data.draft ?? data.days).find(d => d.activities.some(a => a.id === selectedActivity?.id))
     if (!target || target.day === visitDay?.day || target.day === data.selectedDay) return data
     focusSelection.current = 'trip'
@@ -826,7 +828,7 @@ export default function App() {
     try {
       await queueRef.current.catch(() => undefined)
       if (dirtyRef.current || !trip) {
-        const next = followSelection({ ...dataRef.current, draft: null, draftTrip: null, draftCandidates: null, draftBookingGuides: undefined, draftPreparations: undefined })
+        const next = followSelection({ ...dataRef.current, draft: null, draftTrip: null, draftCandidates: null, draftBookingGuides: undefined })
         if (next.draftBookingActions) next.draftBookingActions = []
         await persist(next); change(next, false)
       } else {
