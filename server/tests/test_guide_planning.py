@@ -72,6 +72,7 @@ def test_consultation_has_no_remote_discovery_trip_or_duplicate_writes(app, cata
     ("杭州", "浙江省博物馆之江馆区", "我们团队想去浙博之江馆区需要预约吗？", "待核实"),
     ("杭州", "浙江省博物馆之江馆区", "团队预约浙江省博物馆之江馆区需要预约吗？", "待核实"),
     ("杭州", "浙江省博物馆之江馆区", "团队到浙博之江馆区参观需要预约吗", "待核实"),
+    ("杭州", "浙江省博物馆之江馆区", "浙江省博物馆之江馆区，团队去参观能免预约吗", "待核实"),
     ("成都", "成都自然博物馆", "免费团队参观成都自然博物馆需要预约吗？", "必须预约"),
     ("成都", "成都自然博物馆", "免费团队到成都自然博物馆需要预约吗", "必须预约"),
     ("成都", "成都自然博物馆", "成都自然博物馆对免费团队有什么预约要求", "必须预约"),
@@ -546,7 +547,7 @@ def test_current_identity_overrides_old_ticket_in_consultation_and_trip(monkeypa
 
 @pytest.mark.parametrize("preload", [False, True])
 @pytest.mark.parametrize("other", ["普通散客去四川博物院", "普通散客参观四川博物院需要预约吗", "四川博物院改为散客",
-                                   "普通散客去未收录公园", "普通散客参观未收录公园"])
+                                   "普通散客去未收录公园", "普通散客参观未收录公园", "普通散客去参观会展中心"])
 def test_other_venue_cannot_clear_saved_group(monkeypatch, preload, other):
     monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
     days = existing_trip()["days"][:1]

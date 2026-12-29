@@ -21,7 +21,9 @@ _VISITOR = re.compile(rf"普通散客|{_GROUP}|散客|(?<![\d一二两三四五�
 _NEGATED = r"(?:不再?(?:是|属于|以|按|要|跟|想|参加|打算)?|没有|别|非)"
 _COMPARISON = re.compile(rf"(?:和|跟|与|像|同|比|享受)\s*(?:{_VISITOR.pattern})"
                          r"(?:的[^，]*|享[受有]|是否|有(?:什么)?)?\s*(?:[一同那]样|[相不]同|一致|同等|区别|差别)")
-_DESTINATION = re.compile(r"(?:去|到(?!馆|场|达)|逛|游览|参观)(?!哪里|哪儿|需|要|能|可|预约|时)\S+")
+# A second verb or a question after “去参观” is not the name of another place.
+_DESTINATION = re.compile(r"(?:去|到(?!馆|场|达)|逛|游览|参观)"
+                          r"(?!参观|游览|哪里|哪儿|怎么|有什么|之前|是否|是不是|会不会|免?预约|[逛的了需要能可时还得])\S+")
 _TICKET = re.compile(rf"(?:大?学生|儿童|成人|老人|老年|优待|优惠|普通日|研学联|年|免费)票"
                      rf"|特展票?|年卡|普通散客|{_GROUP}")
 
