@@ -252,6 +252,10 @@ def test_relocating_a_new_draft_activity_after_restart_pauses_its_reminder(app, 
     None, [], {"d": None}, {"d": {"id": "baidu:d"}}, {"d": {"name": "原地点"}},
     {"d": {"id": "bad", "name": "原地点"}}, {"d": {"id": "baidu:d", "name": " "}},
     {" ": {"id": "baidu:d", "name": "原地点"}},
+    {" d": {"id": "baidu:d", "name": "原地点"}},
+    {"d": {"id": " baidu:d", "name": "原地点"}},
+    {"d": {"id": "baidu:d\u3000", "name": "原地点"}},
+    {"d": {"id": "baidu:d", "name": "原地点"}, "d\t": {"id": "baidu:b", "name": "其他地点"}},
 ])
 def test_corrupt_draft_preparation_places_can_be_recovered(app, places):
     with TestClient(app) as client:
@@ -264,6 +268,7 @@ def test_corrupt_draft_preparation_places_can_be_recovered(app, places):
         damaged = json.dumps(saved).encode()
         (store.conversations / f"{saved['id']}.json").write_bytes(damaged)
 
+        assert client.get(f"/api/conversations/{saved['id']}", headers=AUTH).status_code == 503
         assert save(client, saved, staged["data"]).status_code == 503
         option, = client.get("/api/conversations/recovery", headers=AUTH).json()
         restored = client.post(f"/api/conversations/{saved['id']}/recover", headers=AUTH, json={"token": option["token"]})
