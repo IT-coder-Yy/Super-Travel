@@ -9,30 +9,79 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
-use tokio::sync::Notify;
+use tokio::sync::oneshot;
 use url::Url;
+
+const UPDATE_CANCELLED: &str = "UPDATE_CANCELLED";
+
+#[derive(Default)]
+enum Download {
+    #[default]
+    Idle,
+    Active {
+        attempt: String,
+        _guard: oneshot::Sender<()>,
+    },
+    Cancelled(Option<String>),
+    Installing,
+}
 
 #[derive(Default)]
 pub struct Updates {
     pending: Mutex<Option<Update>>,
     busy: AtomicBool,
-    installing: AtomicBool,
-    cancelled: AtomicBool,
-    wake_cancel: Notify,
+    download: Mutex<Download>,
 }
 
 impl Updates {
-    pub fn cancel(&self) {
-        self.cancelled.store(true, Ordering::SeqCst);
-        self.wake_cancel.notify_one();
+    // A synchronous cancel can arrive before the asynchronous download starts.
+    fn begin_download(&self, attempt: String) -> Result<oneshot::Receiver<()>, &'static str> {
+        let mut state = self.download.lock().map_err(|_| "更新状态锁异常")?;
+        if matches!(&*state, Download::Cancelled(id) if id.as_ref().is_none_or(|id| id == &attempt))
+        {
+            return Err(UPDATE_CANCELLED);
+        }
+        let (guard, cancelled) = oneshot::channel();
+        *state = Download::Active {
+            attempt,
+            _guard: guard,
+        };
+        Ok(cancelled)
+    }
+
+    pub fn cancel(&self, attempt: Option<String>) -> bool {
+        let Ok(mut state) = self.download.lock() else {
+            return false;
+        };
+        match &*state {
+            Download::Installing => return false,
+            Download::Active { attempt: id, .. } if attempt.as_ref().is_some_and(|a| a != id) => {
+                return false
+            }
+            _ => {}
+        }
+        // Dropping the active sender wakes only this download, never the next retry.
+        *state = Download::Cancelled(attempt);
+        true
+    }
+
+    fn begin_install(&self) -> Result<(), &'static str> {
+        let mut state = self.download.lock().map_err(|_| "更新状态锁异常")?;
+        if !matches!(*state, Download::Active { .. }) {
+            return Err(UPDATE_CANCELLED);
+        }
+        *state = Download::Installing;
+        Ok(())
     }
 }
 
 struct Busy<'a>(&'a Updates);
 impl Drop for Busy<'_> {
     fn drop(&mut self) {
+        if let Ok(mut state) = self.0.download.lock() {
+            *state = Download::Idle;
+        }
         self.0.busy.store(false, Ordering::SeqCst);
-        self.0.installing.store(false, Ordering::SeqCst);
     }
 }
 
@@ -134,23 +183,24 @@ pub async fn check_update(
 }
 
 #[tauri::command]
-pub fn cancel_update(state: State<'_, Updates>) -> Result<(), String> {
-    if state.installing.load(Ordering::SeqCst) {
-        return Err("已开始安装，请等待应用重新启动".into());
+pub fn cancel_update(state: State<'_, Updates>, attempt: String) -> Result<(), String> {
+    if !state.cancel(Some(attempt)) {
+        return Err("UPDATE_NOT_CANCELLABLE".into());
     }
-    state.cancel();
     Ok(())
 }
 
 #[tauri::command]
-pub async fn install_update(app: AppHandle, state: State<'_, Updates>) -> Result<(), String> {
+pub async fn install_update(
+    app: AppHandle,
+    state: State<'_, Updates>,
+    attempt: String,
+) -> Result<(), String> {
     if state.busy.swap(true, Ordering::SeqCst) {
         return Err("更新操作正在进行，请稍候".into());
     }
     let _busy = Busy(&state);
-    state.cancelled.store(false, Ordering::SeqCst);
-    // Drain a cancellation left over from an earlier attempt.
-    let _ = tokio::time::timeout(Duration::ZERO, state.wake_cancel.notified()).await;
+    let mut cancelled = state.begin_download(attempt)?;
     let update = state
         .pending
         .lock()
@@ -165,9 +215,6 @@ pub async fn install_update(app: AppHandle, state: State<'_, Updates>) -> Result
     let mut bytes = None;
     let mut last_error = String::new();
     for url in candidates {
-        if state.cancelled.load(Ordering::SeqCst) {
-            return Err("下载已取消".into());
-        }
         let mut candidate = update.clone();
         candidate.download_url = url;
         candidate.headers.clear();
@@ -187,12 +234,13 @@ pub async fn install_update(app: AppHandle, state: State<'_, Updates>) -> Result
         );
         let mut downloaded = 0u64;
         let result = tokio::select! {
+            biased;
+            _ = &mut cancelled => return Err(UPDATE_CANCELLED.into()),
             result = candidate.download(|chunk, total| {
                 downloaded += chunk as u64;
                 let percent = total.filter(|t| *t > 0).map(|total| (downloaded as f64 * 100.0 / total as f64).min(100.0));
                 let _ = app.emit("supertravel-update", Progress { percent, phase: "downloading", source: source.clone() });
             }, || {}) => result.map_err(|e| e.to_string()),
-            _ = state.wake_cancel.notified() => return Err("下载已取消".into()),
         };
         match result {
             Ok(download) => {
@@ -204,10 +252,7 @@ pub async fn install_update(app: AppHandle, state: State<'_, Updates>) -> Result
     }
     let bytes = bytes
         .ok_or_else(|| format!("镜像与官方源均未取得可信更新包，当前版本保持不变：{last_error}"))?;
-    if state.cancelled.load(Ordering::SeqCst) {
-        return Err("下载已取消".into());
-    }
-    state.installing.store(true, Ordering::SeqCst);
+    state.begin_install()?;
     let _ = app.emit(
         "supertravel-update",
         Progress {

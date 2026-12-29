@@ -1238,9 +1238,11 @@ export default function App() {
               <p className="release-notes">{update.body || '此版本没有附加更新说明。'}</p>
               <button className="primary-button" onClick={() => void runUpdate()} disabled={installing || !ready || !!recovering || profilePending}>
                 {installing ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />}
-                {installing ? updatePhase === 'installing' ? '校验完成，正在安装并重启…' : progress === null ? '正在下载并校验…' : `下载中 ${Math.round(progress)}%` : '保存并更新'}
+                {!installing ? '保存并更新' : updatePhase === 'cancelled' ? '已取消更新，正在完成当前操作…'
+                  : updatePhase === 'installing' ? '校验完成，正在安装并重启…' : saving ? '正在保存当前内容…'
+                  : progress === null ? '正在下载并校验…' : `下载中 ${Math.round(progress)}%`}
               </button>
-              {installing && <button className="text-button" disabled={updatePhase === 'installing'} onClick={() => void cancelDownload()}>取消下载</button>}
+              {installing && <button className="text-button" disabled={updatePhase !== 'downloading'} onClick={() => void cancelDownload()}>取消下载</button>}
             </> : <p>当前已是最新版本。</p>}
           </div>}
           {updateFeedback && <p ref={updateFeedbackRef} role={updateFeedback.role} className={`update-feedback ${updateFeedback.role === 'alert' ? 'inline-error' : 'muted-note'}`}>

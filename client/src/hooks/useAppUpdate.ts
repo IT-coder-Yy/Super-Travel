@@ -17,7 +17,8 @@ export function useAppUpdate(persist: () => Promise<void>) {
   const [checking, setChecking] = useState(false)
   const [installing, setInstalling] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
-  const [updatePhase, setUpdatePhase] = useState<UpdatePhase>('downloading')
+  const [updatePhase, setUpdatePhase] = useState<UpdatePhase | 'cancelled'>('downloading')
+  const download = useRef<{ attempt?: string; cancelled?: boolean }>({})
   const checkFeedback = useRef(false)
 
   useEffect(() => {
@@ -51,6 +52,7 @@ export function useAppUpdate(persist: () => Promise<void>) {
 
   async function runUpdate() {
     clearUpdateFeedback()
+    download.current = {}
     setInstalling(true)
     setProgress(null)
     setUpdatePhase('downloading')
@@ -61,11 +63,20 @@ export function useAppUpdate(persist: () => Promise<void>) {
       setInstalling(false)
       return
     }
+    // 保存和注册进度监听都需要等待。只有真正发起安装命令后才向原生端发送取消。
+    function checkCancelled() {
+      if (download.current.cancelled) throw new Error('UPDATE_CANCELLED')
+    }
     try {
-      await installUpdate((percent, phase) => { setProgress(percent); setUpdatePhase(phase) })
+      checkCancelled()
+      await installUpdate((percent, phase) => { setProgress(percent); setUpdatePhase(phase) }, () => {
+        checkCancelled()
+        download.current.attempt = crypto.randomUUID()
+        return download.current.attempt
+      })
     } catch (error) {
       const reason = updateReason(error)
-      if (reason === '下载已取消') setUpdateFeedback({ role: 'status', message: '下载已取消。' })
+      if (reason === 'UPDATE_CANCELLED') setUpdateFeedback({ role: 'status', message: '下载已取消。' })
       else if (reason === 'UPDATE_INSTALL_FAILED') showError('更新安装失败，请重新启动客户端后重试。')
       else showError('更新包下载或校验失败，当前版本保持不变。请稍后重试。')
       setInstalling(false)
@@ -73,7 +84,12 @@ export function useAppUpdate(persist: () => Promise<void>) {
   }
 
   async function cancelDownload() {
-    try { await cancelUpdate() }
+    if (!download.current.attempt) {
+      download.current.cancelled = true
+      setUpdatePhase('cancelled')
+      return
+    }
+    try { await cancelUpdate(download.current.attempt) }
     catch { showError('未能取消下载，请查看当前更新进度。') }
   }
 

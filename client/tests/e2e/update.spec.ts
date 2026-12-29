@@ -1,21 +1,22 @@
 import type { Page } from '@playwright/test';
 import { test, expect, type LocalApp } from '../fixtures/local-app';
 
-async function openSettings(page: Page, { connection }: LocalApp, onUpdate: (command: string) => unknown) {
+async function openSettings(page: Page, { connection }: LocalApp, onUpdate: (command: string, attempt?: string) => unknown) {
   await page.exposeFunction('invokeUpdate', onUpdate);
   await page.addInitScript(connection => {
-    const desktop = window as typeof window & { invokeUpdate(command: string): Promise<unknown> };
+    const desktop = window as typeof window & { invokeUpdate(command: string, attempt?: string): Promise<unknown> };
     Object.assign(window, {
       isTauri: true,
       __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label: 'main' } },
         transformCallback: (fn: unknown) => fn,
-        async invoke(command: string) {
+        async invoke(command: string, args?: { event?: string; attempt?: string }) {
           if (command === 'backend_connection') return connection;
           if (command === 'app_version') return '0.1.0';
           if (command === 'get_model_settings') return { baseUrl: '', model: '', storageAvailable: true, hasKey: false };
-          if (command.endsWith('_update')) return desktop.invokeUpdate(command);
+          if (command === 'plugin:event|listen' && args?.event === 'supertravel-update') return desktop.invokeUpdate('listen');
+          if (command.endsWith('_update')) return desktop.invokeUpdate(command, args?.attempt);
         },
       },
     });
@@ -107,14 +108,19 @@ test('保存行程失败时在更新区域说明原因，不启动下载', async
 
 test('下载失败可在设置窗口内重试，取消后仍保留可用版本', async ({ page, localApp }) => {
   const download = Promise.withResolvers<void>();
-  let attempts = 0;
-  const dialog = await openSettings(page, localApp, command => {
+  const attempts: (string | undefined)[] = [];
+  let cancelled: string | undefined;
+  const dialog = await openSettings(page, localApp, (command, attempt) => {
     if (command === 'check_update') return { configured: true, version: '0.2.0' };
     if (command === 'install_update') {
-      if (++attempts === 1) throw '镜像与官方源均未取得可信更新包，当前版本保持不变：下载超时';
+      attempts.push(attempt);
+      if (attempts.length === 1) throw '镜像与官方源均未取得可信更新包，当前版本保持不变：下载超时';
       return download.promise;
     }
-    if (command === 'cancel_update') download.reject('下载已取消');
+    if (command === 'cancel_update') {
+      cancelled = attempt;
+      download.reject('UPDATE_CANCELLED');
+    }
   });
   const install = dialog.getByRole('button', { name: '保存并更新' });
   await install.click();
@@ -122,9 +128,12 @@ test('下载失败可在设置窗口内重试，取消后仍保留可用版本',
   await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 });
   await install.click();
   await expect(dialog.getByRole('alert')).toHaveCount(0);
-  await expect.poll(() => attempts).toBe(2);
+  await expect.poll(() => attempts.length).toBe(2);
   await dialog.getByRole('button', { name: '取消下载' }).click();
   await expect(dialog.getByRole('status').filter({ hasText: '下载已取消' })).toBeInViewport({ ratio: 1 });
+  expect(cancelled).toBeTruthy();
+  expect(cancelled).toBe(attempts[1]);
+  expect(cancelled).not.toBe(attempts[0]);
   await expect(dialog.getByText('发现新版本 v0.2.0')).toBeVisible();
   await expect(install).toBeEnabled();
   await expect(page.locator('.toast--error')).toHaveCount(0);

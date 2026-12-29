@@ -34,14 +34,16 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
 }
 
 /** The caller must finish saving the current conversation before calling this function. */
-export async function installUpdate(onProgress: (percent: number | null, phase: UpdatePhase) => void): Promise<void> {
+export async function installUpdate(onProgress: (percent: number | null, phase: UpdatePhase) => void, beginDownload: () => string): Promise<void> {
   if (!isTauri()) throw new Error('请在桌面客户端中安装更新。');
   const unlisten = await listen<{ percent: number | null; phase: UpdatePhase }>('supertravel-update', (event) => onProgress(event.payload.percent, event.payload.phase));
-  try { await invoke('install_update'); } finally { unlisten(); }
+  try {
+    await invoke('install_update', { attempt: beginDownload() });
+  } finally { unlisten(); }
 }
 
-export async function cancelUpdate(): Promise<void> {
-  if (isTauri()) await invoke('cancel_update');
+export async function cancelUpdate(attempt: string): Promise<void> {
+  if (isTauri()) await invoke('cancel_update', { attempt });
 }
 
 /** Returns the selected folder, saved for the next launch. Existing data is never moved. */
