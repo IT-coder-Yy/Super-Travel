@@ -219,13 +219,15 @@ for (const retry of [false, true]) test(`旧取消失败不覆盖${retry ? '重�
   } else await expect(alert).toContainText('下载或校验失败');
 });
 
-test('按原生错误码分别提示更新配置和安装失败', async ({ page, localApp }) => {
+test('分别提示更新配置、启动和安装失败', async ({ page, localApp }) => {
   let invalid = true;
+  let listenFails = true;
   const dialog = await openSettings(page, localApp, command => {
     if (command === 'check_update') {
       if (invalid) throw 'UPDATE_CONFIG_INVALID';
       return { configured: true, version: '0.2.0' };
     }
+    if (command === 'listen' && listenFails) throw '模拟监听注册失败';
     if (command === 'install_update') throw 'UPDATE_INSTALL_FAILED';
   });
   const check = dialog.getByRole('button', { name: '检查更新' });
@@ -233,6 +235,10 @@ test('按原生错误码分别提示更新配置和安装失败', async ({ page,
   await expect(dialog.getByRole('alert')).toContainText('更新配置无效');
   invalid = false;
   await check.click();
-  await dialog.getByRole('button', { name: '保存并更新' }).click();
+  const install = dialog.getByRole('button', { name: '保存并更新' });
+  await install.click();
+  await expect(dialog.getByRole('alert')).toContainText('未能启动更新');
+  listenFails = false;
+  await install.click();
   await expect(dialog.getByRole('alert')).toContainText('更新安装失败');
 });
