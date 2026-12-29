@@ -74,8 +74,10 @@ async function startWithReminders(page: Page, localApp: LocalApp) {
   return reminders
 }
 
-for (const [width, height, visible, resizeWindow] of [[960, 640, 260, false], [375, 667, 300, true], [844, 390, 180, true]] as const) {
-  test(`触屏键盘弹出且有首页提醒时能直接发送消息 ${width}×${height}`, async ({ page, localApp }) => {
+for (const [width, height, visible, mode] of [
+  [960, 640, 260, 'viewport'], [375, 667, 300, 'window'], [844, 390, 180, 'window'], [375, 667, 300, 'rotate'],
+] as const) {
+  test(`触屏键盘弹出且有首页提醒时能直接发送消息 ${width}×${height}${mode === 'rotate' ? ' 转横屏' : ''}`, async ({ page, localApp }) => {
     await page.setViewportSize({ width, height })
     const reminders = await startWithReminders(page, localApp)
     await localApp.request('/model/configure', 'POST', { base_url: 'https://fixture.invalid/v1', model: 'fixture', api_key: 'fixture' })
@@ -83,15 +85,20 @@ for (const [width, height, visible, resizeWindow] of [[960, 640, 260, false], [3
     const input = page.getByLabel('旅行对话输入')
     const send = button(page, '发送消息')
     await input.fill('你好')
-    if (resizeWindow) await page.setViewportSize({ width, height: visible })
-    else await visibleArea(page, visible, 15)
+    if (mode === 'viewport') await visibleArea(page, visible, 15)
+    else await page.setViewportSize({ width, height: visible })
     await expect(reminders).toBeHidden()
+    if (mode === 'rotate') {
+      await page.setViewportSize({ width: 844, height: 180 })
+      await expect(input).toHaveValue('你好')
+      await expect(reminders).toBeHidden()
+    }
     await unobstructed(input)
     await unobstructed(send)
     await send.tap()
     await expect(input).toHaveValue('')
-    if (resizeWindow) await page.setViewportSize({ width, height })
-    else await visibleArea(page, height)
+    if (mode === 'viewport') await visibleArea(page, height)
+    else await page.setViewportSize(mode === 'rotate' ? { width: 844, height: 390 } : { width, height })
     await expect(reminders).toBeVisible()
     await expect(page.locator('.message--user p')).toHaveText('你好')
   })
