@@ -134,12 +134,17 @@ def test_availability_only_counts_trains_inside_the_selected_window(app, railway
         assert result["inbound"] == {"status": "sold_out", "options": []}
 
 
-def test_earlier_city_terminal_does_not_change_exact_station_availability(app, railway):
-    railway[0][("NJH", "HZH")] = [row("G110", "12:00", "13:30", origin="NKH"),
+@pytest.mark.parametrize("start,end,origin,status", [("12:00", "13:30", "NKH", "sold_out"),
+                                                     ("14:00", "15:30", "NKH", "sold_out"),
+                                                     ("14:00", "15:30", "ZZZ", "unverified")])
+def test_exact_station_ignores_other_terminals_but_not_unknown_codes(app, railway, start, end, origin, status):
+    railway[0][("NJH", "HZH")] = [row("G110", start, end, origin=origin),
                                    row("G111", "13:15", "14:45", origin="NJH", seats="无")]
+    railway[0][("HZH", "NJH")].append(row("G112", origin="HGH", destination="NJH", seats="无"))
     with TestClient(app) as client:
         result = lookup(client, document(client), origin="南京站", outbound_after="13:00")
-        assert result["outbound"] == {"status": "sold_out", "options": []}
+        assert result["outbound"] == {"status": status, "options": []}
+        assert result["inbound"] == {"status": "sold_out", "options": []}
 
 
 def test_later_return_preserves_only_the_same_origin_outbound_and_its_original_timestamp(app, railway, monkeypatch):
