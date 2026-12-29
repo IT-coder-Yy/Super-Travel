@@ -26,6 +26,11 @@ class Venue(StrictModel, frozen=True):
     ticket: Name | None = None
     visit_date: str | None = None
 
+    @field_validator("ticket")
+    @classmethod
+    def normalize_ticket(cls, value):
+        return canonical_ticket(value)
+
     @field_validator("visit_date")
     @classmethod
     def calendar_day(cls, value):
@@ -188,7 +193,7 @@ def _lookup(guides, city, venue, today):
     aliases = [label for label in candidates[0].aliases if all(label in g.aliases for g in candidates)]
     identity = {"name": candidates[0].name, "aliases": aliases}
     if venue.ticket:
-        tickets = [g for g in candidates if (g.ticket or g.default_ticket) == canonical_ticket(venue.ticket)]
+        tickets = [g for g in candidates if (g.ticket or g.default_ticket) == venue.ticket]
         if not tickets:
             return {"status": "not_found", **identity}
         candidates = tickets

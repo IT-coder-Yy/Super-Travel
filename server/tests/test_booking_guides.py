@@ -255,7 +255,7 @@ def test_chengdu_tickets_and_admission_cutoffs_are_venue_specific(reviewed_catal
 
 
 def test_free_group_ticket_alias_does_not_include_other_tickets(reviewed_catalog, tmp_path):
-    venues = [{"name": "成都自然博物馆", "ticket": ticket} for ticket in ("免费团队票", "团队票", "免费票")]
+    venues = [{"name": "成都自然博物馆", "ticket": ticket} for ticket in ("免费团队票", "免费团队", "团队票", "免费票")]
     with TestClient(create_app(tmp_path / "data", TOKEN)) as client:
         response = client.post(PATH, headers=AUTH, json={"city": "成都", "venues": venues})
         group, team, free = response.json()["results"]
