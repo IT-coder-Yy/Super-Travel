@@ -338,10 +338,41 @@ def test_only_connecting_trains_count_towards_transfer_availability(app, railway
         assert calls == [("NJH", "SHH", START), ("SHH", "HZH", START), ("HZH", "SHH", END)]
 
 
+@pytest.mark.parametrize("seats,start,end,status", [("无", "15:15", "16:45", "sold_out"),
+                                                   ("待核实", "15:15", "16:45", "unverified"),
+                                                   ("无", "15:14", "16:44", "no_connection"),
+                                                   ("待核实", "15:14", "16:44", "no_connection")])
+def test_first_leg_availability_only_counts_reachable_transfers(app, railway, seats, start, end, status):
+    rows, calls = railway
+    first = row("D111", "13:15", "14:45", destination="AOH", seats=seats)
+    early = row("D105", destination="AOH")
+    rows[("SHH", "HZH")] = [row("D803", start, end, origin="AOH")]
+    rows[("HZH", "SHH")] = []
+    with TestClient(app) as client:
+        doc = document(client)
+        for trains in ([first], [first, early], [early, first]):
+            rows[("NJH", "SHH")] = trains
+            assert lookup(client, doc, via="上海")["outbound"] == {"status": status, "options": []}
+        assert calls.count(("SHH", "HZH", START)) == 3
+
+
+def test_sold_out_transfer_requires_a_confirmed_station_on_both_legs(app, railway):
+    rows, _ = railway
+    rows[("HZH", "SHH")] = []
+    with TestClient(app) as client:
+        doc = document(client)
+        for arrival, departure in (("ZZZ", "AOH"), ("AOH", "ZZZ")):
+            rows[("NJH", "SHH")] = [row(destination=arrival, seats="无")]
+            rows[("SHH", "HZH")] = [row("G112", "08:00", "09:30", origin=departure, seats="无")]
+            assert lookup(client, doc, via="上海")["outbound"] == {"status": "unverified", "options": []}
+
+
 def test_transfer_keeps_all_matching_pairs_including_the_four_hour_limit(app, railway):
     rows, calls = railway
     rows[("NJH", "SHH")] = [row("G110", "10:00", "11:30", destination="AOH"),
-                             row("G111", "13:30", "15:00", destination="AOH")]
+                             row("G111", "13:30", "15:00", destination="AOH"),
+                             row("G114", "13:30", "15:00", destination="AOH", seats="无"),
+                             row("G115", "13:30", "15:00", destination="AOH", seats="待核实")]
     rows[("SHH", "HZH")] = [row("G112", "15:30", "17:00", origin="AOH"),
                              row("G113", "15:31", "17:01", origin="AOH")]
     rows[("HZH", "SHH")] = []
