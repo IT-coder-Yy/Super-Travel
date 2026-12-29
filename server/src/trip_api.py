@@ -1118,11 +1118,13 @@ def trip_router(agents, store, error_type):
                 validate_candidate_snapshot(days, pool)
                 meta = deepcopy(data.get("draftTrip") or data["trip"])
                 formal = data["trip"]
+                reuse_routes = False
                 result = {"days": days, "trip": meta}
-                rail_changed = meta.get("rail") and meta["rail"] != formal.get("rail")
                 if (_route_meta(formal) == _route_meta(meta) and (data.get("draftBookingActions") or meta != formal)
-                        and not (rail_changed and meta.get("lodging"))
                         and days == data["days"] and pool == data.get("candidates", [])):
+                    rail_changed = meta.get("rail") and meta["rail"] != formal.get("rail")
+                    reuse_routes = not (rail_changed and meta.get("lodging"))
+                if reuse_routes:
                     validate_result(result)
                     check_selected_routes_fresh(days, meta.get("transportMode") or "walking")
                 else:
