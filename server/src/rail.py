@@ -159,6 +159,15 @@ class _TrainQuery:
     after: str = "00:00"
 
 
+@dataclass(frozen=True)
+class _Arrival:
+    """A timetable entry without a selectable seat."""
+    number: str
+    toStation: str | None
+    depart: str
+    arrive: str
+
+
 def _read_train(row, query, arrivals=()):
     fields = row.split("|")
     if len(fields) < 9 or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", fields[8]):
@@ -168,29 +177,43 @@ def _read_train(row, query, arrivals=()):
         return "past", None
     if fields[8] < query.after:
         return "filtered", None
-    # Ignore unreachable departures even when their station code or inventory is unknown.
     stations = query.stations
-    if arrivals and not any(_fits_transfer_window(first, fields[3], depart) and first.toStation == stations[fields[6]][0]
-                            for first in arrivals):
+    origin, destination = stations.get(fields[6]), stations.get(fields[7])
+    if destination and not _matches(query.destination, fields[7], stations):
+        return "empty", None
+    if origin and not _matches(query.origin, fields[6], stations):
+        return ("no_connection" if arrivals else "empty"), None
+    reachable = {status for status, first in arrivals if _fits_transfer_window(first, fields[3], depart)
+                 and (not origin or first.toStation in (None, origin[0]))}
+    if arrivals and not reachable:
         return "no_connection", None
-    if (len(fields) < 33 or not _matches(query.origin, fields[6], stations)
-            or not _matches(query.destination, fields[7], stations)):
+    if len(fields) < 11:
         return "unverified", None
     duration = re.fullmatch(r"([0-9]{1,3}):([0-5][0-9])", fields[10])
     if not duration:
         return "unverified", None
     arrive = depart + timedelta(hours=int(duration[1]), minutes=int(duration[2]))
-    if arrive.strftime("%H:%M") != fields[9] or fields[11] != "Y":
+    if arrive <= depart or arrive.strftime("%H:%M") != fields[9]:
         return "unverified", None
+    arrival = _Arrival(fields[3], destination[0] if destination else None,
+                       depart.strftime(STAMP), arrive.strftime(STAMP))
+    if not origin or not destination or reachable == {"unknown_station"}:
+        return "unknown_station", arrival
+    if reachable == {"sold_out"}:
+        return "sold_out", None
+    if len(fields) < 33 or fields[11] != "Y":
+        return "unverified", arrival
     for column, name, code in SEATS:
         count = fields[column]
         if count == "有" or re.fullmatch("[1-9][0-9]{0,4}", count):
-            leg = TrainLeg(number=fields[3], fromStation=stations[fields[6]][0], toStation=stations[fields[7]][0],
-                           depart=depart.strftime(STAMP), arrive=arrive.strftime(STAMP), seat=name, remaining=count,
+            if reachable and "ready" not in reachable:
+                return "unverified", None
+            leg = TrainLeg(number=fields[3], fromStation=origin[0], toStation=destination[0],
+                           depart=arrival.depart, arrive=arrival.arrive, seat=name, remaining=count,
                            fareFen=_fare(fields[39], code) if len(fields) > 39 else None)
             return "ready", leg
     counts = {fields[column] for column, _, _ in SEATS} - {"", "--"}
-    return ("sold_out" if counts and counts <= {"无", "0", "候补"} else "unverified"), None
+    return ("sold_out" if counts and counts <= {"无", "0", "候补"} else "unverified"), arrival
 
 
 async def _trains(client, path, query, arrivals=()):
@@ -200,20 +223,23 @@ async def _trains(client, path, query, arrivals=()):
     payload = response.raise_for_status().json()
     data = payload.get("data") if isinstance(payload, dict) and payload.get("status") is True else None
     if not isinstance(data, dict) or not isinstance(data.get("result"), list):
-        return "unverified", []
-    statuses, trains = set(), {}
+        return "unverified", [], []
+    statuses, trains, timetable = set(), {}, []
     for row in data["result"]:
         try:
             status, leg = _read_train(row, query, arrivals)
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
             status, leg = "unverified", None
-        statuses.add(status)
-        if leg:
+        # An unmapped timetable code leaves availability uncertain, even with valid user input.
+        statuses.add("unverified" if status == "unknown_station" else status)
+        if leg and not arrivals:
+            timetable.append((status, leg))
+        if status == "ready":
             trains[(leg.number, leg.fromStation, leg.toStation, leg.depart)] = leg
     for status in ("ready", "unverified", "sold_out", "no_connection", "filtered", "past"):
         if status in statuses:
-            return status, list(trains.values())
-    return "empty", []
+            return status, list(trains.values()), timetable
+    return "empty", [], []
 
 
 def _rank(legs, boundary, inbound):
@@ -231,11 +257,11 @@ async def _direction(client, path, query, via, sale_dates, boundary, inbound):
     if query.when.isoformat() not in sale_dates:
         return "outside_window", []
     try:
-        status, first = await _trains(client, path, replace(query, destination=via) if via else query)
-        if not first:
+        status, first, timetable = await _trains(client, path, replace(query, destination=via) if via else query)
+        if not first and not (via and timetable):
             return status, []
         if via:
-            status, second = await _trains(client, path, replace(query, origin=via, after="00:00"), first)
+            status, second, _ = await _trains(client, path, replace(query, origin=via, after="00:00"), timetable)
             if not second:
                 return status, []
             paths = ([a, b] for a in first for b in second if _connects(a, b))
