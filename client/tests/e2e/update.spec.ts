@@ -110,16 +110,17 @@ test('保存行程失败时在更新区域说明原因，不启动下载', async
   expect(commands).not.toContain('install_update');
 });
 
-for (const stage of ['保存', '注册下载监听']) test(`${stage}期间取消，完成保存后不启动安装且允许重试`, async ({ page, localApp }) => {
+for (const stage of ['保存', '注册下载监听', '注册下载监听（失败）']) test(`${stage}期间取消，完成保存后不启动安装且允许重试`, async ({ page, localApp }) => {
   const started = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const commands: string[] = [];
   const dialog = await openSettings(page, localApp, async command => {
     commands.push(command);
     if (command === 'check_update') return { configured: true, version: '0.2.0' };
-    if (command === 'listen' && stage === '注册下载监听') {
+    if (command === 'listen' && stage !== '保存' && commands.filter(c => c === 'listen').length === 1) {
       started.resolve();
       await release.promise;
+      if (stage === '注册下载监听（失败）') throw '模拟监听注册失败';
     }
     if (command === 'install_update') throw '模拟下载失败';
   });
