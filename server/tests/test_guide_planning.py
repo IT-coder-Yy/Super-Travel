@@ -489,6 +489,42 @@ def test_shipped_guide_constraints_at_submission(monkeypatch, city, name, depart
         assert (stop["id"] in guides.references) == (name != "金沙遗址博物馆")
 
 
+def test_group_ticket_stays_with_its_venue_and_day(monkeypatch):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
+    days = existing_trip(repeated=True)["days"]
+    for day in days:
+        stop = day["activities"][0]
+        stop["title"] = stop["place"]["name"] = "成都自然博物馆"
+    text = "第一天免费团队到成都自然博物馆，第二天免费团队到四川博物院，普通散客到成都自然博物馆"
+    guides = GuideSession("成都")
+    hints = guides.hints([stop["place"]], 2, text)
+    assert [(h["day"], h["requirement"]) for h in hints] == [(1, "必须预约"), (2, "无需预约")]
+    guides.check(days, text, None)
+    assert [ref["id"] for ref in guides.references.values()] == ["cd-natural-history-free-group", "cd-natural-history"]
+
+
+def test_negated_group_drops_saved_group_ticket(monkeypatch):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
+    place = {"name": "成都自然博物馆", "id": PLACE_ID}
+    saved = {"activity-a": {"name": place["name"], "place_id": PLACE_ID, "ticket": "免费团队"}}
+    hint, = GuideSession("成都", saved=saved).hints([place], 1, "这次不是免费团队，去成都自然博物馆")
+    assert "ticket" not in hint and hint["requirement"] == "无需预约"
+
+
+@pytest.mark.parametrize("departure", [None, "2027-01-08"])
+def test_consultation_keeps_explicit_dates_and_venues_separate(monkeypatch, departure):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
+    guides = GuideSession("成都", departure)
+    venues = [{"name": name, "visit_date": day}
+              for day in ("2027-01-08", "2027-01-09") for name in ("成都自然博物馆", "四川博物院")]
+    first, second = ("首日", "次日") if departure else ("2027-01-08", "2027-01-09")
+    text = f"{first}免费团队到成都自然博物馆，普通散客去四川博物院。{second}团队到四川博物院，去成都自然博物馆"
+    hints = guides.explicit({"city": "成都", "venues": venues}, text)
+    assert [h["requirement"] for h in hints] == ["必须预约", "部分需要", "无需预约", "待核实"]
+    with pytest.raises(GuideConflict, match="票种"):
+        guides.explicit({"city": "成都", "venues": venues}, "成都自然博物馆和四川博物院，免费团队和普通散客都想去")
+
+
 def test_group_change_replaces_saved_individual_exemption(monkeypatch):
     monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
     days = existing_trip()["days"][:1]
