@@ -1,6 +1,7 @@
 """Read-only, user-initiated rail searches. Never submit an order or store ticket tokens."""
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 import re
 from typing import Literal
@@ -58,10 +59,14 @@ class RailPlan(BaseModel):
         return self
 
 
+def _fits_transfer_window(first, number, depart):
+    return (first.number != number and first.depart[:10] == depart.date().isoformat()
+            and timedelta(minutes=30) <= depart - datetime.fromisoformat(first.arrive) <= timedelta(hours=4))
+
+
 def _connects(first, second):
-    return (first.toStation == second.fromStation and first.number != second.number and first.depart[:10] == second.depart[:10]
-            and timedelta(minutes=30) <= datetime.fromisoformat(second.depart) - datetime.fromisoformat(first.arrive)
-            <= timedelta(hours=4))
+    return (first.toStation == second.fromStation
+            and _fits_transfer_window(first, second.number, datetime.fromisoformat(second.depart)))
 
 
 def limits(rail):
@@ -144,23 +149,38 @@ def _fare(raw, seat):
         return value
 
 
-def _read_train(row, when, origin, destination, stations, now, after="00:00"):
+@dataclass(frozen=True)
+class _TrainQuery:
+    when: date
+    origin: str
+    destination: str
+    stations: dict[str, tuple[str, str]]
+    now: datetime
+    after: str = "00:00"
+
+
+def _read_train(row, query, arrivals=()):
     fields = row.split("|")
-    if (len(fields) < 33 or not _matches(origin, fields[6], stations)
-            or not _matches(destination, fields[7], stations)):
+    if len(fields) < 9 or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", fields[8]):
         return "unverified", None
-    depart = datetime.fromisoformat(f"{when} {fields[8]}")
+    depart = datetime.fromisoformat(f"{query.when} {fields[8]}")
+    if depart <= query.now:
+        return "past", None
+    if fields[8] < query.after:
+        return "filtered", None
+    # Ignore unreachable departures even when their station code or inventory is unknown.
+    stations = query.stations
+    if arrivals and not any(_fits_transfer_window(first, fields[3], depart) and first.toStation == stations[fields[6]][0]
+                            for first in arrivals):
+        return "no_connection", None
+    if (len(fields) < 33 or not _matches(query.origin, fields[6], stations)
+            or not _matches(query.destination, fields[7], stations)):
+        return "unverified", None
     duration = re.fullmatch(r"([0-9]{1,3}):([0-5][0-9])", fields[10])
-    if not duration or depart.date() != when or depart.strftime("%H:%M") != fields[8]:
+    if not duration:
         return "unverified", None
     arrive = depart + timedelta(hours=int(duration[1]), minutes=int(duration[2]))
-    if arrive.strftime("%H:%M") != fields[9]:
-        return "unverified", None
-    if depart <= now:
-        return "past", None
-    if fields[8] < after:
-        return "filtered", None
-    if fields[11] != "Y":
+    if arrive.strftime("%H:%M") != fields[9] or fields[11] != "Y":
         return "unverified", None
     for column, name, code in SEATS:
         count = fields[column]
@@ -173,9 +193,9 @@ def _read_train(row, when, origin, destination, stations, now, after="00:00"):
     return ("sold_out" if counts and counts <= {"无", "0", "候补"} else "unverified"), None
 
 
-async def _trains(client, path, when, origin, destination, stations, now, after="00:00"):
-    params = {"leftTicketDTO.train_date": when.isoformat(), "leftTicketDTO.from_station": origin,
-              "leftTicketDTO.to_station": destination, "purpose_codes": "ADULT"}
+async def _trains(client, path, query, arrivals=()):
+    params = {"leftTicketDTO.train_date": query.when.isoformat(), "leftTicketDTO.from_station": query.origin,
+              "leftTicketDTO.to_station": query.destination, "purpose_codes": "ADULT"}
     response = await client.get(f"{ROOT}/{path}", params=params, headers={"Referer": SOURCE, "Accept": "application/json"})
     payload = response.raise_for_status().json()
     data = payload.get("data") if isinstance(payload, dict) and payload.get("status") is True else None
@@ -184,13 +204,13 @@ async def _trains(client, path, when, origin, destination, stations, now, after=
     statuses, trains = set(), {}
     for row in data["result"]:
         try:
-            status, leg = _read_train(row, when, origin, destination, stations, now, after)
+            status, leg = _read_train(row, query, arrivals)
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
             status, leg = "unverified", None
         statuses.add(status)
         if leg:
             trains[(leg.number, leg.fromStation, leg.toStation, leg.depart)] = leg
-    for status in ("ready", "unverified", "sold_out", "filtered", "past"):
+    for status in ("ready", "unverified", "sold_out", "no_connection", "filtered", "past"):
         if status in statuses:
             return status, list(trains.values())
     return "empty", []
@@ -205,17 +225,17 @@ def _rank(legs, boundary, inbound):
     return (conflict, abs(difference) + (0 if conflict else duration.total_seconds()), duration)
 
 
-async def _direction(client, path, when, origin, destination, via, stations, sale_dates, boundary, inbound, now, after):
-    if when < now.date():
+async def _direction(client, path, query, via, sale_dates, boundary, inbound):
+    if query.when < query.now.date():
         return "past", []
-    if when.isoformat() not in sale_dates:
+    if query.when.isoformat() not in sale_dates:
         return "outside_window", []
     try:
-        status, first = await _trains(client, path, when, origin, via or destination, stations, now, after)
+        status, first = await _trains(client, path, replace(query, destination=via) if via else query)
         if not first:
             return status, []
         if via:
-            status, second = await _trains(client, path, when, via, destination, stations, now)
+            status, second = await _trains(client, path, replace(query, origin=via, after="00:00"), first)
             if not second:
                 return status, []
             paths = ([a, b] for a in first for b in second if _connects(a, b))
@@ -269,6 +289,6 @@ async def search(origin, destination, start, days, via, buffer, outbound_after="
         result = {}
         for direction, when, source, target, boundary, after in (
                 ("outbound", first_date, a, b, initial, outbound_after), ("inbound", last_date, b, a, final, inbound_after)):
-            result[direction] = await _direction(client, endpoint[1], when, source, target, stop, stations, sale_dates,
-                                                 boundary, direction == "inbound", now, after)
+            query = _TrainQuery(when, source, target, stations, now, after)
+            result[direction] = await _direction(client, endpoint[1], query, stop, sale_dates, boundary, direction == "inbound")
         return result

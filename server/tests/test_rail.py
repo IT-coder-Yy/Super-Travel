@@ -310,8 +310,9 @@ def test_transfer_requires_the_same_station_and_sufficient_time(app, railway):
 
 def test_station_seat_and_clock_validation():
     _, stations = rail._stations(STATIONS)
+    query = rail._TrainQuery(date(2099, 1, 1), "NJH", "HZH", stations, datetime(2099, 1, 1, 3))
     def read(value):
-        return rail._read_train(value, date(2099, 1, 1), "NJH", "HZH", stations, datetime(2099, 1, 1, 3))
+        return rail._read_train(value, query)
     assert read(row(start="01:01", end="02:31"))[0] == "past"
     assert read(row(seats="未知"))[0] == "unverified"
     assert read(row(fare="O011600021O013000020"))[1].fareFen is None
