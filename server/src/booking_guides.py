@@ -163,6 +163,10 @@ def _status(rule, today, visit):
     return "matched"
 
 
+def canonical_ticket(value):
+    return "免费团队" if value == "免费团队票" else value
+
+
 def _lookup(guides, city, venue, today):
     if not guides:
         return {"status": "unavailable"}
@@ -184,7 +188,7 @@ def _lookup(guides, city, venue, today):
     aliases = [label for label in candidates[0].aliases if all(label in g.aliases for g in candidates)]
     identity = {"name": candidates[0].name, "aliases": aliases}
     if venue.ticket:
-        tickets = [g for g in candidates if (g.ticket or g.default_ticket) == venue.ticket]
+        tickets = [g for g in candidates if (g.ticket or g.default_ticket) == canonical_ticket(venue.ticket)]
         if not tickets:
             return {"status": "not_found", **identity}
         candidates = tickets

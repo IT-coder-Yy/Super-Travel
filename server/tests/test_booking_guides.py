@@ -254,6 +254,15 @@ def test_chengdu_tickets_and_admission_cutoffs_are_venue_specific(reviewed_catal
     assert group["source_url"].startswith("https://www.cdmnh.com/") and other["requirement"] == "待核实"
 
 
+def test_free_group_ticket_alias_does_not_include_other_tickets(reviewed_catalog, tmp_path):
+    venues = [{"name": "成都自然博物馆", "ticket": ticket} for ticket in ("免费团队票", "团队票", "免费票")]
+    with TestClient(create_app(tmp_path / "data", TOKEN)) as client:
+        response = client.post(PATH, headers=AUTH, json={"city": "成都", "venues": venues})
+        group, team, free = response.json()["results"]
+    assert group["requirement"] == "必须预约" and group["ticket"] == "免费团队"
+    assert team["requirement"] == free["requirement"] == "待核实"
+
+
 def test_only_explicit_release_offsets_support_reminders(reviewed_catalog):
     palace, national, alias = lookup(
         {"name": "故宫"}, {"name": "中国国家博物馆"}, {"name": "国博"}, city="北京市",
