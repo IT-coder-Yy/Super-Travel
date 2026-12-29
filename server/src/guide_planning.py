@@ -124,32 +124,44 @@ def _choice_excluded(text, name, field, value):
 
 
 def _visitor_tickets(name, parts, current, mentions_venue):
-    # A venue's own clause takes precedence over a standalone declaration for the day.
-    local, shared = set(), set()
+    selected, declared, local, shared = set(), set(), set(), set()
     rejected = False
     for index, part in enumerate(parts):
         visitors = list(_VISITOR.finditer(part))
         if not visitors:
             continue
-        # “和散客一样” and “散客免约，我们也可以吗” compare against another visitor.
-        # A question naming two groups side by side still needs a ticket choice.
-        if len(visitors) == 1:
-            following = parts[index + 1] if index + 1 < len(parts) else ""
-            if _COMPARISON.search(part) or (local or shared) and re.match(r"(?:那)?我们?也", following):
-                continue
         here = re.search(name, part)
         if not here and (_DESTINATION.search(part) or mentions_venue(part)):
             continue  # A visit to another venue is not a day-wide declaration.
+        # A comparison is not an identity. Keep both groups for a side-by-side policy question.
+        if comparison := _COMPARISON.search(part):
+            if len(visitors) == 1:
+                continue
+            if comparison[0].endswith("样") and (comparison[0].startswith("像")
+                    or re.search(rf"(?:{_ACTION}|到){name}", part[:comparison.start()])):
+                part = part[:comparison.start()] + part[comparison.end():]
+                visitors = list(_VISITOR.finditer(part))
         for match in visitors:
             ticket = catalog.canonical_ticket(match[0])
-            negated = re.search(rf"{_NEGATED}$", part[:match.start()])
+            prefix = part[:match.start()]
+            negated = re.search(rf"{_NEGATED}$", prefix)
             if negated or len(visitors) == 1 and _choice_excluded(part, name, "ticket", match[0]):
                 if current and ticket in current:
                     rejected = True
                 continue
             # Bare "个人" and "散客" retain the normal visit without inventing a ticket.
-            (local if here else shared).add(None if ticket in ("个人", "散客") else ticket)
-    return local or shared or ({None} if rejected else set())
+            choice = None if ticket in ("个人", "散客") else ticket
+            # A choice for this visit outranks a declaration, which in turn outranks a quoted policy.
+            if re.search(r"(?:改[成用为]|换成|选择?)\s*$", prefix):
+                selected.add(choice)
+            elif part.strip() == match[0] or re.search(r"(?:我们?|这次|本次|全程).*(?:是|属于|按|以)|作为$", prefix):
+                declared.add(choice)
+            elif (current and len(visitors) == 1 and part.endswith(("预约", "免约", "入馆", "进馆", "入园", "入场"))
+                  and index + 1 < len(parts) and re.match(r"(?:那(?:么)?)?我们?", parts[index + 1])):
+                continue  # “散客免预约，那我们呢？” refers back to the saved ticket.
+            else:
+                (local if here else shared).add(choice)
+    return selected or declared or local or shared or ({None} if rejected else set())
 
 
 def _fixed_change_requested(request, stop, day, index, *, removing, repeated, departure):
