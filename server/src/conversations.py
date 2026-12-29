@@ -18,7 +18,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 from supertravel_server.agent_service import AgentService
 from supertravel_server.bookings import validate_booking_list
 from supertravel_server.candidates import merge_candidate_fields, normalize_candidate_fields
-from supertravel_server.preparations import validate_preparations
+from supertravel_server.preparations import draft_preparation_places, validate_preparations
 from supertravel_server.trip_api import guard_trip_write
 from supertravel_server.trips import Lodging, TripMeta
 
@@ -60,6 +60,8 @@ class Conversation(ConversationInput):
         for snapshot, key in ((value, "preparations"), (value, "draftPreparations"), (previous, "preparations")):
             if isinstance(snapshot, dict) and key in snapshot:
                 validate_preparations(snapshot[key])
+        if "draftPreparationPlaces" in value:
+            draft_preparation_places.validate_python(value["draftPreparationPlaces"])
         return normalize_candidate_fields(value)
 
     id: UUID

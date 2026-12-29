@@ -1,11 +1,20 @@
 """Versioned trip checklist. Activities keep their IDs when moved or parked."""
 from copy import deepcopy
 
-from pydantic import Field, model_validator
+from pydantic import Field, TypeAdapter, model_validator
 
+from supertravel_server.booking_guides import PlaceID
 from supertravel_server.bookings import ActionId, ReminderRule, ShortText
 from supertravel_server.candidates import active_candidates, has_draft
 from supertravel_server.trips import StrictModel
+
+
+class PreparationPlace(StrictModel):
+    id: PlaceID
+    name: ShortText
+
+
+draft_preparation_places = TypeAdapter(dict[ShortText, PreparationPlace], config=StrictModel.model_config)
 
 
 class Preparation(StrictModel):
