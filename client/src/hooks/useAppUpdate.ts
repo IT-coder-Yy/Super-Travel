@@ -80,17 +80,22 @@ export function useAppUpdate(persist: () => Promise<void>, cancelUpdate: (attemp
       else if (reason === 'UPDATE_INSTALL_FAILED') showError('更新安装失败，请重新启动客户端后重试。')
       else showError('更新包下载或校验失败，当前版本保持不变。请稍后重试。')
       setInstalling(false)
+    } finally {
+      download.current = {}
     }
   }
 
   async function cancelDownload() {
-    if (!download.current.attempt) {
+    const { attempt } = download.current
+    if (!attempt) {
       download.current.cancelled = true
       setUpdatePhase('cancelled')
       return
     }
-    try { await cancelUpdate(download.current.attempt) }
-    catch { showError('未能取消下载，请查看当前更新进度。') }
+    try { await cancelUpdate(attempt) }
+    catch {
+      if (download.current.attempt === attempt) showError('未能取消下载，请查看当前更新进度。')
+    }
   }
 
   return { update, checking, installing, progress, updatePhase, updateFeedback, clearUpdateFeedback, checkUpdate, runUpdate, cancelDownload }
