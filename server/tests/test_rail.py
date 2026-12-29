@@ -147,6 +147,14 @@ def test_exact_station_ignores_other_terminals_but_not_unknown_codes(app, railwa
         assert result["inbound"] == {"status": "sold_out", "options": []}
 
 
+@pytest.mark.parametrize("origin,status", [("南京站", "empty"), ("南京市", "filtered")])
+def test_earlier_trains_only_count_for_the_requested_station_in_both_directions(app, railway, origin, status):
+    # Both directions only serve 南京南 before the requested time.
+    with TestClient(app) as client:
+        result = lookup(client, document(client), origin=origin, outbound_after="14:00", inbound_after="14:00")
+        assert result["outbound"] == result["inbound"] == {"status": status, "options": []}
+
+
 def test_later_return_preserves_only_the_same_origin_outbound_and_its_original_timestamp(app, railway, monkeypatch):
     class Later(datetime):
         @classmethod
