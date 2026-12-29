@@ -110,6 +110,34 @@ for (const [width, height, visible, mode] of [
   })
 }
 
+for (const [width, height, open, restored, blurFirst] of [
+  [390, 844, 360, 800, false], [960, 640, 260, 600, true],
+] as const) {
+  test(`收起键盘后浏览器栏仍占高度时恢复首页提醒 ${width}×${height}`, async ({ page, localApp }) => {
+    await page.setViewportSize({ width, height })
+    const reminders = await startWithReminders(page, localApp)
+    if (width <= 760) await button(page, '对话').tap()
+    const input = page.getByLabel('旅行对话输入')
+    await input.fill('先不发送')
+    await page.setViewportSize({ width, height: open })
+    await expect(reminders).toBeHidden()
+    if (blurFirst) {
+      await input.blur()
+      // 视觉视口先恢复，窗口只回升了一点，发送按钮仍需可点。
+      await visibleArea(page, restored)
+      await page.setViewportSize({ width, height: open + 20 })
+      await expect(page.locator('.app-shell')).toHaveCSS('height', `${open + 20}px`)
+      await expect(reminders).toBeHidden()
+      await unobstructed(button(page, '发送消息'))
+    }
+    await page.setViewportSize({ width, height: restored })
+    await expect(page.locator('.app-shell')).toHaveCSS('height', `${restored}px`)
+    if (!blurFirst) await input.blur()
+    await expect(reminders).toBeVisible()
+    await expect(input).toHaveValue('先不发送')
+  })
+}
+
 test('键盘仅缩小视觉视口时仍可写对话，切换和缩放不改变未发内容', async ({ page, localApp }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   const reminders = await startWithReminders(page, localApp)
