@@ -92,6 +92,11 @@ for (const [width, height, visible, mode] of [
       await page.setViewportSize({ width: 844, height: 180 })
       await expect(input).toHaveValue('你好')
       await expect(reminders).toBeHidden()
+      await unobstructed(send)
+      // 转屏后键盘工具栏收起一部分，输入还在继续。
+      await page.setViewportSize({ width: 844, height: 200 })
+      await expect(page.locator('.app-shell')).toHaveCSS('height', '200px')
+      await expect(reminders).toBeHidden()
     }
     await unobstructed(input)
     await unobstructed(send)
