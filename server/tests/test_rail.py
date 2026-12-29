@@ -134,6 +134,14 @@ def test_availability_only_counts_trains_inside_the_selected_window(app, railway
         assert result["inbound"] == {"status": "sold_out", "options": []}
 
 
+def test_earlier_city_terminal_does_not_change_exact_station_availability(app, railway):
+    railway[0][("NJH", "HZH")] = [row("G110", "12:00", "13:30", origin="NKH"),
+                                   row("G111", "13:15", "14:45", origin="NJH", seats="无")]
+    with TestClient(app) as client:
+        result = lookup(client, document(client), origin="南京站", outbound_after="13:00")
+        assert result["outbound"] == {"status": "sold_out", "options": []}
+
+
 def test_later_return_preserves_only_the_same_origin_outbound_and_its_original_timestamp(app, railway, monkeypatch):
     class Later(datetime):
         @classmethod
