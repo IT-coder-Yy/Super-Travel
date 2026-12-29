@@ -1,6 +1,7 @@
 use crate::backend::Backend;
 use serde::Serialize;
 use std::{
+    collections::HashSet,
     sync::{
         atomic::{AtomicBool, Ordering},
         Mutex,
@@ -22,7 +23,8 @@ enum Download {
         attempt: String,
         _guard: oneshot::Sender<()>,
     },
-    Cancelled(Option<String>),
+    Cancelled(HashSet<String>),
+    Exiting,
     Installing,
 }
 
@@ -37,7 +39,8 @@ impl Updates {
     // A synchronous cancel can arrive before the asynchronous download starts.
     fn begin_download(&self, attempt: String) -> Result<oneshot::Receiver<()>, &'static str> {
         let mut state = self.download.lock().map_err(|_| "更新状态锁异常")?;
-        if matches!(&*state, Download::Cancelled(id) if id.as_ref().is_none_or(|id| id == &attempt))
+        if matches!(*state, Download::Exiting)
+            || matches!(&*state, Download::Cancelled(ids) if ids.contains(&attempt))
         {
             return Err(UPDATE_CANCELLED);
         }
@@ -53,15 +56,18 @@ impl Updates {
         let Ok(mut state) = self.download.lock() else {
             return false;
         };
-        match &*state {
-            Download::Installing => return false,
-            Download::Active { attempt: id, .. } if attempt.as_ref().is_some_and(|a| a != id) => {
-                return false
+        match (&mut *state, attempt) {
+            (Download::Installing, _) => return false,
+            (_, None) => *state = Download::Exiting,
+            (Download::Exiting, _) => return false,
+            (Download::Active { attempt, .. }, Some(id)) if *attempt != id => return false,
+            // Multiple cancels can precede the async start, including a late one from a prior attempt.
+            (Download::Cancelled(ids), Some(id)) => {
+                ids.insert(id);
             }
-            _ => {}
+            // Dropping the active sender wakes only this download, never the next retry.
+            (_, Some(id)) => *state = Download::Cancelled(HashSet::from([id])),
         }
-        // Dropping the active sender wakes only this download, never the next retry.
-        *state = Download::Cancelled(attempt);
         true
     }
 
