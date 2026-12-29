@@ -129,3 +129,21 @@ test('下载失败可在设置窗口内重试，取消后仍保留可用版本',
   await expect(install).toBeEnabled();
   await expect(page.locator('.toast--error')).toHaveCount(0);
 });
+
+test('按原生错误码分别提示更新配置和安装失败', async ({ page, localApp }) => {
+  let invalid = true;
+  const dialog = await openSettings(page, localApp, command => {
+    if (command === 'check_update') {
+      if (invalid) throw 'UPDATE_CONFIG_INVALID';
+      return { configured: true, version: '0.2.0' };
+    }
+    if (command === 'install_update') throw 'UPDATE_INSTALL_FAILED';
+  });
+  const check = dialog.getByRole('button', { name: '检查更新' });
+  await check.click();
+  await expect(dialog.getByRole('alert')).toContainText('更新配置无效');
+  invalid = false;
+  await check.click();
+  await dialog.getByRole('button', { name: '保存并更新' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('更新安装失败');
+});

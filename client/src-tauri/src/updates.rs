@@ -120,7 +120,7 @@ pub async fn check_update(
         .timeout(Duration::from_secs(30))
         .on_before_exit(move || exit_app.state::<Backend>().stop())
         .build()
-        .map_err(|e| format!("更新配置无效：{e}"))?
+        .map_err(|_| "UPDATE_CONFIG_INVALID")?
         .check()
         .await
         .map_err(|e| format!("暂时无法检查新版本：{e}"))?;
@@ -218,11 +218,11 @@ pub async fn install_update(app: AppHandle, state: State<'_, Updates>) -> Result
     );
     // The caller saves edits before invoking this command; all backend writes are atomic.
     app.state::<Backend>().stop();
-    if let Err(error) = update.install(bytes) {
+    if update.install(bytes).is_err() {
         if let Err(start_error) = app.state::<Backend>().start(&app) {
             app.state::<Backend>().set_error(start_error);
         }
-        return Err(format!("更新安装失败，已尝试恢复当前本地服务：{error}"));
+        return Err("UPDATE_INSTALL_FAILED".into());
     }
     app.restart();
 }

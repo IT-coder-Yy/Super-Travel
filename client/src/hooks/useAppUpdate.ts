@@ -43,7 +43,7 @@ export function useAppUpdate(persist: () => Promise<void>) {
     } catch (error) {
       if (!checkFeedback.current) return
       // 原生错误可能带有更新源地址，只展示可操作的提示。
-      showError(updateReason(error).startsWith('更新配置无效') ? '更新配置无效，请联系维护者。' : '暂时无法检查更新，请检查网络连接后重试。')
+      showError(updateReason(error) === 'UPDATE_CONFIG_INVALID' ? '更新配置无效，请联系维护者。' : '暂时无法检查更新，请检查网络连接后重试。')
     } finally {
       setChecking(false)
     }
@@ -66,7 +66,7 @@ export function useAppUpdate(persist: () => Promise<void>) {
     } catch (error) {
       const reason = updateReason(error)
       if (reason === '下载已取消') setUpdateFeedback({ role: 'status', message: '下载已取消。' })
-      else if (reason.startsWith('更新安装失败')) showError('更新安装失败，请重新启动客户端后重试。')
+      else if (reason === 'UPDATE_INSTALL_FAILED') showError('更新安装失败，请重新启动客户端后重试。')
       else showError('更新包下载或校验失败，当前版本保持不变。请稍后重试。')
       setInstalling(false)
     }
