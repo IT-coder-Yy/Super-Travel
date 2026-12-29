@@ -57,11 +57,19 @@ class Conversation(ConversationInput):
         for key in ("bookingActions", "draftBookingActions"):
             if key in value:
                 validate_booking_list(value[key], stored=True, formal=key == "bookingActions")
+        # Edits are trimmed before saving. Stored IDs must already match the keys used for reminder lookups.
         for snapshot, key in ((value, "preparations"), (value, "draftPreparations"), (previous, "preparations")):
             if isinstance(snapshot, dict) and key in snapshot:
-                validate_preparations(snapshot[key])
+                items = snapshot[key]
+                entries = validate_preparations(items)
+                if any(entry.id != item["id"] or entry.activityId != item.get("activityId")
+                       for entry, item in zip(entries, items, strict=True)):
+                    raise ValueError("准备事项或关联活动编号含首尾空白。")
         if "draftPreparationPlaces" in value:
-            draft_preparation_places.validate_python(value["draftPreparationPlaces"])
+            places = value["draftPreparationPlaces"]
+            checked = draft_preparation_places.validate_python(places)
+            if checked.keys() != places.keys() or any(place.id != places[key]["id"] for key, place in checked.items()):
+                raise ValueError("草稿活动或原地点编号含首尾空白。")
         return normalize_candidate_fields(value)
 
     id: UUID
