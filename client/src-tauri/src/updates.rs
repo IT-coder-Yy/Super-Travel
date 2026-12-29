@@ -305,6 +305,21 @@ mod tests {
     }
 
     #[test]
+    fn late_cancel_does_not_replace_an_early_cancel_for_the_retry() {
+        let state = Updates::default();
+        {
+            let _busy = Busy(&state);
+            let _first = state.begin_download("first".into()).unwrap();
+            assert!(state.cancel(Some("first".into())));
+        }
+        assert!(state.cancel(Some("retry".into())));
+        state.cancel(Some("first".into()));
+        let retry = state.begin_download("retry".into());
+        assert_eq!(state.begin_install(), Err(UPDATE_CANCELLED));
+        assert!(matches!(retry, Err(UPDATE_CANCELLED)));
+    }
+
+    #[test]
     fn unsigned_build_has_valid_but_disabled_updater_config() {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
