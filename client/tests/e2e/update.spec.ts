@@ -106,6 +106,44 @@ test('保存行程失败时在更新区域说明原因，不启动下载', async
   expect(commands).not.toContain('install_update');
 });
 
+for (const stage of ['保存', '注册下载监听']) test(`${stage}期间取消，完成保存后不启动安装且允许重试`, async ({ page, localApp }) => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const commands: string[] = [];
+  const dialog = await openSettings(page, localApp, async command => {
+    commands.push(command);
+    if (command === 'check_update') return { configured: true, version: '0.2.0' };
+    if (command === 'listen' && stage === '注册下载监听') {
+      started.resolve();
+      await release.promise;
+    }
+    if (command === 'install_update') throw '模拟下载失败';
+  });
+  if (stage === '保存') await page.route(/\/api\/conversations(?:\/[^/]+)?$/, async route => {
+    if (['POST', 'PUT'].includes(route.request().method())) {
+      started.resolve();
+      await release.promise;
+    }
+    await route.fallback();
+  });
+  const install = dialog.getByRole('button', { name: '保存并更新' });
+  await install.click();
+  await started.promise;
+  const cancel = dialog.getByRole('button', { name: '取消下载' });
+  try {
+    await cancel.click();
+    await expect(cancel).toBeDisabled();
+    await expect(dialog.getByText(/已取消更新/)).toBeVisible();
+  } finally { release.resolve(); }
+  await expect(install).toBeEnabled();
+  expect(commands).not.toContain('install_update');
+  expect(commands).not.toContain('cancel_update');
+  await expect(dialog.getByText('下载已取消。')).toBeVisible();
+  await install.click();
+  await expect(dialog.getByRole('alert')).toContainText('下载或校验失败');
+  expect(commands.filter(c => c === 'install_update')).toHaveLength(1);
+});
+
 test('下载失败可在设置窗口内重试，取消后仍保留可用版本', async ({ page, localApp }) => {
   const download = Promise.withResolvers<void>();
   const attempts: (string | undefined)[] = [];
