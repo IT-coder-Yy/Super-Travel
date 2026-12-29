@@ -76,7 +76,8 @@ export function useAppUpdate(persist: () => Promise<void>, cancelUpdate: (attemp
       })
     } catch (error) {
       const reason = updateReason(error)
-      if (reason === 'UPDATE_CANCELLED') setUpdateFeedback({ role: 'status', message: '下载已取消。' })
+      if (download.current.cancelled || reason === 'UPDATE_CANCELLED') setUpdateFeedback({ role: 'status', message: '下载已取消。' })
+      else if (!download.current.attempt) showError('未能启动更新，请稍后重试。')
       else if (reason === 'UPDATE_INSTALL_FAILED') showError('更新安装失败，请重新启动客户端后重试。')
       else showError('更新包下载或校验失败，当前版本保持不变。请稍后重试。')
       setInstalling(false)
