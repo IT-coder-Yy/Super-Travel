@@ -12,7 +12,7 @@ from supertravel_server.app import create_app
 from supertravel_server.bookings import booking_now
 from .test_booking_actions import ticket
 from .test_candidates import insert, slots
-from .test_place_selection import SearchTools, select, token
+from .test_place_selection import SearchTools, draft_document, select, token
 from .test_trip_api import AUTH, app, create, save
 from .test_trip_mutations import document, move, post, read
 from .test_trip_routes import RouteMaps
@@ -216,6 +216,35 @@ def test_relocation_checks_place_identity_instead_of_title(app, place_id):
             assert current == item
         else:
             assert current["replacedPlace"] == "固定测试公园" and "activityId" not in current
+
+
+def test_relocating_a_new_draft_activity_after_restart_pauses_its_reminder(app, tmp_path):
+    tools = app.state.agents.tools = SearchTools()
+    tools.rows[0].update(name="西侧公园")
+    tools.rows[1].update(name="东侧公园")
+    with TestClient(app) as client:
+        old = draft_document(client)
+        added = select(client, old, token(client, old, 1)).raise_for_status().json()
+        stop = added["data"]["draft"][0]["activities"][-1]
+        item = task("取东侧公园专属票", activityId=stop["id"], reminder={"enabled": True, "amount": 1, "unit": "hours"})
+        staged = stage(client, added, [item]).raise_for_status().json()
+        data = deepcopy(staged["data"])
+        renamed = data["draft"][0]["activities"][-1]
+        renamed["title"] = "西侧公园"
+        del renamed["place"]
+        save(client, staged, data).raise_for_status()
+
+    with TestClient(create_app(tmp_path, "trip-api-fixture")) as restarted:
+        restarted.app.state.agents.tools = tools
+        saved = read(restarted.app, old)
+        located = restarted.post(f"/api/conversations/{old['id']}/resolve-place", headers=AUTH, json={
+            "expected_revision": saved["revision"], "activity_id": stop["id"], "query": "西侧公园",
+        }).raise_for_status().json()
+        assert located["data"]["days"] == old["data"]["days"]
+        applied = post(restarted, located, "apply").raise_for_status().json()
+        assert item["id"] not in reminders(restarted)
+        del item["activityId"]
+        assert applied["data"]["preparations"] == [{**item, "replacedPlace": "东侧公园"}]
 
 
 def test_normalized_draft_can_be_retried_but_cannot_rewrite_its_history(app):
