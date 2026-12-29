@@ -7,8 +7,8 @@ const describeError = (error: unknown) => error instanceof Error ? error.message
 function workspaceJSON(data: WorkspaceData) {
   // 放弃草稿时发送空列表，服务端落盘时省略这个字段。
   if (!hasTripDraft(data) && data.draftBookingActions?.length === 0) data = { ...data, draftBookingActions: undefined }
-  // 草稿依据由服务端随到访日期和地点重新计算，不属于客户端提交的修改。
-  return JSON.stringify({ ...data, draftBookingGuides: undefined }, (_key, value) =>
+  // 草稿攻略依据和准备事项的原地点由服务端维护，不属于客户端提交的修改。
+  return JSON.stringify({ ...data, draftBookingGuides: undefined, draftPreparationPlaces: undefined }, (_key, value) =>
     value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
 }
 
