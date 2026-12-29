@@ -1,4 +1,5 @@
 """Exercise the checklist through the revisioned store and the existing reminder feed."""
+import json
 from copy import deepcopy
 from datetime import datetime
 from unittest.mock import AsyncMock
@@ -245,6 +246,29 @@ def test_relocating_a_new_draft_activity_after_restart_pauses_its_reminder(app, 
         assert item["id"] not in reminders(restarted)
         del item["activityId"]
         assert applied["data"]["preparations"] == [{**item, "replacedPlace": "东侧公园"}]
+
+
+@pytest.mark.parametrize("places", [
+    None, [], {"d": None}, {"d": {"id": "baidu:d"}}, {"d": {"name": "原地点"}},
+    {"d": {"id": "bad", "name": "原地点"}}, {"d": {"id": "baidu:d", "name": " "}},
+    {" ": {"id": "baidu:d", "name": "原地点"}},
+])
+def test_corrupt_draft_preparation_places_can_be_recovered(app, places):
+    with TestClient(app) as client:
+        old = document(client)
+        old["data"]["draft"][1]["activities"][0].update(title="新地点", place=None)
+        staged = stage(client, old, [task(activityId="d")]).raise_for_status().json()
+        saved = save(client, staged, staged["data"]).raise_for_status().json()
+        saved["data"]["draftPreparationPlaces"] = places
+        store = app.state.store
+        damaged = json.dumps(saved).encode()
+        (store.conversations / f"{saved['id']}.json").write_bytes(damaged)
+
+        assert save(client, saved, staged["data"]).status_code == 503
+        option, = client.get("/api/conversations/recovery", headers=AUTH).json()
+        restored = client.post(f"/api/conversations/{saved['id']}/recover", headers=AUTH, json={"token": option["token"]})
+        assert restored.json()["data"] == staged["data"]
+        assert next((store.root / "recovered-originals").glob("*.json")).read_bytes() == damaged
 
 
 def test_normalized_draft_can_be_retried_but_cannot_rewrite_its_history(app):
