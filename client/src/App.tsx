@@ -481,6 +481,10 @@ export default function App() {
     }
     setBookingEditor(null)
   }
+  function openBookingEditor(button: HTMLButtonElement, activity: Activity, ticket?: BookingEdit) {
+    button.focus({ preventScroll: true })
+    setBookingEditor({ id: ticket?.id ?? crypto.randomUUID(), activity, ticket })
+  }
   function acceptBookingMark(document: Conversation, expected: number) {
     const local = currentRef.current
     if (!local || local.id !== document.id || document.revision <= local.revision || dirtyRef.current) return
@@ -1284,10 +1288,10 @@ export default function App() {
             {trip && <div className="field-label duration-field"><label htmlFor={'duration-' + activity.id}>停留时长</label><select id={'duration-' + activity.id} value={activityMinutes(activity, 60)} onChange={event => editActivity(activity.id, { duration: '约 ' + event.target.value + ' 分钟' })}>{Array.from(new Set([activityMinutes(activity, 60), ...Array.from({ length: 48 }, (_, index) => (index + 1) * 15)])).sort((a, b) => a - b).map(minutes => <option key={minutes} value={minutes}>{minutes} 分钟{minutes % 15 ? '（原值）' : ''}</option>)}</select></div>}
             {trip && <label className="preference-enabled"><input type="checkbox" checked={!!activity.fixedStart} onChange={event => editActivity(activity.id, { fixedStart: event.target.checked })} />预约固定</label>}
             {trip && <div className="booking-tickets">
-              {ticketsFor(activity).map(item => <button key={item.id} type="button" className="text-button" disabled={!ready || hasInvalidInput} aria-haspopup="dialog" onClick={event => { event.currentTarget.focus({ preventScroll: true }); setBookingEditor({ id: item.id, activity, ticket: item }) }}>
+              {ticketsFor(activity).map(item => <button key={item.id} type="button" className="text-button" disabled={!ready || hasInvalidInput} aria-haspopup="dialog" onClick={event => openBookingEditor(event.currentTarget, activity, item)}>
                 {item.name} · {reminderLabel(item, day, trip.departureDate)}
               </button>)}
-              <button type="button" className="text-button" disabled={!activity.place || !ready || hasInvalidInput} aria-haspopup="dialog" onClick={event => { event.currentTarget.focus({ preventScroll: true }); setBookingEditor({ id: crypto.randomUUID(), activity }) }}>添加订票待办</button>
+              <button type="button" className="text-button" disabled={!activity.place || !ready || hasInvalidInput} aria-haspopup="dialog" onClick={event => openBookingEditor(event.currentTarget, activity)}>添加订票待办</button>
             </div>}
             {trip && <div className="editor-location"><span>{activity.place ? activity.place.address || '已定位' : '地点名称已改，请重新定位。'}</span><div className="editor-place-actions"><button id={'replace-trip-place-' + activity.id} type="button" className="text-button" disabled={!ready || hasInvalidInput} onClick={() => void openPlacePicker({ activity })}>替换地点</button><button type="button" className="text-button" disabled={!activity.title.trim() || !ready} onClick={() => void locateActivity(activity)}>{locating === activity.id ? '定位中…' : '重新定位'}</button></div></div>}
             {trip && <><TripLeg previous={day.activities[index - 1]} activity={activity} mode={trip.transportMode ?? 'walking'} onEditMode={index > 0 ? () => void openTransportAction({ kind: 'mode', previous: day.activities[index - 1]!, activity }) : undefined}
