@@ -511,6 +511,7 @@ def test_group_ticket_stays_with_its_venue_and_day(monkeypatch):
     assert [ref["id"] for ref in guides.references.values()] == ["cd-natural-history-free-group", "cd-natural-history"]
 
 
+@pytest.mark.parametrize("prior", [{}, {"ticket": "免费团队"}])
 @pytest.mark.parametrize("text,expected", [
     ("这次不是免费团队，去成都自然博物馆", "无需预约"),
     ("这次不再是免费团队，去成都自然博物馆", "无需预约"),
@@ -520,23 +521,39 @@ def test_group_ticket_stays_with_its_venue_and_day(monkeypatch):
     ("我们是免费团队，成都自然博物馆能像普通散客那样直接入馆吗？", "必须预约"),
     ("我们是免费团队，成都自然博物馆与散客的预约要求是否相同？", "必须预约"),
     ("我们是免费团队，成都自然博物馆散客免预约，我们也可以吗？", "必须预约"),
+    ("我们是免费团队，成都自然博物馆对散客免预约，那我们需要预约吗？", "必须预约"),
+    ("我们是免费团队，成都自然博物馆散客可以直接进馆，那我们呢？", "必须预约"),
+    ("我们是免费团队，散客去成都自然博物馆免预约，那我们呢？", "必须预约"),
+    ("成都自然博物馆散客免预约，我们也可以吗？", None),
+    ("散客去成都自然博物馆，我们需要预约吗？", "无需预约"),
+    ("去成都自然博物馆的免费团队和散客一样免预约吗？", "必须预约"),
+    ("成都自然博物馆免费团队能像散客一样免预约吗？", "必须预约"),
+    ("成都自然博物馆对散客免预约，我们是免费团队，需要预约吗？", "必须预约"),
+    ("我们是散客，成都自然博物馆对免费团队要预约，那我们呢？", "无需预约"),
+    ("我们是散客，成都自然博物馆改为免费团队", "必须预约"),
+    ("我们是免费团队来参观的，成都自然博物馆需要预约吗？", "必须预约"),
+    ("成都自然博物馆，免费团队去参观能免预约吗？", "必须预约"),
+    ("成都自然博物馆对免费票有什么预约要求", "待核实"),
+    ("我持免费票，去成都自然博物馆", "待核实"),
     ("我们是免费团队去成都自然博物馆，能和散客一样免预约吗？", "必须预约"),
     ("我们是散客，成都自然博物馆和免费团队票的要求有区别吗？", "无需预约"),
     ("成都自然博物馆免费团队票需要预约吗", "必须预约"),
 ])
-def test_current_identity_overrides_old_ticket_in_consultation_and_trip(monkeypatch, text, expected):
+def test_current_identity_overrides_old_ticket_in_consultation_and_trip(monkeypatch, prior, text, expected):
     monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
     days = existing_trip()["days"][:1]
     stop = days[0]["activities"][0]
     stop["title"] = stop["place"]["name"] = "成都自然博物馆"
-    old = {"name": stop["title"], "place_id": stop["place"]["id"], "ticket": "免费团队"}
+    old = {"name": stop["title"], "place_id": stop["place"]["id"], **prior}
+    if expected is None:  # A comparison alone leaves the saved (or default) ticket unchanged.
+        expected = "必须预约" if prior else "无需预约"
     answer = GuideSession().explicit({"city": "成都", "venues": [old]}, text)
     assert expected in answer
     guides = GuideSession("成都", saved={stop["id"]: old}, previous=days)
     hint, = guides.hints([stop["place"]], 1, text)
     assert hint["requirement"] == expected
-    if expected == "必须预约":
-        assert hint["ticket"] == "免费团队"
+    if expected != "无需预约":
+        assert hint["ticket"] == ("免费团队" if expected == "必须预约" else "免费票")
         with pytest.raises(GuideConflict, match="免预约"):
             guides.check(days, "只去免预约景点，" + text, days)
     else:
