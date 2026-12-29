@@ -68,7 +68,7 @@ test('启动检查未返回时手动检查复用请求，关闭再打开设置�
   await expect(dialog.getByRole('alert')).toHaveCount(0);
 });
 
-test('关闭设置后才返回的检查错误不会弹到主页面或下次设置窗口', async ({ page, localApp }) => {
+for (const reopenFirst of [false, true]) test(`关闭设置后，${reopenFirst ? '重开再失败' : '失败再重开'}都不显示旧检查错误`, async ({ page, localApp }) => {
   const pending = Promise.withResolvers<void>();
   const dialog = await openSettings(page, localApp, async () => {
     await pending.promise;
@@ -77,11 +77,17 @@ test('关闭设置后才返回的检查错误不会弹到主页面或下次设�
   await dialog.getByRole('button', { name: '检查更新' }).click();
   await dialog.getByRole('button', { name: '关闭窗口' }).click();
   await expect(dialog).toHaveCount(0);
-  pending.resolve();
+  if (!reopenFirst) pending.resolve();
   await page.getByRole('button', { name: '设置与更新', exact: true }).click();
+  if (reopenFirst) {
+    await expect(dialog.getByRole('button', { name: '正在检查' })).toBeDisabled();
+    pending.resolve();
+  }
   await expect(dialog.getByRole('button', { name: '检查更新' })).toBeEnabled();
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   await expect(page.locator('.toast--error')).toHaveCount(0);
+  await dialog.getByRole('button', { name: '检查更新' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('请检查网络连接后重试');
 });
 
 test('保存行程失败时在更新区域说明原因，不启动下载', async ({ page, localApp }) => {

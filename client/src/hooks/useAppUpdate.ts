@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { cancelUpdate, checkForUpdate, installUpdate, type UpdateCheck, type UpdatePhase } from '../desktop'
 
@@ -18,6 +18,7 @@ export function useAppUpdate(persist: () => Promise<void>) {
   const [installing, setInstalling] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
   const [updatePhase, setUpdatePhase] = useState<UpdatePhase>('downloading')
+  const checkFeedback = useRef(false)
 
   useEffect(() => {
     if (!isTauri()) return
@@ -26,16 +27,21 @@ export function useAppUpdate(persist: () => Promise<void>) {
     return () => { disposed = true }
   }, [])
 
-  const clearUpdateFeedback = useCallback(() => setUpdateFeedback(null), [])
+  const clearUpdateFeedback = useCallback(() => {
+    checkFeedback.current = false
+    setUpdateFeedback(null)
+  }, [])
   function showError(message: string) { setUpdateFeedback({ role: 'alert', message }) }
 
   async function checkUpdate() {
     clearUpdateFeedback()
+    checkFeedback.current = true
     setChecking(true)
     setUpdate(null)
     try {
       setUpdate(await requestUpdateCheck())
     } catch (error) {
+      if (!checkFeedback.current) return
       // 原生错误可能带有更新源地址，只展示可操作的提示。
       showError(updateReason(error).startsWith('更新配置无效') ? '更新配置无效，请联系维护者。' : '暂时无法检查更新，请检查网络连接后重试。')
     } finally {

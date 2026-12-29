@@ -158,7 +158,6 @@ export default function App() {
   } = useAppUpdate(persist)
   const updateFeedbackRef = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
-    if (!updateFeedback) return
     if (panel === 'settings') updateFeedbackRef.current?.scrollIntoView({ block: 'nearest' })
     else clearUpdateFeedback()
   }, [panel, updateFeedback, clearUpdateFeedback])
