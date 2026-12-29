@@ -276,6 +276,23 @@ def test_corrupt_draft_preparation_places_can_be_recovered(app, places):
         assert next((store.root / "recovered-originals").glob("*.json")).read_bytes() == damaged
 
 
+@pytest.mark.parametrize("field", ["id", "activityId"])
+def test_preparation_ids_are_trimmed_on_edit_but_not_accepted_in_a_damaged_backup(app, field):
+    with TestClient(app) as client:
+        item = task(activityId="d")
+        raw = {**item, field: f" {item[field]} "}
+        saved = stage(client, document(client), [raw]).raise_for_status().json()
+        assert saved["data"]["draftPreparations"] == [item]
+
+        store = app.state.store
+        saved["data"]["draftPreparations"] = [raw]
+        filename = f"{saved['id']}.json"
+        (store.backups / filename).write_bytes(json.dumps(saved).encode())
+        (store.conversations / filename).write_bytes(b"{")
+        option, = client.get("/api/conversations/recovery", headers=AUTH).json()
+        assert option["token"] is None
+
+
 def test_normalized_draft_can_be_retried_but_cannot_rewrite_its_history(app):
     with TestClient(app) as client:
         old = document(client, draft=False)
