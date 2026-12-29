@@ -423,8 +423,7 @@ def trip_router(agents, store, error_type):
         def update(current):
             previous = current.copy()
             current.update(draft=days, draftTrip=retain_lodging_routes(meta, days, current["days"]), **changes)
-            if not inherit_preparations:
-                detach_replaced_preparations(previous, current)
+            detach_replaced_preparations(previous, current, inherit=inherit_preparations)
             update_draft_guides(previous, current)
         return store.mutate(identifier, update, expected_revision=revision)
 
@@ -477,6 +476,7 @@ def trip_router(agents, store, error_type):
     def discard_draft(current):
         current.update(draft=None, draftTrip=None, draftCandidates=None)
         current.pop("draftPreparations", None)
+        current.pop("draftPreparationPlaces", None)
         current.pop("draftBookingActions", None)
         current.pop("draftBookingGuides", None)
 

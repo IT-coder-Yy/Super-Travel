@@ -35,17 +35,30 @@ def validate_preparations(items):
     return entries
 
 
-def detach_replaced_preparations(previous, proposed):
+def detach_replaced_preparations(previous, proposed, *, inherit=False):
+    # Rebuild from saved places only. Autosaves may omit or echo stale draft metadata.
+    proposed.pop("draftPreparationPlaces", None)
     items = proposed.get("draftPreparations", proposed.get("preparations", []))
     if not items or proposed.get("draft") is None:
         return
-    # Editing the title clears the draft location until the user locates it again.
     before = {a["id"]: a["place"] for days in (previous["days"], previous.get("draft") or [])
               for day in days for a in day["activities"] if a.get("place")}
     before.update((item["id"], item["place"]) for item in active_candidates(previous))
-    replaced = {a["id"] for day in proposed["draft"] for a in day["activities"]
-                if a.get("place") and a["id"] in before and a["place"]["id"] != before[a["id"]]["id"]}
-    if not any(item.get("activityId") in replaced for item in items):
+    before.update(previous.get("draftPreparationPlaces", {}))
+    linked = {item.get("activityId") for item in items}
+    replaced = set()
+    for day in proposed["draft"]:
+        for activity in day["activities"]:
+            key = activity["id"]
+            if key not in linked or key not in before:
+                continue
+            old = before[key]
+            if not activity.get("place"):
+                # Renaming clears the location. A draft-only stop has no formal place to fall back to.
+                proposed.setdefault("draftPreparationPlaces", {})[key] = {"id": old["id"], "name": old["name"]}
+            elif not inherit and activity["place"]["id"] != old["id"]:
+                replaced.add(key)
+    if not replaced:
         return
     proposed["draftPreparations"] = deepcopy(items)
     for item in proposed["draftPreparations"]:
