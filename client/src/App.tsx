@@ -14,7 +14,7 @@ import { useActivityDrag } from './hooks/useActivityDrag'
 import { Activity as ReactActivity, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, Check, CirclePlay, ChevronRight, Clock3, Download, FolderOpen, BookmarkPlus, GripVertical, Heart, History, Image as ImageIcon, Layers, Lightbulb, LoaderCircle, LocateFixed, Map, MapPin, MapPinned, MessageCircle, Minus, Navigation, Pencil, Plus, RotateCcw, Save, Send, Settings, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react'
 import { ApiError, exportTrip, addTripCandidate, deleteTripCandidate, discardTripDraft, insertTripCandidate, parkTripActivity, applyTripDraft, cancelAgent, createConversation, deleteTripActivity, listConversations, moveTripActivity, readConversation, resolveTripPlace, restorePreviousTrip, selectDayRoute, selectTripPlace, selectTripRoute, setTripLodging, setTripLegTransport, setTripTransport, sendAgentMessage } from './api'
-import { chooseDataDirectory, getAppVersion, onBeforeClose } from './desktop'
+import { cancelUpdate, chooseDataDirectory, getAppVersion, onBeforeClose } from './desktop'
 import { MapCanvas } from './components/MapCanvas'
 import { isLocated, RealMap, useMapLocation } from './components/RealMap'
 import { TripLeg } from './components/TripLeg'
@@ -155,7 +155,7 @@ export default function App() {
   const {
     update, checking, installing, progress, updatePhase, updateFeedback,
     clearUpdateFeedback, checkUpdate, runUpdate, cancelDownload,
-  } = useAppUpdate(persist)
+  } = useAppUpdate(persist, cancelUpdate)
   const updateFeedbackRef = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
     if (panel === 'settings') updateFeedbackRef.current?.scrollIntoView({ block: 'nearest' })

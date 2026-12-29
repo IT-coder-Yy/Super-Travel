@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
-import { cancelUpdate, checkForUpdate, installUpdate, type UpdateCheck, type UpdatePhase } from '../desktop'
+import { checkForUpdate, installUpdate, type UpdateCheck, type UpdatePhase } from '../desktop'
 
 type UpdateFeedback = { role: 'alert' | 'status'; message: string }
 const updateReason = (error: unknown) => error instanceof Error ? error.message : String(error)
@@ -11,7 +11,7 @@ function requestUpdateCheck() {
   return pendingCheck ??= checkForUpdate().finally(() => { pendingCheck = null })
 }
 
-export function useAppUpdate(persist: () => Promise<void>) {
+export function useAppUpdate(persist: () => Promise<void>, cancelUpdate: (attempt: string) => Promise<void>) {
   const [update, setUpdate] = useState<UpdateCheck | null>(null)
   const [updateFeedback, setUpdateFeedback] = useState<UpdateFeedback | null>(null)
   const [checking, setChecking] = useState(false)
