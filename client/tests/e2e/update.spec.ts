@@ -16,7 +16,11 @@ async function openSettings(page: Page, { connection }: LocalApp, onUpdate: (com
           if (command === 'app_version') return '0.1.0';
           if (command === 'get_model_settings') return { baseUrl: '', model: '', storageAvailable: true, hasKey: false };
           if (command === 'plugin:event|listen' && args?.event === 'supertravel-update') return desktop.invokeUpdate('listen');
-          if (command.endsWith('_update')) return desktop.invokeUpdate(command, args?.attempt);
+          if (command.endsWith('_update')) {
+            const result = desktop.invokeUpdate(command, args?.attempt);
+            if (command === 'cancel_update') Object.assign(window, { cancelResult: result });
+            return result;
+          }
         },
       },
     });
@@ -175,6 +179,43 @@ test('下载失败可在设置窗口内重试，取消后仍保留可用版本',
   await expect(dialog.getByText('发现新版本 v0.2.0')).toBeVisible();
   await expect(install).toBeEnabled();
   await expect(page.locator('.toast--error')).toHaveCount(0);
+});
+
+for (const retry of [false, true]) test(`旧取消失败不覆盖${retry ? '重试中的下载' : '下载失败的原因'}`, async ({ page, localApp }) => {
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<void>();
+  let downloads = 0;
+  const dialog = await openSettings(page, localApp, command => {
+    if (command === 'check_update') return { configured: true, version: '0.2.0' };
+    if (command === 'install_update') return ++downloads === 1 ? first.promise : second.promise;
+    if (command === 'cancel_update') return downloads === 1 ? late.promise : Promise.reject('UPDATE_NOT_CANCELLABLE');
+  });
+  const start = dialog.getByRole('button', { name: '保存并更新' });
+  const cancel = dialog.getByRole('button', { name: '取消下载' });
+  const alert = dialog.getByRole('alert');
+  await start.click();
+  await expect.poll(() => downloads).toBe(1);
+  await cancel.click();
+  await page.waitForFunction(() => 'cancelResult' in window);
+  first.reject('下载失败');
+  await expect(alert).toContainText('下载或校验失败');
+  if (retry) {
+    await start.click();
+    await expect.poll(() => downloads).toBe(2);
+  }
+  late.reject('UPDATE_NOT_CANCELLABLE');
+  await page.evaluate(async () => {
+    await (window as typeof window & { cancelResult: Promise<void> }).cancelResult.catch(() => {});
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  if (retry) {
+    await expect(alert).toHaveCount(0);
+    await cancel.click();
+    await expect(alert).toContainText('未能取消下载');
+    second.reject('UPDATE_CANCELLED');
+    await expect(start).toBeEnabled();
+  } else await expect(alert).toContainText('下载或校验失败');
 });
 
 test('按原生错误码分别提示更新配置和安装失败', async ({ page, localApp }) => {
