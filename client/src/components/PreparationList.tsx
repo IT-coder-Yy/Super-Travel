@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, Circle, ListChecks, Pencil, Plus, Trash2 } from 'lucide-react'
 import { bookingTime, currentCandidates, hasTripDraft, validReminderAmount, type Preparation, type WorkspaceData } from '../types'
 import { visitDate } from './BookingDifference'
@@ -130,12 +130,13 @@ export function PreparationList({ data, focusedId, blocked, busy, onSave, onClos
   const existing = action && items.find(item => item.id === action.item.id)
   const stale = action && (action.kind === 'add' ? !!existing : JSON.stringify(existing) !== JSON.stringify(action.item))
   useEffect(() => { if (recovery) setError('') }, [recovery])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (action || writing || busy || blocked || !focus.current) return
-    // StrictMode 会关闭并重开弹窗，等下一帧再聚焦，避免焦点回到关闭按钮。
+    // 等 StrictMode 重开弹窗，期间用户已移动焦点就不再抢回。
+    const origin = document.activeElement
     const frame = requestAnimationFrame(() => {
       const target = document.getElementById('preparation-' + focus.current) ?? addButton.current
-      target?.focus()
+      if (document.activeElement === origin) target?.focus()
       focus.current = undefined
     })
     return () => cancelAnimationFrame(frame)
