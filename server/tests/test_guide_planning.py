@@ -69,16 +69,22 @@ def test_consultation_has_no_remote_discovery_trip_or_duplicate_writes(app, cata
 
 
 @pytest.mark.parametrize("city,name,request_text,expected", [
-    ("杭州", "浙江省博物馆之江馆区", "我们团队想去浙博之江馆区", "待核实"),
-    ("杭州", "浙江省博物馆之江馆区", "团队预约浙江省博物馆之江馆区", "待核实"),
-    ("成都", "成都自然博物馆", "免费团队参观成都自然博物馆", "必须预约"),
+    ("杭州", "浙江省博物馆之江馆区", "我们团队想去浙博之江馆区需要预约吗？", "待核实"),
+    ("杭州", "浙江省博物馆之江馆区", "团队预约浙江省博物馆之江馆区需要预约吗？", "待核实"),
+    ("杭州", "浙江省博物馆之江馆区", "团队到浙博之江馆区参观需要预约吗", "待核实"),
+    ("成都", "成都自然博物馆", "免费团队参观成都自然博物馆需要预约吗？", "必须预约"),
+    ("成都", "成都自然博物馆", "免费团队到成都自然博物馆需要预约吗", "必须预约"),
+    ("成都", "成都自然博物馆", "成都自然博物馆对免费团队有什么预约要求", "必须预约"),
+    ("成都", "成都自然博物馆", "成都自然博物馆，免费团队需要预约吗", "必须预约"),
+    ("成都", "成都自然博物馆", "免费团队20个人到成都自然博物馆需要提供个人信息吗", "必须预约"),
+    ("成都", "成都自然博物馆", "成都自然博物馆对团队有什么预约要求", "待核实"),
 ])
 def test_consultation_keeps_group_when_model_omits_ticket(monkeypatch, city, name, request_text, expected):
     monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
     async def run():
         model = FakeModel([consultation()], lambda _: ask(name, city))
         session, _ = session_for(model, FakeTools())
-        await session.chat(request_text + "需要预约吗？")
+        await session.chat(request_text)
         state = await finish(session)
         assert state["status"] == "completed" and expected in state["content"]
         assert "无需预约" not in state["content"] and state["external_calls"] == 0
@@ -430,6 +436,9 @@ def test_fixed_visit_cannot_be_silently_moved_for_admission(catalog):
     ("成都", "成都自然博物馆", "2027-01-08", "16:00", "参观成都自然博物馆", ""),
     ("成都", "成都自然博物馆", None, "10:00", "只去免预约景点，普通散客参观成都自然博物馆", ""),
     ("成都", "成都自然博物馆", None, "10:00", "只去免预约景点，免费团队参观成都自然博物馆", "免预约"),
+    ("成都", "成都自然博物馆", None, "10:00", "只去免预约景点，我们一行20人是免费团队，想去成都自然博物馆", "免预约"),
+    ("成都", "成都自然博物馆", None, "10:00", "只去免预约景点，我们不是免费团队，普通散客到成都自然博物馆", ""),
+    ("成都", "成都自然博物馆", None, "10:00", "只去免预约景点，去成都自然博物馆的不是免费团队", ""),
     ("成都", "成都自然博物馆", None, "10:00", "只去免预约景点，旅行团参观成都自然博物馆", "免预约"),
     ("成都", "成都自然博物馆", None, "10:00", "只去免预约景点，免费团队还是普通散客参观成都自然博物馆还未定", "票种"),
     ("成都", "成都自然博物馆", None, "10:00", "只去免预约景点，去成都自然博物馆，买特展票", "免预约"),
