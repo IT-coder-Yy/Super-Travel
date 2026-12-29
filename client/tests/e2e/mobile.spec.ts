@@ -32,8 +32,9 @@ async function start(page: Page, app: LocalApp) {
   }))
   await writeFile(resolve(app.dataDir, 'conversations', doc.id + '.json'), JSON.stringify(doc))
   await page.goto('/')
-  await expect(page.locator('.startup-intro')).toHaveCount(0)
   await expect(entry(page)).toBeEnabled()
+  // 页面挂载前遮罩数量也为零，等工作区出现后再确认开场结束。
+  await expect(page.locator('.startup-intro')).toHaveCount(0)
   return () => app.request('/conversations/' + doc.id) as Promise<Conversation>
 }
 
