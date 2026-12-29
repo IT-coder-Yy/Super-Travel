@@ -110,6 +110,19 @@ test('准备清单按全程、行程日、活动存到草稿，统一应用、�
   await expect.poll(async () => (await read()).preparations).toEqual(draft)
 })
 
+test('存入草稿后保留用户刚移到添加按钮的焦点', async ({ page, read }) => {
+  await page.clock.install()
+  await page.goto('/')
+  await open(page)
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)))
+  await add(page, '带身份证', 'trip')
+  await list(page).getByRole('button', { name: '添加准备事项' }).focus()
+  await page.clock.runFor(32)
+  await page.keyboard.press('Enter')
+  await expect(list(page).getByLabel('准备事项', { exact: true })).toBeFocused()
+  expect((await read()).draftPreparations?.[0].completed).toBe(false)
+})
+
 test('窄窗准备清单关联活动，删除前提示保留事项，放弃后仍可编辑', async ({ page, read }) => {
   await page.setViewportSize({ width: 360, height: 680 })
   await page.goto('/')
