@@ -275,6 +275,29 @@ pub async fn install_update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancellation_cannot_start_or_finish_installation_or_affect_a_retry() {
+        let state = Updates::default();
+        assert!(state.cancel(Some("early".into())));
+        assert!(matches!(
+            state.begin_download("early".into()),
+            Err(UPDATE_CANCELLED)
+        ));
+
+        let mut active = state.begin_download("active".into()).unwrap();
+        assert!(state.cancel(Some("active".into())));
+        assert!(active
+            .try_recv()
+            .is_err_and(|e| e == oneshot::error::TryRecvError::Closed));
+        assert_eq!(state.begin_install(), Err(UPDATE_CANCELLED));
+
+        let _retry = state.begin_download("retry".into()).unwrap();
+        assert!(!state.cancel(Some("active".into())));
+        assert!(state.begin_install().is_ok());
+        assert!(!state.cancel(Some("retry".into())));
+    }
+
     #[test]
     fn unsigned_build_has_valid_but_disabled_updater_config() {
         let config: serde_json::Value =
