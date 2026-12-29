@@ -7,8 +7,10 @@ export function useKeyboardViewport() {
     if (!viewport) return
     const root = document.documentElement
     let frame = 0
+    let maxOcclusion = 0
     let beforeInput: { width: number; height: number } | null = null
     function reset() {
+      maxOcclusion = 0
       delete root.dataset.keyboard
       root.style.removeProperty('--keyboard-top')
       root.style.removeProperty('--keyboard-height')
@@ -21,20 +23,26 @@ export function useKeyboardViewport() {
         const { width, height } = beforeInput
         // 转屏前的宽度接近转屏后的完整高度。给浏览器栏留出余量，不把键盘的小幅回弹当作收起。
         const rotated = Math.abs(window.innerWidth - height) < Math.abs(window.innerWidth - width)
+        if (rotated) maxOcclusion = 0
         const restoredHeight = rotated ? width * 0.75 : height
         beforeInput = { width: window.innerWidth, height: root.dataset.keyboard ? restoredHeight : window.innerHeight }
       }
       const layoutHeight = Math.max(window.innerHeight, beforeInput?.height ?? 0)
-      // 用户缩放页面时不接管取景。点按保存时即使输入框先失焦，也要等键盘收起后再恢复布局。
-      if (viewport.scale !== 1 || viewport.height >= layoutHeight - 1) {
+      // 窗口和视觉视口可能分两帧缩小，先按两者都能显示的高度排版。
+      const visibleHeight = Math.min(window.innerHeight, viewport.height)
+      const occlusion = layoutHeight - visibleHeight
+      // 失焦和回升的先后顺序不固定。收回至少四分之三的遮挡后，允许浏览器栏仍占部分高度。
+      const restored = !editing && occlusion <= maxOcclusion / 4
+      if (viewport.scale !== 1 || occlusion <= 1 || restored) {
         if (beforeInput && viewport.scale === 1) beforeInput.height = window.innerHeight
         if (!root.dataset.keyboard) return
         reset()
       } else {
         if (!editing && !root.dataset.keyboard) return
+        maxOcclusion = Math.max(maxOcclusion, occlusion)
         root.dataset.keyboard = 'open'
         root.style.setProperty('--keyboard-top', viewport.offsetTop + 'px')
-        root.style.setProperty('--keyboard-height', viewport.height + 'px')
+        root.style.setProperty('--keyboard-height', visibleHeight + 'px')
       }
       // 恢复首页提醒后，仍聚焦的输入框也需要留在可见范围。
       if (editing && viewport.scale === 1) input?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -48,11 +56,13 @@ export function useKeyboardViewport() {
     viewport.addEventListener('resize', schedule)
     viewport.addEventListener('scroll', schedule)
     document.addEventListener('focusin', schedule)
+    document.addEventListener('focusout', schedule)
     return () => {
       cancelAnimationFrame(frame)
       viewport.removeEventListener('resize', schedule)
       viewport.removeEventListener('scroll', schedule)
       document.removeEventListener('focusin', schedule)
+      document.removeEventListener('focusout', schedule)
       reset()
     }
   }, [])
