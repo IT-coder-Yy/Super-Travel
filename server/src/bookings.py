@@ -10,6 +10,7 @@ from supertravel_server.trips import StrictModel, TripMeta
 
 ClockTime = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
 ShortText = Annotated[str, Field(min_length=1, max_length=200)]
+ActionId = Annotated[str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")]
 
 
 class ReminderRule(StrictModel):
@@ -41,7 +42,7 @@ class ScheduledVisit(BookingVisit):
 
 
 class BookingEdit(StrictModel):
-    id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+    id: ActionId
     activityId: ShortText
     name: ShortText
     reminder: ReminderRule
@@ -203,13 +204,17 @@ def reminder_state(ticket, departure_date, now):
         return "needs_date", None
     if not visit.get("departureDate"):
         return "needs_visit", None
+    return scheduled_reminder(rule, visit, now, ticket.get("readDueMinute"))
+
+
+def scheduled_reminder(rule, visit, now, read_due=None):
     # Integer UTC minutes also cover very large lead times already accepted in schema 1.
     day = (date.fromisoformat(visit["departureDate"]) - EPOCH.date()).days + visit["day"] - 1
     hour, minute = map(int, (rule.get("time") or visit["time"]).split(":"))
     due = day * 1440 + hour * 60 + minute - BEIJING_OFFSET - rule["amount"] * (1440 if rule["unit"] == "days" else 60)
     if (now - EPOCH) // MINUTE < due:
         return "upcoming", due
-    return ("read" if ticket.get("readDueMinute") == str(due) else "due"), due
+    return ("read" if read_due == str(due) else "due"), due
 
 
 def beijing_due_label(due):
@@ -249,6 +254,33 @@ def booking_reminders(data, now):
     return [row for _, row in sorted(_booking_rows(data, now), key=priority)]
 
 
+def _preparation_rows(data, departure, now):
+    if not data.get("preparations"):
+        return
+    days = data.get("days", [])
+    activities = {a["id"]: (day["day"], a) for day in days for a in day["activities"]}
+    numbers = {day["day"] for day in days}
+    for item in data["preparations"]:
+        rule = item.get("reminder")
+        if item["completed"] or item.get("replacedPlace") or not rule or not rule["enabled"]:
+            continue
+        day, clock = item.get("day") or 1, rule.get("time")
+        scope = f"第 {day} 天" if item.get("day") else "全程"
+        if item.get("activityId"):
+            target = activities.get(item["activityId"])
+            if not target:  # Candidate or removed stop: do not invent a schedule.
+                continue
+            day, activity = target
+            scope = f"第 {day} 天 · {activity['title']}"
+            clock = activity["time"]
+        if day not in numbers:
+            continue
+        visit = {"departureDate": departure, "day": day, "time": clock}
+        state, due = scheduled_reminder(rule, visit, now) if departure else ("needs_date", None)
+        yield due, {"id": item["id"], "name": item["name"], "kind": "preparation", "scope": scope,
+                    "state": state, "dueTime": beijing_due_label(due) if due is not None else None}
+
+
 def home_booking_reminders(documents, now):
     today = now.astimezone(timezone(timedelta(minutes=BEIJING_OFFSET))).date().isoformat()
     groups = {key: [] for key in ("attention", "today", "upcoming", "undated")}
@@ -258,18 +290,20 @@ def home_booking_reminders(documents, now):
             unavailable += 1
             continue
         data = document.data
-        if not data.get("trip") or not data.get("bookingActions"):
+        if not data.get("trip") or not (data.get("bookingActions") or data.get("preparations")):
             continue
         try:
             departure = TripMeta.calendar_date(data["trip"].get("departureDate"))
-            if departure and departure < today:
-                continue
-            rows = _booking_rows(data, now)
+            departed = departure and departure < today
+            rows = [] if departed else _booking_rows(data, now)
+            # Single-day tasks still matter after departure, until the last travel day.
+            if not departed or (date.fromisoformat(today) - date.fromisoformat(departure)).days < len(data.get("days", [])):
+                rows.extend(_preparation_rows(data, departure, now))
         except (AttributeError, KeyError, TypeError, ValueError):
             unavailable += 1
             continue
         for due, row in rows:
-            state, conflict = row["state"], row["change"] is not None
+            state, conflict = row["state"], row.get("change") is not None
             if not conflict and state in ("completed", "ended", "off"):
                 continue
             if not departure:
@@ -278,7 +312,7 @@ def home_booking_reminders(documents, now):
                 group = "today"
             else:
                 group = "attention" if conflict or state in ("due", "read") else "upcoming"
-            item = {key: row[key] for key in ("id", "name", "state", "dueTime", "visit")}
+            item = row if row.get("kind") == "preparation" else {key: row[key] for key in ("id", "name", "state", "dueTime", "visit")}
             item.update(conversationId=str(document.id), title=document.title, revision=document.revision, departureDate=departure, conflict=conflict)
             priority = (not conflict, state not in ("due", "read"), due is None, due or 0, departure or "", document.title, str(document.id), row["id"])
             groups[group].append((priority, item))

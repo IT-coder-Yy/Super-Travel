@@ -5,7 +5,8 @@ import { BookingEditor, reminderLabel, type BookingSuggestion } from './componen
 import { BookingGuide, GuideReply } from './components/BookingGuide'
 import { BookingReminders } from './components/BookingReminders'
 import { HomeBookingReminders, returnToHomeBooking } from './components/HomeBookingReminders'
-import type { HomeBooking, PreferenceChoice } from './types'
+import { linkedPreparationCount, PreparationButton, PreparationImpact, PreparationList } from './components/PreparationList'
+import type { HomeBooking, PreferenceChoice, Preparation } from './types'
 import { BookingDraftPreview } from './components/BookingDifference'
 import { Photo, PHOTO, PHOTO_TWO } from './components/Photo'
 import { PlacePhotos, useTripPhotos } from './components/PlacePhotos'
@@ -40,7 +41,7 @@ import { beginTripDraft, currentCandidates, hasTripDraft, createWorkspace, isWor
 
 type View = 'chat' | 'trip' | 'map'
 const isNarrow = () => window.innerWidth <= 760
-type Panel = 'history' | 'settings' | 'messagePreferences' | 'photos' | 'favorites' | 'candidates' | 'edit' | 'new' | 'detail' | 'detailMap' | 'export' | null
+type Panel = 'history' | 'settings' | 'messagePreferences' | 'photos' | 'favorites' | 'candidates' | 'edit' | 'new' | 'detail' | 'detailMap' | 'export' | 'preparations' | null
 type ChatDraft = PreferenceChoice & { input: string; messageId?: string; lastAccessRevision?: string }
 const requireReview = (draft: ChatDraft) => ({ ...draft, stale: true, includeAccessibility: false })
 type PlacePickerState = { lodging?: boolean; candidate?: boolean; conversation: ConversationSummary; day: number; activity?: Activity; initialTime: string; restore?: BookingDraftChange }
@@ -151,6 +152,7 @@ export default function App() {
   }
   const openingTrip = useRef<AbortController | null>(null)
   const [homeTicket, setHomeTicket] = useState<HomeBooking | null>(null)
+  const preparationsFromEditor = useRef(false)
   const [openingHome, setOpeningHome] = useState<{ ticket: HomeBooking; confirm: boolean } | null>(null)
   const [newTitle, setNewTitle] = useState('我的新旅程')
   const [creating, setCreating] = useState(false)
@@ -307,8 +309,8 @@ export default function App() {
     if (!await canCloseProfile()) return false
     if (profilePending) setPanel(null)
     if (placeSaveRef.current) await placeSaveRef.current
-    // 门票保存失败后，尚未落盘的内容只在编辑表单里，不能用旧行程替它重试。
-    if (bookingEditor) await queueRef.current
+    // 门票和准备事项保存失败后，尚未落盘的内容只在编辑表单里，不能用旧行程替它重试。
+    if (bookingEditor || panel === 'preparations') await queueRef.current
     else await queueRef.current.catch(() => undefined)
     if (dirtyRef.current) {
       // 关窗保存期间先退出示例，写入结束前仍暂停工作台自动保存。
@@ -345,7 +347,7 @@ export default function App() {
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(null), 6500); return () => window.clearTimeout(timer) }, [toast])
   useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [workspace.messages.length, chatOpen])
   useEffect(() => {
-    if (replay || !ready || loading || !dirty || applying || locating || recovering || agentWorking || sending || placeFlow || needsReload || activityDrag.drag || panel === 'export') return
+    if (replay || !ready || loading || !dirty || applying || locating || recovering || agentWorking || sending || placeFlow || needsReload || activityDrag.drag || panel === 'export' || panel === 'preparations') return
     const timer = window.setTimeout(() => {
       if (!placeFlowRef.current) autosave(workspace)
     }, 900)
@@ -447,6 +449,15 @@ export default function App() {
     setInvalidInput('departureDate')
     const next = beginTripDraft(dataRef.current)
     if (next.draftTrip) change({ ...next, draftTrip: { ...next.draftTrip, departureDate: value || null } })
+  }
+  async function savePreparations(items: Preparation[]) {
+    if (placeSaveRef.current || needsReload || !current) throw new Error('请先核对最新行程。')
+    const data = dataRef.current
+    const operation = persist({ ...beginTripDraft(data), draftPreparations: items }, data)
+    placeSaveRef.current = operation
+    try { await operation }
+    catch (error) { showRevisionConflict(error, current, true); throw error }
+    finally { placeSaveRef.current = null }
   }
   async function saveBooking(item: BookingEdit) {
     if (placeSaveRef.current) throw new Error('正在保存其他修改，请稍后重试。')
@@ -805,6 +816,8 @@ export default function App() {
   }
   // 仅在同一活动跨日时跟随。普通重读和“全部”视图沿用保存的日期。
   function followSelection(data: WorkspaceData) {
+    // 回到正式行程时，清单也跟随正式版，不能带回草稿中的事项。
+    if (!hasTripDraft(data) && data.draftPreparations) data = { ...data, draftPreparations: undefined }
     const target = data.selectedDay && (data.draft ?? data.days).find(d => d.activities.some(a => a.id === selectedActivity?.id))
     if (!target || target.day === visitDay?.day || target.day === data.selectedDay) return data
     focusSelection.current = 'trip'
@@ -958,6 +971,19 @@ export default function App() {
     } catch (error) { notify(describeError(error), true) }
     finally { setApplying(false) }
   }
+  function presentReminder(ticket: HomeBooking) {
+    if (ticket.kind === 'preparation') {
+      preparationsFromEditor.current = false
+      setPlaceError(''); setPanel('preparations')
+    }
+    setHomeTicket(ticket)
+  }
+  useEffect(() => {
+    if (homeTicket?.kind === 'preparation' && panel !== 'preparations') {
+      setHomeTicket(null)
+      returnToHomeBooking(homeTicket)
+    }
+  }, [homeTicket, panel])
   async function openHistory(id: string | null, ticket?: HomeBooking, discardInput = false) {
     if (applying || locating || placeFlowRef.current) return
     openingTrip.current?.abort()
@@ -990,7 +1016,7 @@ export default function App() {
       setDocument(document); change(document.data, false); setPanel(null); setSelected('')
       if (ticket) {
         setHistory(items => items.some(item => item.id === id) ? items : [document, ...items])
-        setHomeTicket(ticket)
+        presentReminder(ticket)
         if (!ready) void connect()
       }
     } catch (error) { if (!request.signal.aborted) notify(describeError(error), true) }
@@ -998,7 +1024,9 @@ export default function App() {
   }
   function openHomeBooking(ticket: HomeBooking, choice?: 'keep' | 'discard') {
     const sameConversation = currentRef.current?.id === ticket.conversationId
-    if (sameConversation && dataRef.current.trip) { setHomeTicket(ticket); return }
+    if (sameConversation && dataRef.current.trip && (ticket.kind !== 'preparation' || currentRef.current!.revision >= ticket.revision)) {
+      presentReminder(ticket); return
+    }
     if (!sameConversation && !choice && (input || hasInvalidInput)) { setOpeningHome({ ticket, confirm: true }); return }
     setOpeningHome({ ticket, confirm: false })
     void openHistory(ticket.conversationId, ticket, choice === 'discard')
@@ -1109,8 +1137,15 @@ export default function App() {
     </div>)}
   </section>
 
+  const bookingPreview = current && trip && bookings.some(item => !item.endedAt) && <BookingDraftPreview current={current} days={days} candidates={candidates} departureDate={trip.departureDate}
+    canRestore={!hasInvalidInput} onRestore={item => { setPanel('edit'); void openPlacePicker({ restore: item }) }} />
+  const preparationButton = trip && current && <PreparationButton data={workspace} onOpen={() => {
+    preparationsFromEditor.current = panel === 'edit'
+    setPlaceError(''); setPanel('preparations')
+  }}
+    disabled={!ready || agentWorking || sending || applying || !!locating || !!recovering || hasInvalidInput} />
   const bookingReminders = current && workspace.trip && (ready || homeTicket) && <BookingReminders key={current.id} current={current}
-    ticketId={homeTicket?.conversationId === current.id ? homeTicket.id : undefined} onSaved={acceptBookingMark} onAdjust={adjustBooking}
+    ticketId={homeTicket?.conversationId === current.id && homeTicket.kind !== 'preparation' ? homeTicket.id : undefined} onSaved={acceptBookingMark} onAdjust={adjustBooking}
     onReturn={() => { if (homeTicket) { setHomeTicket(null); returnToHomeBooking(homeTicket) } }}
     blocked={!ready || saving || dirty || applying || !!recovering || !!locating || agentWorking || sending || placeFlow} />
   // Activity 保留工作台 DOM 和输入，隐藏时清理子组件的地图、预约时钟及查询。
@@ -1143,7 +1178,7 @@ export default function App() {
       </nav>}
       <HomeBookingReminders refreshKey={`${current?.id}:${current?.revision}:${loading}:${!!homeTicket}`} disabled={loading || saving || applying || !!recovering || !!locating || agentWorking || sending || placeFlow}
         onOpen={ticket => void openHomeBooking(ticket)} onRecovery={() => { setPanel('settings'); void scanRecovery() }} />
-      {openingHome && <Dialog title="打开预约提醒" onClose={() => { openingTrip.current?.abort(); setOpeningHome(null) }}>
+      {openingHome && <Dialog title={openingHome.ticket.kind === 'preparation' ? '打开准备清单' : '打开预约提醒'} onClose={() => { openingTrip.current?.abort(); setOpeningHome(null) }}>
         <div className="edit-content">{openingHome.confirm ? <><p>当前行程还有未填完的内容。保留后，在这个窗口回到原行程可以接着填。</p>
           <div className="dialog-actions"><button className="secondary-button" onClick={() => setOpeningHome(null)}>留在当前行程</button>
             <button className="primary-button" onClick={() => openHomeBooking(openingHome.ticket, 'keep')}>保留输入并打开</button>
@@ -1176,7 +1211,7 @@ export default function App() {
         {!day && homeTicket && bookingReminders}
         {day && <section className="itinerary-card" aria-label="当日行程">
           {bookingReminders}
-          <div className={`day-cover ${isExample ? '' : 'day-cover--real'}`}>{isExample && <><Photo /><div className="day-cover-shade" /></>}<div className="day-cover-copy"><h2>{isExample ? day.title : `第 ${day.day} 天行程`}</h2><p>{isExample ? `第 ${day.day} 天 · ${day.subtitle}` : <>{trip?.departureDate && visitDate(day.day, trip.departureDate) + ' · '}{day.activities.length ? `${day.activities.length} 项活动` : '自由安排'}</>}</p></div>{isExample && <span className="example-badge">示例行程</span>}</div>
+          <div className={`day-cover ${isExample ? '' : 'day-cover--real'}`}>{isExample && <><Photo /><div className="day-cover-shade" /></>}<div className="day-cover-copy"><h2>{isExample ? day.title : `第 ${day.day} 天行程`}</h2><p>{isExample ? `第 ${day.day} 天 · ${day.subtitle}` : <>{trip?.departureDate && visitDate(day.day, trip.departureDate) + ' · '}{day.activities.length ? `${day.activities.length} 项活动` : '自由安排'}</>}</p></div>{preparationButton}{isExample && <span className="example-badge">示例行程</span>}</div>
           <div className="activities">
             {trip?.rail && day.day === 1 && <RailSummary trip={trip} count={days.length} direction="outbound" />}
             {trip && day.day > 1 && <LodgingLeg trip={trip} day={day} direction="departure" />}
@@ -1210,6 +1245,12 @@ export default function App() {
       </main>
     </div>
     {toast && <div className={`toast ${toast.error ? 'toast--error' : ''}`} role={toast.error ? 'alert' : 'status'}>{toast.error ? <ShieldCheck size={18} /> : <Check size={18} />}<span>{toast.message}</span><button className="icon-button" aria-label="关闭提示" onClick={() => setToast(null)}><X size={16} /></button></div>}
+    {panel === 'preparations' && current && trip && <PreparationList key={current.id} data={workspace}
+      focusedId={homeTicket?.kind === 'preparation' ? homeTicket.id : undefined}
+      onClose={() => setPanel(preparationsFromEditor.current && hasDraft ? 'edit' : null)}
+      busy={saving || applying} blocked={!ready || agentWorking || sending || needsReload || hasInvalidInput}
+      onSave={savePreparations} onApply={() => void applyDraft()} onDiscard={() => void discardDraft()}
+      recovery={editorRecovery} feedback={<>{editorError}{conflictNotice}{hasDraft && bookingPreview}</>} />}
     {panel === 'export' && <Dialog title="导出行程" onClose={() => setPanel(null)} wide busy={applying || exportSaving}><TripExport hasDraft={hasDraft} onPrepare={prepareExport} onReload={reloadCurrentConversation} onSaving={setExportSaving} /></Dialog>}
     {panel === 'messagePreferences' && <MessagePreferences choice={chatDraft} canFill={!input} onClose={(choice, value) => {
       setChatDraft({ ...choice, input: value ?? input, messageId: value ? undefined : chatDraft.messageId })
@@ -1252,7 +1293,13 @@ export default function App() {
         : placePicker?.lodging ? <>{editorRecovery}<LodgingEditor trip={trip!} nights={nights} conversation={placePicker.conversation} blocked={needsReload}
         onCancel={closeEditorAction} onConflict={error => showRevisionConflict(error, placePicker.conversation, true)}
         onSave={edit => saveDraftChange(placePicker.conversation, () => setTripLodging(placePicker.conversation, edit), '住宿已更新到草稿，应用修改后生效。')} /></>
-        : placePicker ? <PlacePicker conversation={placePicker.conversation} day={placePicker.day} destination={trip!.destination} activity={placePicker.activity} restore={placePicker.restore} initialTime={placePicker.initialTime} onSelect={savePlaceSelection} onCancel={closeEditorAction} /> : activityAction ? <ActivityAction kind={activityAction.kind} conversation={activityAction.conversation} activity={activityAction.activity} days={days} initialTargetIndex={activityAction.initialTargetIndex} initialTargetDay={activityAction.initialTargetDay} onSave={saveActivityAction} onPark={() => parkActivity(activityAction.activity)} onCancel={closeEditorAction} />
+        : placePicker ? <PlacePicker conversation={placePicker.conversation} day={placePicker.day} destination={trip!.destination} activity={placePicker.activity}
+          preparationCount={placePicker.activity && linkedPreparationCount(workspace, placePicker.activity.id)}
+          restore={placePicker.restore} initialTime={placePicker.initialTime} onSelect={savePlaceSelection} onCancel={closeEditorAction} />
+        : activityAction ? <>
+          {activityAction.kind === 'delete' && <PreparationImpact data={workspace} activityId={activityAction.activity.id} />}
+          <ActivityAction kind={activityAction.kind} conversation={activityAction.conversation} activity={activityAction.activity} days={days} initialTargetIndex={activityAction.initialTargetIndex} initialTargetDay={activityAction.initialTargetDay} onSave={saveActivityAction} onPark={() => parkActivity(activityAction.activity)} onCancel={closeEditorAction} />
+        </>
         : transportAction ? <>{editorRecovery}<TripTransport days={days} currentMode={trip!.transportMode ?? 'walking'} leg={transportAction.leg} lodging={stay} blocked={needsReload} onSave={saveTransport} onConflict={error => showRevisionConflict(error, transportAction.conversation, true)} onCancel={closeEditorAction} /></>
         : routeAction ? <>{editorRecovery}<RouteComparison {...routeAction} blocked={needsReload} onSave={saveRouteSelection} onConflict={(error, selected) => showRevisionConflict(error, routeAction.conversation, selected)} onCancel={closeEditorAction} /></> : <>
       {!selectingRouteDay && !bookingEditor && editorRecovery}
@@ -1265,6 +1312,7 @@ export default function App() {
             aria-invalid={invalidInputs.departureDate !== undefined || undefined} aria-describedby={invalidInputs.departureDate !== undefined ? 'departure-date-error' : undefined} />
           {invalidInputs.departureDate !== undefined && <p id="departure-date-error" className="inline-error" role="alert">请填写有效的公历日期，例如 2028-02-29，或留空。</p>}
         </div>}
+        {preparationButton}
         {trip && <div className="editor-transport"><div><strong>整程交通方式：{transportModes[trip.transportMode ?? 'walking']}</strong><p>跟随整程的路段使用此方式</p></div><button id="change-trip-transport" type="button" className="secondary-button" disabled={!ready || hasInvalidInput} onClick={() => void openTransportAction()}>切换交通方式</button></div>}
         {trip && <div className="editor-transport">
           <div><strong>往返车次</strong><p>{trip.rail ? [...trip.rail.outbound, ...trip.rail.inbound].map(leg => leg.number).join(' / ') + ' · 进出站各预留 ' + trip.rail.bufferMinutes + ' 分钟' : '查找与首末日活动时间合适的去程和返程列车'}</p></div>
@@ -1298,6 +1346,7 @@ export default function App() {
               <button type="button" className="text-button" disabled={!activity.place || !ready || hasInvalidInput} onClick={() => setBookingEditor({ id: crypto.randomUUID(), activity })}>添加订票待办</button>
             </div>}
             {trip && <div className="editor-location"><span>{activity.place ? activity.place.address || '已定位' : '地点名称已改，请重新定位。'}</span><div className="editor-place-actions"><button id={'replace-trip-place-' + activity.id} type="button" className="text-button" disabled={!ready || hasInvalidInput} onClick={() => void openPlacePicker({ activity })}>替换地点</button><button type="button" className="text-button" disabled={!activity.title.trim() || !ready} onClick={() => void locateActivity(activity)}>{locating === activity.id ? '定位中…' : '重新定位'}</button></div></div>}
+            {trip && linkedPreparationCount(workspace, activity.id) > 0 && <p className="muted-note">重新定位到其他地点时，准备事项会保留并暂停提醒。要一并转移，请用「替换地点」。</p>}
             {trip && <><TripLeg previous={day.activities[index - 1]} activity={activity} mode={trip.transportMode ?? 'walking'} onEditMode={index > 0 ? () => void openTransportAction({ kind: 'mode', previous: day.activities[index - 1]!, activity }) : undefined}
               onCompare={index > 0 && legTransportMode(activity, trip.transportMode) === 'transit' ? () => void openTransportAction({ kind: 'compare', previous: day.activities[index - 1]!, activity }) : undefined} actionsDisabled={!ready || preparingPlace || hasInvalidInput || sending || !activity.place || !day.activities[index - 1]?.place} />
               <ActivityCostInput id={'cost-' + activity.id} amountFen={activity.cost?.amountFen} invalid={invalidInputs['cost:' + activity.id]}
@@ -1312,8 +1361,7 @@ export default function App() {
         </div>)}
         <p className="muted-note">{trip ? '改地点后需重新定位，费用可留空；应用时核查新接驳路线。查不到的耗时会标为未知，请自行确认。' : '当前编辑的是示例行程，地点位置不作为真实旅行依据。'}</p>
         {conflictNotice}
-        {current && trip && bookings.some(item => !item.endedAt) && <BookingDraftPreview current={current} days={days} candidates={candidates} departureDate={trip.departureDate}
-          canRestore={!hasInvalidInput} onRestore={item => void openPlacePicker({ restore: item })} />}
+        {bookingPreview}
         <div className="dialog-actions"><button className="text-button" onClick={() => void discardDraft()}>放弃修改</button><button className="primary-button" disabled={!ready || !!recovering || !!routeConflict || hasInvalidInput} onClick={() => void applyDraft()}><Check size={17} />{applying ? '正在核查并应用…' : '应用修改'}</button></div>
       </fieldset></>}
     </div></Dialog>}
@@ -1322,6 +1370,7 @@ export default function App() {
       day={day} conversation={current} recovery={editorRecovery} saving={placeSaving} onConflict={error => showRevisionConflict(error, current, true)} onClose={closeEditorAction}
       onSave={(option, matches) => saveDraftChange(current, () => selectDayRoute(current, option), '省时路线已保存到草稿，核对后可应用修改。', matches)} />}
     {panel === 'candidates' && <Dialog title={placePicker ? '搜索加入候选' : candidateAction ? candidateAction.kind === 'insert' ? '安排候选' : '删除候选' : '候选池'} onClose={() => { if (placePicker || candidateAction) closeEditorAction(); else setPanel(null) }} wide busy={applying || preparingPlace || placeSaving}><div className="candidate-content">
+      {candidateAction?.kind === 'delete' && <PreparationImpact data={workspace} activityId={candidateAction.candidate.id} />}
       {placePicker ? <PlacePicker candidate conversation={placePicker.conversation} day={placePicker.day} destination={trip!.destination} initialTime={placePicker.initialTime} onSelect={savePlaceSelection} onCancel={closeEditorAction} /> : candidateAction ? <CandidateAction kind={candidateAction.kind} conversation={candidateAction.conversation} candidate={candidateAction.candidate} days={days} selectedDay={workspace.selectedDay} onSave={saveCandidateAction} onCancel={closeEditorAction} /> : <>
         <div className="candidate-version" role="status">{hasDraft ? '正在查看候选草稿 · 应用后更新正式候选池' : '正式候选池'} · {candidates.length} 个地点</div>
         <CandidatePool candidates={candidates} favorites={workspace.favorites} focusedId={focusedCandidate} disabled={!ready || !trip || agentWorking || sending || applying || preparingPlace || hasInvalidInput} onSearch={() => void openCandidateFlow('search')} onArrange={candidate => void openCandidateFlow('insert', candidate)} onDelete={candidate => void openCandidateFlow('delete', candidate)} onFavorite={favorite} />

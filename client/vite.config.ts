@@ -33,6 +33,7 @@ export default defineConfig({
       output: {
         codeSplitting: { groups: [
           { name: 'leaflet', test: /[\\/]node_modules[\\/](?:protomaps-)?leaflet[\\/]/ },
+          { name: 'reminders', test: /[\\/]src[\\/]components[\\/](?:BookingEditor|BookingDifference|(?:Home)?BookingReminders|PreparationList)\.tsx$/ },
           { name: 'replay', test: /[\\/]src[\\/]replay\.ts$/ },
           { name: 'rail', test: /[\\/]src[\\/](?:rail\.ts|components[\\/]RailEditor\.tsx)$/ },
         ] },

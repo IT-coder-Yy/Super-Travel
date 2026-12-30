@@ -18,6 +18,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 from supertravel_server.agent_service import AgentService
 from supertravel_server.bookings import validate_booking_list
 from supertravel_server.candidates import merge_candidate_fields, normalize_candidate_fields
+from supertravel_server.preparations import draft_preparation_places, validate_preparation_targets, validate_preparations
 from supertravel_server.trip_api import guard_trip_write
 from supertravel_server.rail import RailPlan
 from supertravel_server.trips import Lodging, TripMeta
@@ -59,6 +60,24 @@ class Conversation(ConversationInput):
         for key in ("bookingActions", "draftBookingActions"):
             if key in value:
                 validate_booking_list(value[key], stored=True, formal=key == "bookingActions")
+        # Only edits may be trimmed. Lookups and the client use the original stored values.
+        for snapshot, key in ((value, "preparations"), (value, "draftPreparations"), (previous, "preparations")):
+            if not isinstance(snapshot, dict):
+                continue
+            if key in snapshot:
+                items = snapshot[key]
+                entries = validate_preparations(items)
+                for entry, item in zip(entries, items, strict=True):
+                    if entry.id != item["id"] or entry.activityId != item.get("activityId"):
+                        raise ValueError("准备事项或关联活动编号含首尾空白。")
+                    if entry.reminder and entry.reminder.time != item["reminder"].get("time"):
+                        raise ValueError("准备事项提醒时间含首尾空白。")
+            validate_preparation_targets(snapshot, draft=key == "draftPreparations")
+        if "draftPreparationPlaces" in value:
+            places = value["draftPreparationPlaces"]
+            checked = draft_preparation_places.validate_python(places)
+            if checked.keys() != places.keys() or any(place.id != places[key]["id"] for key, place in checked.items()):
+                raise ValueError("草稿活动或原地点编号含首尾空白。")
         return normalize_candidate_fields(value)
 
     id: UUID
@@ -204,7 +223,8 @@ class ConversationStore:
                 raise StoreError(409, "revision_conflict", "会话已被更新，请重新加载。", current_revision=current.revision)
             data = merge_candidate_fields(current.data, payload.data)
             guard_trip_write(current.data, data, StoreError)
-            if AgentService._active(current.data) and any(data.get(key) != current.data.get(key) for key in ("days", "draft", "draftTrip", "candidates", "draftCandidates", "draftBookingActions")):
+            if AgentService._active(current.data) and any(data.get(key) != current.data.get(key) for key in (
+                    "days", "draft", "draftTrip", "candidates", "draftCandidates", "draftBookingActions", "draftPreparations")):
                 raise StoreError(409, "trip_busy", "请等待当前任务结束或取消后，再修改行程。")
             if "agentPending" in current.data:
                 data = {**data, **{key: current.data[key] for key in ("messages", "agent", "agentPending") if key in current.data}}

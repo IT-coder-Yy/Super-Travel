@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { bookingTime, type BookingEdit, type BookingRule, type TripDay } from '../types'
+import { bookingTime, validReminderAmount, type BookingEdit, type BookingRule, type TripDay } from '../types'
 import { visitDate } from './BookingDifference'
 import { Dialog } from './Dialog'
 
@@ -58,7 +58,7 @@ export function BookingEditor({ id, activity, day, ticket, suggestion, departure
       setAmount(String(ticket.reminder.amount)); setUnit(ticket.reminder.unit); setTime(ticket.reminder.time ?? '')
     }
   }, [reviewedRevision])
-  const validAmount = /^[1-9][0-9]*$/.test(amount) && Number.isSafeInteger(Number(amount))
+  const validAmount = validReminderAmount(amount)
   const validTime = unit === 'hours' || time === '' || bookingTime.test(time)
 
   return <Dialog title={ticket ? '编辑订票待办' : '添加订票待办'} onClose={onClose} busy={saving}>
