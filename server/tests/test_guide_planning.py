@@ -531,6 +531,21 @@ def test_group_ticket_stays_with_its_venue_and_day(monkeypatch):
     ("成都自然博物馆对散客免预约，我们是免费团队，需要预约吗？", "必须预约"),
     ("我们是散客，成都自然博物馆对免费团队要预约，那我们呢？", "无需预约"),
     ("我们是散客，成都自然博物馆改为免费团队", "必须预约"),
+    ("我不想改成散客，成都自然博物馆仍用免费团队票", "必须预约"),
+    ("我们是免费团队，去成都自然博物馆不要改为散客", "必须预约"),
+    ("我们是免费团队，去成都自然博物馆没打算改成散客", "必须预约"),
+    ("我们是免费团队，去成都自然博物馆可以改成散客吗？", "必须预约"),
+    ("我们是免费团队，去成都自然博物馆改成散客需要什么手续？", "必须预约"),
+    ("我们之前是散客，这次用免费团队票去成都自然博物馆", "必须预约"),
+    ("我们之前改成了散客，这次是免费团队去成都自然博物馆", "必须预约"),
+    ("我们平时是散客，这次去成都自然博物馆用免费团队票", "必须预约"),
+    ("我们上次用免费团队票，这次按散客去成都自然博物馆", "无需预约"),
+    ("我们是散客，成都自然博物馆改成了免费团队", "必须预约"),
+    ("我们这次没有参加免费团队，改成散客去成都自然博物馆", "无需预约"),
+    ("我们这次没有参加免费团队，去成都自然博物馆", "待确认"),
+    ("我们不再用免费团队票，去成都自然博物馆", "待确认"),
+    ("我们退出了免费团队，去成都自然博物馆", "待确认"),
+    ("我们这次不跟团了，去成都自然博物馆", "待确认"),
     ("我们是免费团队来参观的，成都自然博物馆需要预约吗？", "必须预约"),
     ("我们是免费团队去参观一下，成都自然博物馆需要预约吗？", "必须预约"),
     ("我们是免费团队去参观该馆，成都自然博物馆需要预约吗？", "必须预约"),
@@ -550,9 +565,15 @@ def test_current_identity_overrides_old_ticket_in_consultation_and_trip(monkeypa
     old = {"name": stop["title"], "place_id": stop["place"]["id"], **prior}
     if expected is None:  # A comparison alone leaves the saved (or default) ticket unchanged.
         expected = "必须预约" if prior else "无需预约"
-    answer = GuideSession().explicit({"city": "成都", "venues": [old]}, text)
-    assert expected in answer
     guides = GuideSession("成都", saved={stop["id"]: old}, previous=days)
+    query = {"city": "成都", "venues": [old]}
+    if expected == "待确认":
+        with pytest.raises(GuideConflict, match="票种"):
+            GuideSession().explicit(query, text)
+        with pytest.raises(GuideConflict, match="票种"):
+            guides.check(days, "只去免预约景点，" + text, days)
+        return
+    assert expected in GuideSession().explicit(query, text)
     hint, = guides.hints([stop["place"]], 1, text)
     assert hint["requirement"] == expected
     if expected != "无需预约":
