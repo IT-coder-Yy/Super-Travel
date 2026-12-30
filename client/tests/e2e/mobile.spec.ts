@@ -138,6 +138,32 @@ for (const [width, height, open, restored, blurFirst] of [
   })
 }
 
+for (const [width, height, open, restored] of [[430, 932, 360, 789], [375, 667, 300, 576]]) {
+  test(`仅视觉视口回升时，恢复提醒后仍可点击发送 ${width}×${height}`, async ({ page, localApp }) => {
+    await page.setViewportSize({ width, height })
+    const reminders = await startWithReminders(page, localApp)
+    await localApp.request('/model/configure', 'POST', { base_url: 'https://fixture.invalid/v1', model: 'fixture', api_key: 'fixture' })
+    await button(page, '对话').tap()
+    const input = page.getByLabel('旅行对话输入')
+    const send = button(page, '发送消息')
+    await input.fill('你好')
+    await visibleArea(page, open)
+    await expect(reminders).toBeHidden()
+    await input.blur()
+    await visibleArea(page, restored - 1)
+    await expect(page.locator('.app-shell')).toHaveCSS('height', `${restored - 1}px`)
+    await expect(reminders).toBeHidden()
+    await visibleArea(page, restored)
+    await expect(reminders).toBeVisible()
+    await unobstructed(input)
+    await unobstructed(send)
+    await send.tap()
+    await expect(page.locator('.message--user p')).toHaveText('你好')
+    await visibleArea(page, height)
+    await expect(page.locator('.app-shell')).toHaveCSS('height', `${height}px`)
+  })
+}
+
 test('键盘仅缩小视觉视口时仍可写对话，切换和缩放不改变未发内容', async ({ page, localApp }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   const reminders = await startWithReminders(page, localApp)
