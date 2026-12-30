@@ -8,6 +8,7 @@ export function useKeyboardViewport() {
     const root = document.documentElement
     let frame = 0
     let maxOcclusion = 0
+    let composer: Element | null = null
     let beforeInput: { width: number; height: number } | null = null
     function reset() {
       maxOcclusion = 0
@@ -33,6 +34,9 @@ export function useKeyboardViewport() {
       const occlusion = layoutHeight - visibleHeight
       // 失焦和回升的先后顺序不固定。收回至少四分之三的遮挡后，允许浏览器栏仍占部分高度。
       const restored = !editing && occlusion <= maxOcclusion / 4
+      // 小屏恢复提醒和概览时会把发送栏挤出视口。只在收起时滚动一次，不重新聚焦。
+      if (editing) composer = input?.closest('.chat-composer') ?? null
+      const target = editing ? input : restored && root.dataset.keyboard === 'open' && composer
       // 提醒可以先恢复。只要视觉视口仍小于窗口，就继续按可见高度布局。
       if (viewport.scale !== 1 || occlusion <= 1 || (restored && window.innerHeight - visibleHeight <= 1)) {
         if (beforeInput && viewport.scale === 1) beforeInput.height = window.innerHeight
@@ -45,8 +49,7 @@ export function useKeyboardViewport() {
         root.style.setProperty('--keyboard-top', viewport.offsetTop + 'px')
         root.style.setProperty('--keyboard-height', visibleHeight + 'px')
       }
-      // 恢复首页提醒后，仍聚焦的输入框也需要留在可见范围。
-      if (editing && viewport.scale === 1) input?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      if (target && viewport.scale === 1) target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
     function schedule(event: Event) {
       if (event.type === 'focusin' && !root.dataset.keyboard && matchMedia('(any-pointer:coarse)').matches) {
