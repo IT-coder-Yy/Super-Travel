@@ -16,9 +16,12 @@ _DAY = re.compile(r"第\s*([1-7一二三四五六七])\s*[天日]|(首日|次日
 _DAYS = re.compile(rf"(?:{_DAY.pattern})(?:\s*(?:和|与|及|以及|、)\s*(?:{_DAY.pattern}))*")
 _ACTION = r"(?:去|选择?|安排|考虑|看|玩|逛|参观)"
 _EXCLUDE = rf"(?:(?:不(?:想|要|打算)?|别)(?:给我)?(?:{_ACTION}|改[去用]|购买|买|用|订|预约)|不要|避开|排除)"
-_GROUP = r"(?:(?:免费)?(?:团队|团体|旅行团队?)票?|组团)"
+_GROUP = r"(?:(?:免费)?(?:团队|团体|旅行团队?)票?|组团|跟团(?!队|体))"
 _VISITOR = re.compile(rf"普通散客|{_GROUP}|散客|(?<![\d一二两三四五六七八九十])个人(?={_ACTION}|到|身份|$)")
-_NEGATED = r"(?:不再?(?:是|属于|以|按|要|跟|想|参加|打算)?|没有|别|非)"
+_PAST = re.compile(r"(?:之前|以前|以往|上次|平时|原来|过去|曾经)(?!.*(?:这次|本次|这回|现在))")
+_TICKET_ACTION = re.compile(r"(?:(?P<change>改[成用为买]|换[成为]|选[择用]?)"
+                            r"|使用|用|持有?|按|买|订|参加|参与|加入)(?:了|的是)?$")
+_NEGATED = re.compile(r"(?:(?:不再?|没有?|别)(?:是|属于|以|要|跟|想过?|用|打算|考虑|准备)?再?|非)$")
 _COMPARISON = re.compile(rf"(?:和|跟|与|像|同|比|享受)\s*(?:{_VISITOR.pattern})"
                          r"(?:的[^，]*|享[受有]|是否|有(?:什么)?)?\s*(?:[一同那]样|[相不]同|一致|同等|区别|差别)")
 # A second verb, time expression or question after “去参观” does not name another place.
@@ -126,7 +129,7 @@ def _choice_excluded(text, name, field, value):
 
 def _visitor_tickets(name, parts, current, mentions_venue):
     selected, declared, local, shared = set(), set(), set(), set()
-    rejected = False
+    rejected = needs_ticket = False
     for index, part in enumerate(parts):
         visitors = list(_VISITOR.finditer(part))
         if not visitors:
@@ -142,10 +145,23 @@ def _visitor_tickets(name, parts, current, mentions_venue):
                     or re.search(rf"(?:{_ACTION}|到){name}", part[:comparison.start()])):
                 part = part[:comparison.start()] + part[comparison.end():]
                 visitors = list(_VISITOR.finditer(part))
-        for match in visitors:
+        for position, match in enumerate(visitors):
             ticket = catalog.canonical_ticket(match[0])
-            prefix = part[:match.start()]
-            negated = re.search(rf"{_NEGATED}$", prefix)
+            prefix = part[:match.start()].rstrip()
+            if _PAST.search(prefix, visitors[position - 1].end() if position else 0):
+                continue
+            # Test the entire action: “不想改成散客” does not select a new ticket.
+            action = _TICKET_ACTION.search(prefix)
+            before = prefix[:action.start()].rstrip() if action else prefix
+            negated = _NEGATED.search(before)
+            if action and action["change"]:
+                if negated or re.search(r"(?:能否|是否|可否|可以|能|怎么|如何)$", before):
+                    continue
+                if re.match(r"票?(?:需要?|要|得)(?:什么|哪些|怎么|如何)", part[match.end():]):
+                    continue
+            if re.search(r"退出了?$", prefix) or (negated and (action or ticket == "跟团")):
+                needs_ticket = True
+                continue
             if negated or len(visitors) == 1 and _choice_excluded(part, name, "ticket", match[0]):
                 if current and ticket in current:
                     rejected = True
@@ -153,7 +169,7 @@ def _visitor_tickets(name, parts, current, mentions_venue):
             # Bare "个人" and "散客" retain the normal visit without inventing a ticket.
             choice = None if ticket in ("个人", "散客") else ticket
             # A choice for this visit outranks a declaration, which in turn outranks a quoted policy.
-            if re.search(r"(?:改[成用为]|换成|选择?)\s*$", prefix):
+            if action or (here and re.search(rf"{name}的?是$", prefix)):
                 selected.add(choice)
             elif part.strip() == match[0] or re.search(r"(?:我们?|这次|本次|全程).*(?:是|属于|按|以)|作为$", prefix):
                 declared.add(choice)
@@ -162,7 +178,7 @@ def _visitor_tickets(name, parts, current, mentions_venue):
                 continue  # “散客免预约，那我们呢？” refers back to the saved ticket.
             else:
                 (local if here else shared).add(choice)
-    return selected or declared or local or shared or ({None} if rejected else set())
+    return selected or declared or local or shared or ({None} if rejected else set()), needs_ticket
 
 
 def _fixed_change_requested(request, stop, day, index, *, removing, repeated, departure):
@@ -259,8 +275,9 @@ class GuideSession:
         changing_branch = field == "branch" and current and identified
         replies = text.split("，") if field == "ticket" or changing_branch else [text.strip("， ")]
         choices = []
+        needs_ticket = False
         if groups:
-            visitors = _visitor_tickets(name, replies, current, self._mentions_venue)
+            visitors, needs_ticket = _visitor_tickets(name, replies, current, self._mentions_venue)
             choices = [venue.model_copy(update={"ticket": value}) for value in visitors]
             options = [value for value in options if not _VISITOR.fullmatch(value)]
         for value in options:
@@ -279,7 +296,7 @@ class GuideSession:
                 re.fullmatch(rf"(?:第\d天)?(?:我|请|请帮我)?{choice}", part) for part in replies)
             if confirmed or (identified and re.search(named, text)):
                 choices.append(qualified)
-        if field == "ticket" and len(choices) > 1:
+        if field == "ticket" and (len(choices) > 1 or (needs_ticket and not choices)):
             raise GuideConflict(f"请确认{venue.name}要用的票种。")
         return choices[0] if len(choices) == 1 else venue
 
