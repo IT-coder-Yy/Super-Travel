@@ -44,6 +44,28 @@ def validate_preparations(items):
     return entries
 
 
+def validate_preparation_targets(data, *, draft):
+    if draft and not has_draft(data):
+        return
+    items = data.get("preparations", [])
+    if draft:
+        items = data.get("draftPreparations", items)
+    linked = {item["activityId"].strip() for item in items if item.get("activityId")}
+    if not linked:
+        return
+    # Deleted stops can keep their tasks. Only reject IDs that would match after trimming.
+    days = data["draft"] if draft and data.get("draft") is not None else data.get("days", [])
+    pool = active_candidates(data) if draft else data.get("candidates", [])
+    targets = [a for day in days if isinstance(day, dict) and isinstance(day.get("activities"), list)
+               for a in day["activities"]] if isinstance(days, list) else []
+    if isinstance(pool, list):
+        targets.extend(pool)
+    for target in targets:
+        key = target.get("id") if isinstance(target, dict) else None
+        if isinstance(key, str) and key != key.strip() and key.strip() in linked:
+            raise ValueError("准备事项关联的活动或候选编号含首尾空白。")
+
+
 def detach_replaced_preparations(previous, proposed, *, inherit=False):
     # Rebuild from saved places only. Autosaves may omit or echo stale draft metadata.
     proposed.pop("draftPreparationPlaces", None)
@@ -92,12 +114,13 @@ def guard_preparations(previous, proposed, error_type):
         return
     if "draftPreparations" in previous:
         proposed.setdefault("draftPreparations", previous["draftPreparations"])
-    if "draftPreparations" not in proposed:
-        return
-    if not previous.get("trip"):
+    if "draftPreparations" in proposed and not previous.get("trip"):
         raise error_type(422, "preparations_invalid", "请先生成真实行程。")
     try:
-        entries = validate_preparations(proposed["draftPreparations"])
+        entries = validate_preparations(proposed.get("draftPreparations", []))
+        validate_preparation_targets(proposed, draft=True)
+        if "draftPreparations" not in proposed:
+            return
         days = proposed["draft"] if proposed.get("draft") is not None else proposed["days"]
         numbers = {day["day"] for day in days}
         activities = {item["id"] for day in days for item in day["activities"]}

@@ -18,7 +18,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 from supertravel_server.agent_service import AgentService
 from supertravel_server.bookings import validate_booking_list
 from supertravel_server.candidates import merge_candidate_fields, normalize_candidate_fields
-from supertravel_server.preparations import draft_preparation_places, validate_preparations
+from supertravel_server.preparations import draft_preparation_places, validate_preparation_targets, validate_preparations
 from supertravel_server.trip_api import guard_trip_write
 from supertravel_server.trips import Lodging, TripMeta
 
@@ -59,7 +59,9 @@ class Conversation(ConversationInput):
                 validate_booking_list(value[key], stored=True, formal=key == "bookingActions")
         # Only edits may be trimmed. Lookups and the client use the original stored values.
         for snapshot, key in ((value, "preparations"), (value, "draftPreparations"), (previous, "preparations")):
-            if isinstance(snapshot, dict) and key in snapshot:
+            if not isinstance(snapshot, dict):
+                continue
+            if key in snapshot:
                 items = snapshot[key]
                 entries = validate_preparations(items)
                 for entry, item in zip(entries, items, strict=True):
@@ -67,6 +69,7 @@ class Conversation(ConversationInput):
                         raise ValueError("准备事项或关联活动编号含首尾空白。")
                     if entry.reminder and entry.reminder.time != item["reminder"].get("time"):
                         raise ValueError("准备事项提醒时间含首尾空白。")
+            validate_preparation_targets(snapshot, draft=key == "draftPreparations")
         if "draftPreparationPlaces" in value:
             places = value["draftPreparationPlaces"]
             checked = draft_preparation_places.validate_python(places)
