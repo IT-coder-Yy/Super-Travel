@@ -288,7 +288,9 @@ class GuideSession:
             named = rf"{name}[（(，,·\s]*(?:的|馆区是|票种是?)?{choice}"
             if field == "ticket":
                 named += rf"|{name}针?对于?{choice}"
-                named += rf"|(?:^|，)我们?(?:持有?|有|用|拿的是){choice}，(?:去|到|参观){name}"
+                held = rf"(?:我们?|这次|本次|已经?){{0,2}}(?:持有?|有|用|拿)(?:的是)?{choice}"
+                named += rf"|(?:^|，){held}，(?:想|打算)?(?:去|到|参观)?{name}"
+                named += rf"|{name}，?{held}(?=，|$|[需要能可怎])"
                 named += rf"|{choice}(?:想|一起|身份)?(?:去|到|逛|预约|(?:去|预约)?参观|游览|规划|安排){name}"
             queried = any(v.name in labels and v.place_id == venue.place_id and v.visit_date in (None, venue.visit_date)
                           and (v.branch, v.ticket) == (qualified.branch, qualified.ticket) for v in self.cache)
