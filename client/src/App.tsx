@@ -12,6 +12,7 @@ import { Photo, PHOTO, PHOTO_TWO } from './components/Photo'
 import { PlacePhotos, useTripPhotos } from './components/PlacePhotos'
 import { useAppUpdate } from './hooks/useAppUpdate'
 import { useActivityDrag } from './hooks/useActivityDrag'
+import { useKeyboardViewport } from './hooks/useKeyboardViewport'
 import { Activity as ReactActivity, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, Check, CirclePlay, ChevronRight, Clock3, Download, FolderOpen, BookmarkPlus, GripVertical, Heart, History, Image as ImageIcon, Layers, Lightbulb, LoaderCircle, LocateFixed, Map, MapPin, MapPinned, MessageCircle, Minus, Navigation, Pencil, Plus, RotateCcw, Save, Send, Settings, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react'
 import { ApiError, exportTrip, addTripCandidate, deleteTripCandidate, insertTripCandidate, parkTripActivity, applyTripDraft, cancelAgent, createConversation, deleteTripActivity, listConversations, moveTripActivity, readConversation, resolveTripPlace, restorePreviousTrip, selectDayRoute, selectTrains, selectTripPlace, selectTripRoute, setTripLodging, setTripLegTransport, setTripTransport, sendAgentMessage } from './api'
@@ -115,6 +116,7 @@ export default function App() {
   const [zoom, setZoom] = useState(1)
   const [mapReset, setMapReset] = useState(0)
   const position = useMapLocation()
+  useKeyboardViewport()
   const [tripView, setTripView] = useState(false)
   const [narrow, setNarrow] = useState(isNarrow)
   const [view, setView] = useState<View>()
@@ -267,7 +269,8 @@ export default function App() {
     if (!showTrip || (!narrow && chatOpen)) switchMap(true)
     setSelected(id)
   }
-  function openDetail(id: string, source: View) {
+  function openDetail(id: string, source: View, trigger?: HTMLButtonElement) {
+    trigger?.focus({ preventScroll: true })
     detailView.current = source
     setView(source)
     setSelected(id)
@@ -490,6 +493,10 @@ export default function App() {
       throw error
     }
     setBookingEditor(null)
+  }
+  function openBookingEditor(button: HTMLButtonElement, activity: Activity, ticket?: BookingEdit) {
+    button.focus({ preventScroll: true })
+    setBookingEditor({ id: ticket?.id ?? crypto.randomUUID(), activity, ticket })
   }
   function acceptBookingMark(document: Conversation, expected: number) {
     const local = currentRef.current
@@ -1215,10 +1222,10 @@ export default function App() {
           <div className="activities">
             {trip?.rail && day.day === 1 && <RailSummary trip={trip} count={days.length} direction="outbound" />}
             {trip && day.day > 1 && <LodgingLeg trip={trip} day={day} direction="departure" />}
-            {day.activities.length === 0 && <div className="empty-day"><CalendarDays size={24} /><h3>自由安排</h3><p>这一天还没有活动，可以继续添加想去的地点。</p><button className="secondary-button" onClick={startEdit} disabled={agentWorking || applying || !!locating}>新增当天活动</button></div>}{day.activities.map((activity, index) => <div className="activity-entry" key={activity.id}><button className={`activity ${selectedActivity?.id === activity.id ? 'selected' : ''}`} onClick={() => narrow ? openDetail(activity.id, 'trip') : selectPlace(activity.id)}><span className="step-number">{index + 1}</span><span className="activity-copy"><span className="activity-heading"><time>{activity.time}</time><strong>{activity.title}</strong></span><span className="activity-duration"><Clock3 size={13} />{activity.duration}</span><span className="activity-description">{activity.description}</span>
+            {day.activities.length === 0 && <div className="empty-day"><CalendarDays size={24} /><h3>自由安排</h3><p>这一天还没有活动，可以继续添加想去的地点。</p><button className="secondary-button" onClick={startEdit} disabled={agentWorking || applying || !!locating}>新增当天活动</button></div>}{day.activities.map((activity, index) => <div className="activity-entry" key={activity.id}><button className={`activity ${selectedActivity?.id === activity.id ? 'selected' : ''}`} aria-haspopup={narrow ? 'dialog' : undefined} onClick={event => narrow ? openDetail(activity.id, 'trip', event.currentTarget) : selectPlace(activity.id)}><span className="step-number">{index + 1}</span><span className="activity-copy"><span className="activity-heading"><time>{activity.time}</time><strong>{activity.title}</strong></span><span className="activity-duration"><Clock3 size={13} />{activity.duration}</span><span className="activity-description">{activity.description}</span>
             {ticketsFor(activity).map(item => <span key={item.id} className="activity-booking">{hasDraft ? '草稿待办' : '订票待办'} · {item.name} · {reminderLabel(item, day, trip?.departureDate)}</span>)}
             {trip && <><span className="activity-cost">{activity.cost ? `${formatCost(activity.cost.amountFen)} · 用户填写` : '活动费用未知'}</span></>}{trip && !activity.place && <span className="location-pending">地点已改，等待重新定位</span>}</span>{isExample ? <Photo className={`activity-thumb thumb-${index}`} src={index === 1 ? PHOTO_TWO : PHOTO} /> : thumbnail(activity, 'activity-thumb')}</button>
-            {trip && activity.place && <button className="text-button guide-trigger" aria-label={`查看${activity.title}的预约攻略与实景`} onClick={() => openDetail(activity.id, 'trip')}>预约攻略与实景 <ChevronRight size={14} /></button>}
+            {trip && activity.place && <button className="text-button guide-trigger" aria-label={`查看${activity.title}的预约攻略与实景`} aria-haspopup="dialog" onClick={event => openDetail(activity.id, 'trip', event.currentTarget)}>预约攻略与实景 <ChevronRight size={14} /></button>}
             {trip && <TripLeg previous={day.activities[index - 1]} activity={activity} mode={trip.transportMode ?? 'walking'} />}</div>)}
             {trip && day.day <= nights && (day.activities.length > 0 || day.day === 1) && <LodgingLeg trip={trip} day={day} direction="return" />}
             {trip?.rail && day.day === days.length && <RailSummary trip={trip} count={days.length} direction="inbound" />}
@@ -1340,10 +1347,10 @@ export default function App() {
             {trip && <div className="field-label duration-field"><label htmlFor={'duration-' + activity.id}>停留时长</label><select id={'duration-' + activity.id} value={activityMinutes(activity, 60)} onChange={event => editActivity(activity.id, { duration: '约 ' + event.target.value + ' 分钟' })}>{Array.from(new Set([activityMinutes(activity, 60), ...Array.from({ length: 48 }, (_, index) => (index + 1) * 15)])).sort((a, b) => a - b).map(minutes => <option key={minutes} value={minutes}>{minutes} 分钟{minutes % 15 ? '（原值）' : ''}</option>)}</select></div>}
             {trip && <label className="preference-enabled"><input type="checkbox" checked={!!activity.fixedStart} onChange={event => editActivity(activity.id, { fixedStart: event.target.checked })} />预约固定</label>}
             {trip && <div className="booking-tickets">
-              {ticketsFor(activity).map(item => <button key={item.id} type="button" className="text-button" disabled={!ready || hasInvalidInput} onClick={() => setBookingEditor({ id: item.id, activity, ticket: item })}>
+              {ticketsFor(activity).map(item => <button key={item.id} type="button" className="text-button" disabled={!ready || hasInvalidInput} aria-haspopup="dialog" onClick={event => openBookingEditor(event.currentTarget, activity, item)}>
                 {item.name} · {reminderLabel(item, day, trip.departureDate)}
               </button>)}
-              <button type="button" className="text-button" disabled={!activity.place || !ready || hasInvalidInput} onClick={() => setBookingEditor({ id: crypto.randomUUID(), activity })}>添加订票待办</button>
+              <button type="button" className="text-button" disabled={!activity.place || !ready || hasInvalidInput} aria-haspopup="dialog" onClick={event => openBookingEditor(event.currentTarget, activity)}>添加订票待办</button>
             </div>}
             {trip && <div className="editor-location"><span>{activity.place ? activity.place.address || '已定位' : '地点名称已改，请重新定位。'}</span><div className="editor-place-actions"><button id={'replace-trip-place-' + activity.id} type="button" className="text-button" disabled={!ready || hasInvalidInput} onClick={() => void openPlacePicker({ activity })}>替换地点</button><button type="button" className="text-button" disabled={!activity.title.trim() || !ready} onClick={() => void locateActivity(activity)}>{locating === activity.id ? '定位中…' : '重新定位'}</button></div></div>}
             {trip && linkedPreparationCount(workspace, activity.id) > 0 && <p className="muted-note">重新定位到其他地点时，准备事项会保留并暂停提醒。要一并转移，请用「替换地点」。</p>}

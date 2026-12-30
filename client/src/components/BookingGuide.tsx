@@ -123,7 +123,9 @@ export function BookingGuide({ activity, city, date, saved, disabled, onAdd }: P
     <div>请以官方临时公告和实际余票为准。查到攻略不代表已预约。</div>
     {current?.requirement !== '无需预约' && current?.requirement !== '暂停开放' && <>
       {rows && <div className="guide-release">{release.amount && '建议提醒　'}{release.label}</div>}
-      <button type="button" className="secondary-button" disabled={disabled} onClick={() => {
+      <button type="button" className="secondary-button" disabled={disabled} aria-haspopup="dialog" onClick={event => {
+        // WebKit 触控不会自动聚焦按钮。先记住入口，关闭订票窗口时才能回到这里。
+        event.currentTarget.focus({ preventScroll: true })
         const { amount, time } = releaseFor(current, date)
         onAdd({ name: (name + '门票').slice(0, 200), amount, time })
       }}>{release.amount ? '添加订票提醒' : '手填订票提醒'}</button>

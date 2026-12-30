@@ -1,7 +1,7 @@
 import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import type { Page } from '@playwright/test'
-import type { Conversation } from '../../src/types'
+import type { Locator, Page } from '@playwright/test'
+import type { Conversation, HomeBooking } from '../../src/types'
 import { expect, test, type LocalApp } from '../fixtures/local-app'
 
 test.use({ reducedMotion: 'reduce', hasTouch: true })
@@ -32,14 +32,196 @@ async function start(page: Page, app: LocalApp) {
   }))
   await writeFile(resolve(app.dataDir, 'conversations', doc.id + '.json'), JSON.stringify(doc))
   await page.goto('/')
-  await expect(page.locator('.startup-intro')).toHaveCount(0)
   await expect(entry(page)).toBeEnabled()
+  // 页面挂载前遮罩数量也为零，等工作区出现后再确认开场结束。
+  await expect(page.locator('.startup-intro')).toHaveCount(0)
   return () => app.request('/conversations/' + doc.id) as Promise<Conversation>
 }
+
+// 部分移动浏览器只缩小视觉视口，键盘出现时布局高度和媒体查询不变。
+async function visibleArea(page: Page, height: number, offsetTop = 0, scale = 1) {
+  await page.evaluate(({ height, offsetTop, scale }) => {
+    const viewport = window.visualViewport!
+    for (const [name, value] of Object.entries({ height, offsetTop, scale })) {
+      Object.defineProperty(viewport, name, { configurable: true, value })
+    }
+    viewport.dispatchEvent(new Event('resize'))
+    viewport.dispatchEvent(new Event('scroll'))
+  }, { height, offsetTop, scale })
+}
+
+async function unobstructed(element: Locator) {
+  await expect.poll(() => element.evaluate(node => {
+    const viewport = window.visualViewport!
+    const rect = node.getBoundingClientRect()
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+    return rect.top >= viewport.offsetTop && rect.bottom <= viewport.offsetTop + viewport.height && node.contains(hit)
+  }), { timeout: 3000 }).toBe(true)
+}
+
+async function startWithReminders(page: Page, localApp: LocalApp) {
+  // 其他行程的到期提醒会占满首页上方空间。确保用例单跑时同样覆盖它。
+  const attention = ['入馆票', '特展票'].map((name, i): HomeBooking => ({
+    id: String(i), name, conversationId: 'other', title: '另一趟旅行', revision: 1, conflict: false,
+    departureDate: '2027-01-09', state: 'due', dueTime: '2027-01-08 09:00',
+    visit: { day: 1, time: '09:00', placeId: 'museum', placeName: '博物馆', departureDate: '2027-01-09' },
+  }))
+  await page.route('**/api/conversations/booking-reminders', route => route.fulfill({
+    json: { groups: { attention, today: [], upcoming: [], undated: [] }, unavailable: 0 },
+  }))
+  await start(page, localApp)
+  const reminders = page.locator('.home-bookings')
+  await expect(reminders.getByRole('button')).toHaveCount(2)
+  return reminders
+}
+
+for (const [width, height, visible, mode] of [
+  [960, 640, 260, 'viewport'], [375, 667, 300, 'window'], [844, 390, 180, 'window'], [375, 667, 300, 'rotate'],
+] as const) {
+  test(`触屏键盘弹出且有首页提醒时能直接发送消息 ${width}×${height}${mode === 'rotate' ? ' 转横屏' : ''}`, async ({ page, localApp }) => {
+    await page.setViewportSize({ width, height })
+    const reminders = await startWithReminders(page, localApp)
+    await localApp.request('/model/configure', 'POST', { base_url: 'https://fixture.invalid/v1', model: 'fixture', api_key: 'fixture' })
+    if (width <= 760) await button(page, '对话').tap()
+    const input = page.getByLabel('旅行对话输入')
+    const send = button(page, '发送消息')
+    await input.fill('你好')
+    if (mode === 'viewport') await visibleArea(page, visible, 15)
+    else await page.setViewportSize({ width, height: visible })
+    await expect(reminders).toBeHidden()
+    if (mode === 'rotate') {
+      await page.setViewportSize({ width: 844, height: 180 })
+      await expect(input).toHaveValue('你好')
+      await expect(reminders).toBeHidden()
+      await unobstructed(send)
+      // 转屏后键盘工具栏收起一部分，输入还在继续。
+      await page.setViewportSize({ width: 844, height: 200 })
+      await expect(page.locator('.app-shell')).toHaveCSS('height', '200px')
+      await expect(reminders).toBeHidden()
+    }
+    await unobstructed(input)
+    await unobstructed(send)
+    await send.tap()
+    await expect(input).toHaveValue('')
+    if (mode === 'viewport') await visibleArea(page, height)
+    else await page.setViewportSize(mode === 'rotate' ? { width: 844, height: 390 } : { width, height })
+    await expect(reminders).toBeVisible()
+    await expect(page.locator('.message--user p')).toHaveText('你好')
+  })
+}
+
+for (const [width, height, open, restored, blurFirst] of [
+  [390, 844, 360, 800, false], [960, 640, 260, 600, true],
+] as const) {
+  test(`收起键盘后浏览器栏仍占高度时恢复首页提醒 ${width}×${height}`, async ({ page, localApp }) => {
+    await page.setViewportSize({ width, height })
+    const reminders = await startWithReminders(page, localApp)
+    if (width <= 760) await button(page, '对话').tap()
+    const input = page.getByLabel('旅行对话输入')
+    await input.fill('先不发送')
+    await page.setViewportSize({ width, height: open })
+    await expect(reminders).toBeHidden()
+    if (blurFirst) {
+      await input.blur()
+      // 视觉视口先恢复，窗口只回升了一点，发送按钮仍需可点。
+      await visibleArea(page, restored)
+      await page.setViewportSize({ width, height: open + 20 })
+      await expect(page.locator('.app-shell')).toHaveCSS('height', `${open + 20}px`)
+      await expect(reminders).toBeHidden()
+      await unobstructed(button(page, '发送消息'))
+    }
+    await page.setViewportSize({ width, height: restored })
+    await expect(page.locator('.app-shell')).toHaveCSS('height', `${restored}px`)
+    if (!blurFirst) await input.blur()
+    await expect(reminders).toBeVisible()
+    await expect(input).toHaveValue('先不发送')
+  })
+}
+
+for (const [width, height, open, restored] of [[430, 932, 360, 789], [375, 667, 300, 576]]) {
+  test(`仅视觉视口回升时，恢复提醒后仍可点击发送 ${width}×${height}`, async ({ page, localApp }) => {
+    await page.setViewportSize({ width, height })
+    const reminders = await startWithReminders(page, localApp)
+    await localApp.request('/model/configure', 'POST', { base_url: 'https://fixture.invalid/v1', model: 'fixture', api_key: 'fixture' })
+    await button(page, '对话').tap()
+    const input = page.getByLabel('旅行对话输入')
+    const send = button(page, '发送消息')
+    await input.fill('你好')
+    await visibleArea(page, open)
+    await expect(reminders).toBeHidden()
+    await input.blur()
+    await visibleArea(page, restored - 1)
+    await expect(page.locator('.app-shell')).toHaveCSS('height', `${restored - 1}px`)
+    await expect(reminders).toBeHidden()
+    await visibleArea(page, restored)
+    await expect(reminders).toBeVisible()
+    await unobstructed(input)
+    await unobstructed(send)
+    await send.tap()
+    await expect(page.locator('.message--user p')).toHaveText('你好')
+    await visibleArea(page, height)
+    await expect(page.locator('.app-shell')).toHaveCSS('height', `${height}px`)
+  })
+}
+
+test('键盘仅缩小视觉视口时仍可写对话，切换和缩放不改变未发内容', async ({ page, localApp }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const reminders = await startWithReminders(page, localApp)
+  await button(page, '对话').tap()
+  const input = page.getByLabel('旅行对话输入')
+  await input.fill('周末出发，先不发送')
+  const shell = page.locator('.app-shell')
+  const height = () => shell.evaluate(el => el.clientHeight)
+  const original = await height()
+  await visibleArea(page, 372, 51)
+  await unobstructed(input)
+  await unobstructed(button(page, '发送消息'))
+  await expect(input).toBeFocused()
+  await visibleArea(page, 340, 120)
+  await unobstructed(input)
+  await unobstructed(button(page, '发送消息'))
+  await visibleArea(page, 370, 120, 1.5)
+  await expect.poll(height).toBe(original)
+  await visibleArea(page, 844)
+  await expect(reminders).toBeVisible()
+  await expect(reminders.getByRole('button')).toHaveCount(2)
+  await button(page, '行程').tap()
+  await button(page, '对话').tap()
+  await expect(input).toHaveValue('周末出发，先不发送')
+  await unobstructed(input)
+})
+
+test('键盘覆盖订票表单时可改时间、选词和保存，关闭后返回原详情', async ({ page, localApp }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const read = await start(page, localApp)
+  await entry(page).tap()
+  await button(page, '添加订票提醒').tap()
+  const form = page.getByRole('dialog', { name: '添加订票待办' })
+  const time = form.getByLabel('提醒钟点')
+  await time.fill('11:45')
+  await visibleArea(page, 354, 40)
+  await unobstructed(time)
+  await unobstructed(button(page, '存入草稿'))
+  const name = form.getByLabel('票名')
+  await name.fill('周末入场券')
+  await unobstructed(name)
+  expect(await name.evaluate(el => el.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'Enter', isComposing: true, bubbles: true, cancelable: true,
+  })))).toBe(false)
+  await expect(form).toBeVisible()
+  await expect(time).toHaveValue('11:45')
+  await visibleArea(page, 844)
+  await button(page, '存入草稿').tap()
+  await expect(form).toHaveCount(0)
+  await expect(button(page, '添加订票提醒')).toBeFocused()
+  expect((await read()).data.draftBookingActions).toMatchObject([{ name: '周末入场券', reminder: { time: '11:45' } }])
+})
 
 for (const [width, height] of [[360, 800], [390, 844], [430, 932]]) {
   test(`触控切换保留输入、日期、攻略、实景和滚动位置 ${width}`, async ({ page, localApp }, info) => {
     await page.setViewportSize({ width, height })
+    // 明确模拟备用底图返回错误，避免各浏览器对中止图片请求的超时行为不同。
+    await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({ status: 503 }))
     const calls: string[] = []
     page.on('request', request => {
       const path = new URL(request.url()).pathname
