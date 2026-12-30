@@ -155,6 +155,24 @@ def test_earlier_trains_only_count_for_the_requested_station_in_both_directions(
         assert result["outbound"] == result["inbound"] == {"status": status, "options": []}
 
 
+@pytest.mark.parametrize("start", ["", "--:--", None])
+def test_other_station_with_missing_departure_cannot_mask_exact_station_status(app, railway, start):
+    rows, _ = railway
+    for key, origin, destination in [(("NJH", "HZH"), "NKH", "HGH"), (("HZH", "NJH"), "HGH", "NKH")]:
+        train = row(start=start or "", origin=origin, destination=destination)
+        rows[key] = [train if start is not None else "|".join(train.split("|")[:8])]
+    with TestClient(app) as client:
+        doc = document(client)
+        city = lookup(client, doc, origin="南京市")
+        assert city["outbound"] == city["inbound"] == {"status": "unverified", "options": []}
+        exact = lookup(client, doc, origin="南京站")
+        assert exact["outbound"] == exact["inbound"] == {"status": "empty", "options": []}
+        rows[("NJH", "HZH")].append(row("G113", origin="NJH", seats="无"))
+        rows[("HZH", "NJH")].append(row("G114", origin="HGH", destination="NJH", seats="无"))
+        sold = lookup(client, doc, origin="南京站")
+        assert sold["outbound"] == sold["inbound"] == {"status": "sold_out", "options": []}
+
+
 @pytest.mark.parametrize("blank", [" ", "\u3000", "\ufeff"])
 def test_blank_station_names_leave_the_timetable_code_unverified(blank):
     names, stations = rail._stations(STATIONS.replace("|南京南|", f"|{blank}|"))
