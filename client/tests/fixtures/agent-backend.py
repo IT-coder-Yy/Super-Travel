@@ -1,7 +1,7 @@
 """UI-only fake model/tools. Runs the real API, AgentSession and JSON store without paid services."""
 import asyncio
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -13,6 +13,7 @@ for name in ("STA_MODEL_API_KEY", "STA_MODEL_NAME", "STA_MODEL_BASE_URL", "STA_M
 
 from supertravel_server import access, agent_service, booking_guides, conversations, main, place_photos, trip_routes
 from supertravel_server.bookings import booking_now
+from supertravel_server import rail
 from supertravel_server.model import ModelReply
 from supertravel_server.mcp_client import ToolError
 
@@ -310,7 +311,24 @@ def create_app(data_dir, token):
     return app
 
 
+async def offline_rail(origin, destination, start, days, via, buffer, outbound_after, inbound_after):
+    end = (datetime.fromisoformat(start) + timedelta(days=len(days) - 1)).date().isoformat()
+
+    def leg(number, a, b, date, depart, arrive):
+        return {"number": number, "fromStation": a, "toStation": b, "depart": f"{date} {depart}",
+                "arrive": f"{date} {arrive}", "seat": "二等座", "remaining": "4", "fareFen": 11600}
+
+    if origin == "无票":
+        return {"outbound": ("sold_out", []), "inbound": ("unverified", [])}
+    return {
+        "outbound": ("ready", [[leg("G101", origin, destination, start, "06:00", "07:30")],
+                               [leg("G103", origin, destination, start, "08:00", "09:30")]]),
+        "inbound": ("ready", [[leg("G102", destination, origin, end, "18:00", "19:30")]]),
+    }
+
+
 main.create_app = create_app
+rail.search = offline_rail
 access.ALLOWED_ORIGINS.append(os.environ["STA_TEST_FRONTEND_ORIGIN"])
 # Browser routes cannot block the Python service's outgoing photo requests.
 with patch.object(place_photos, "_fetch", side_effect=TimeoutError):

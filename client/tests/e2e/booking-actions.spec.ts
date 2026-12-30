@@ -526,8 +526,8 @@ homeTest('放弃票务草稿已落盘却丢失回执时，不误报其他窗口�
   await ticketForm(page).getByRole('button', { name: '存入草稿' }).press('Enter')
   await expect(ticketForm(page)).toHaveCount(0)
   const before = await read()
-  await page.route('**/api/conversations/' + before.id, async route => {
-    expect(route.request().postDataJSON().data.draft).toBeNull()
+  await page.route('**/api/conversations/' + before.id + '/trip/discard', async route => {
+    expect(route.request().postDataJSON()).toEqual({ expected_revision: before.revision })
     expect((await route.fetch()).ok()).toBe(true)
     await route.fulfill({ status: 503, body: '{}' })
   }, { times: 1 })

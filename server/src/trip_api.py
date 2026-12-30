@@ -2,15 +2,17 @@
 import asyncio
 from collections import Counter
 from copy import deepcopy
-from datetime import datetime
+from datetime import date, datetime
 from secrets import token_urlsafe
 from time import monotonic
 from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Request
+import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from supertravel_server import rail
 from supertravel_server.bookings import (ScheduledVisit, apply_booking_changes, booking_now, booking_reminders,
                                         draft_booking_differences, guard_booking_write, home_booking_reminders, mark_booking, merged_bookings)
 from supertravel_server.candidates import (Candidate, active_candidates, as_candidate, has_draft, insertion_options,
@@ -32,6 +34,21 @@ class TripRevision(BaseModel):
 
 class TripTransport(TripRevision):
     mode: TransportMode
+
+
+class SearchTrains(TripRevision):
+    origin: str = Field(min_length=1, max_length=60)
+    via: str = Field(default="", max_length=60)
+    departure_date: str | None = Field(default=None, max_length=10)
+    buffer_minutes: int = Field(default=60, ge=0, le=240)
+    outbound_after: str = Field(default="00:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    inbound_after: str = Field(default="00:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+class SelectTrains(TripRevision):
+    outbound_id: str | None = Field(default=None, min_length=1, max_length=100)
+    inbound_id: str | None = Field(default=None, min_length=1, max_length=100)
+    remove: bool = False
 
 
 class BookingPreview(TripRevision):
@@ -164,9 +181,11 @@ def _preserve_leg_overrides(previous_days, proposed_days, error_type):
 def _inherit_trip_fields(before, after, error_type):
     if not isinstance(before, dict) or not isinstance(after, dict):
         return
-    for field in ("departureDate", "lodging"):
+    for field in ("departureDate", "lodging", "rail"):
         if field in before:
             after.setdefault(field, before[field])
+    if after.get("rail") != before.get("rail"):
+        raise error_type(422, "rail_protected", "请从往返车次的最新查询结果中选择。")
     if after.get("lodging") != before.get("lodging"):
         raise error_type(422, "lodging_protected", "请通过住宿选择修改住宿地点或房费。")
     if after.get("lodging") is not None:
@@ -177,7 +196,7 @@ def _inherit_trip_fields(before, after, error_type):
 
 
 def _route_meta(meta):
-    return {**meta, "departureDate": None}
+    return {**meta, "departureDate": None, "rail": None}
 
 
 def guard_trip_write(previous, proposed, error_type):
@@ -207,6 +226,8 @@ def guard_trip_write(previous, proposed, error_type):
         raise error_type(422, "candidate_invalid", "候选字段不完整、包含排期字段或与日程活动 ID 重复。") from None
     active_days = _active_days(previous)
     if previous.get("draft") is not None and proposed.get("draft") is None:
+        if (previous.get("draftTrip") or {}).get("rail") != (previous.get("trip") or {}).get("rail"):
+            raise error_type(422, "rail_protected", "请通过放弃修改撤销车次选择。")
         if any(item.get("incomingTransportOverride") for days in (active_days, previous.get("days")) for item in _activities(days)):
             raise error_type(422, "route_mode_protected", "请通过放弃草稿操作撤销单段方式修改。")
     _preserve_leg_overrides(previous.get("days"), proposed.get("days"), error_type)
@@ -234,7 +255,7 @@ def guard_trip_write(previous, proposed, error_type):
     base_meta = previous.get("draftTrip") or previous.get("trip")
     draft_meta = proposed.get("draftTrip")
     if (draft_meta is None and has_draft(proposed) and isinstance(base_meta, dict)
-            and any(field in base_meta or field in (previous.get("trip") or {}) for field in ("departureDate", "lodging"))):
+            and any(field in base_meta or field in (previous.get("trip") or {}) for field in ("departureDate", "lodging", "rail"))):
         proposed["draftTrip"] = draft_meta = deepcopy(base_meta)
     _inherit_trip_fields(base_meta, draft_meta, error_type)
     if draft_meta is not None and draft_meta not in (previous.get("draftTrip"), previous.get("trip")):
@@ -354,6 +375,7 @@ def trip_router(agents, store, error_type):
     selections = {}
     slot_options = {}
     route_options = {}
+    rail_options = {}
     day_previews = {}
     route_option_seconds = 300
 
@@ -927,6 +949,87 @@ def trip_router(agents, store, error_type):
             selections.pop(identifier, None)
             return saved
 
+    @router.post("/{identifier}/trip/trains/search")
+    async def search_trains(identifier: UUID, payload: SearchTrains):
+        document = editable(identifier, payload.expected_revision)
+        meta, days, _ = candidate_context(document)
+        if not payload.origin.strip() or not days:
+            raise error_type(422, "rail_invalid", "请核对出发地和行程。")
+        start = meta.get("departureDate") or payload.departure_date
+        if not start:
+            raise error_type(422, "rail_undated", "请先确定出发日期，日期待定时不能查询具体车次。")
+        if payload.departure_date and payload.departure_date != start:
+            raise error_type(422, "rail_date_changed", "请先在行程中修改出发日期。")
+        try:
+            TripMeta.calendar_date(start)
+            if date.fromisoformat(start).toordinal() + len(days) - 1 > date.max.toordinal():
+                raise ValueError
+        except ValueError:
+            raise error_type(422, "rail_date_invalid", "请核对往返日期。") from None
+        for key, previous in list(rail_options.items()):
+            if previous["expires"] <= monotonic():
+                rail_options.pop(key, None)
+        group = {"revision": document.revision, "origin": payload.origin.strip(), "date": start,
+                 "buffer": payload.buffer_minutes, "expires": monotonic() + route_option_seconds}
+        rail_options[identifier] = group
+        try:
+            results = await asyncio.wait_for(rail.search(group["origin"], meta["destination"], start, days,
+                                                         payload.via.strip(), payload.buffer_minutes,
+                                                         payload.outbound_after, payload.inbound_after), timeout=22)
+        except (httpx.HTTPError, TimeoutError, ValueError, OverflowError):
+            raise error_type(502, "rail_unavailable", "暂时无法核实 12306 车次，请稍后重试或前往官网查询。") from None
+        editable(identifier, document.revision)
+        if rail_options.get(identifier) is not group:
+            raise error_type(409, "rail_expired", "已有更新的车次查询，请重新选择。")
+        queried = datetime.now(rail.BEIJING).isoformat(timespec="seconds")
+        group.update(queried=queried, expires=monotonic() + route_option_seconds)
+        response = {"revision": document.revision, "queriedAt": queried}
+        existing = meta.get("rail")
+        for direction, (status, paths) in results.items():
+            group[direction] = {token_urlsafe(24): legs for legs in paths} if status == "ready" else {}
+            response[direction] = {"status": status, "options": [
+                {"option_id": token, "legs": legs} for token, legs in group[direction].items()]}
+            # Preserve a saved leg separately from fresh inventory, e.g. buying the return later.
+            if existing and existing["origin"] == group["origin"] and existing[direction]:
+                offset = 0 if direction == "outbound" else len(days) - 1
+                depart = date.fromisoformat(existing[direction][0]["depart"][:10])
+                if depart.toordinal() == date.fromisoformat(start).toordinal() + offset:
+                    response[direction]["keep_id"] = group["keep_" + direction] = token_urlsafe(24)
+        return response
+
+    @router.post("/{identifier}/trip/trains/select")
+    async def select_trains(identifier: UUID, payload: SelectTrains):
+        document = editable(identifier, payload.expected_revision)
+        meta, days, pool = candidate_context(document)
+        meta = deepcopy(meta)
+        if payload.remove:
+            if payload.outbound_id or payload.inbound_id or not meta.pop("rail", None):
+                raise error_type(422, "rail_invalid", "请核对要移除的往返车次。")
+        else:
+            if not (payload.outbound_id or payload.inbound_id):
+                raise error_type(422, "rail_empty", "请至少选择一个方向的车次。")
+            group = rail_options.get(identifier)
+            expired = error_type(409, "rail_expired", "车次选择已失效，请重新查询余票。")
+            if not group or group["revision"] != document.revision or group["expires"] <= monotonic():
+                raise expired
+            trips, times = {}, {}
+            for direction, token in (("outbound", payload.outbound_id), ("inbound", payload.inbound_id)):
+                if token and token == group.get("keep_" + direction):
+                    trips[direction] = meta["rail"][direction]
+                    times[direction] = meta["rail"]["queriedAt"][direction]
+                    continue
+                legs = group.get(direction, {}).get(token)
+                if token and (not legs or datetime.fromisoformat(legs[0]["depart"]) <= datetime.now(rail.BEIJING).replace(tzinfo=None)):
+                    raise expired
+                if token:
+                    times[direction] = group["queried"]
+                trips[direction] = legs or []
+            meta["departureDate"] = group["date"]
+            meta["rail"] = dict(origin=group["origin"], queriedAt=times, bufferMinutes=group["buffer"], **trips)
+        saved = save_candidate_draft(identifier, document.revision, days, pool, meta, document.data.get("selectedDay", 1))
+        rail_options.pop(identifier, None)
+        return saved
+
     @router.post("/{identifier}/trip/places/select")
     async def select_place(identifier: UUID, payload: SelectPlace):
         async with agents.configuration_lock:
@@ -1015,9 +1118,13 @@ def trip_router(agents, store, error_type):
                 validate_candidate_snapshot(days, pool)
                 meta = deepcopy(data.get("draftTrip") or data["trip"])
                 formal = data["trip"]
+                reuse_routes = False
                 result = {"days": days, "trip": meta}
                 if (_route_meta(formal) == _route_meta(meta) and (data.get("draftBookingActions") or meta != formal)
                         and days == data["days"] and pool == data.get("candidates", [])):
+                    rail_changed = meta.get("rail") and meta["rail"] != formal.get("rail")
+                    reuse_routes = not (rail_changed and meta.get("lodging"))
+                if reuse_routes:
                     validate_result(result)
                     check_selected_routes_fresh(days, meta.get("transportMode") or "walking")
                 else:
@@ -1026,6 +1133,8 @@ def trip_router(agents, store, error_type):
                     meta = result["trip"] = retain_lodging_routes(meta, days, data["days"])
                     await refresh_routes(agents.tools, days, meta["destination"], meta.get("transportMode") or "walking", meta.get("lodging"))
                     result = validate_result(result)
+                if issue := rail.conflict(days, meta):
+                    raise error_type(422, "rail_conflict", issue[0], activity_id=issue[1])
             except RouteSelectionExpired as error:
                 raise error_type(409, "route_selection_expired", str(error), activity_id=error.activity_id) from None
             except TripTimingError as error:
