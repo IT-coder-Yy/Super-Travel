@@ -68,6 +68,35 @@ def test_consultation_has_no_remote_discovery_trip_or_duplicate_writes(app, cata
             assert ref["source_url"] == "https://museum.example/notice" and ref["version"] == 1
 
 
+@pytest.mark.parametrize("city,name,request_text,expected", [
+    ("杭州", "浙江省博物馆之江馆区", "我们团队想去浙博之江馆区需要预约吗？", "待核实"),
+    ("杭州", "浙江省博物馆之江馆区", "团队预约浙江省博物馆之江馆区需要预约吗？", "待核实"),
+    ("杭州", "浙江省博物馆之江馆区", "团队到浙博之江馆区参观需要预约吗", "待核实"),
+    ("杭州", "浙江省博物馆之江馆区", "浙江省博物馆之江馆区，团队去参观能免预约吗", "待核实"),
+    ("成都", "成都自然博物馆", "免费团队参观成都自然博物馆需要预约吗？", "必须预约"),
+    ("成都", "成都自然博物馆", "免费团队到成都自然博物馆需要预约吗", "必须预约"),
+    ("成都", "成都自然博物馆", "成都自然博物馆对免费团队有什么预约要求", "必须预约"),
+    ("成都", "成都自然博物馆", "成都自然博物馆，免费团队需要预约吗", "必须预约"),
+    ("成都", "成都自然博物馆", "我们是免费团队，成都自然博物馆也和散客一样免预约吗？", "必须预约"),
+    ("成都", "成都自然博物馆", "成都自然博物馆免费团队票需要预约吗", "必须预约"),
+    ("成都", "成都自然博物馆", "成都自然博物馆，免费团队可以直接入馆吗？", "必须预约"),
+    ("成都", "成都自然博物馆", "我们是符合条件的免费团队，去成都自然博物馆", "必须预约"),
+    ("成都", "成都自然博物馆", "成都自然博物馆，我和免费团队一起到馆有什么区别？", "必须预约"),
+    ("成都", "成都自然博物馆", "免费团队20个人到成都自然博物馆需要提供个人信息吗", "必须预约"),
+    ("成都", "成都自然博物馆", "成都自然博物馆对团队有什么预约要求", "待核实"),
+])
+def test_consultation_keeps_group_when_model_omits_ticket(monkeypatch, city, name, request_text, expected):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
+    async def run():
+        model = FakeModel([consultation()], lambda _: ask(name, city))
+        session, _ = session_for(model, FakeTools())
+        await session.chat(request_text)
+        state = await finish(session)
+        assert state["status"] == "completed" and expected in state["content"]
+        assert "无需预约" not in state["content"] and state["external_calls"] == 0
+    asyncio.run(run())
+
+
 def test_chat_weather_and_progress_never_run_local_tool(monkeypatch):
     monkeypatch.setattr(booking_guides, "query_booking_guides", lambda _: pytest.fail("意外查询预约"))
     async def run():
@@ -396,6 +425,31 @@ def test_fixed_visit_cannot_be_silently_moved_for_admission(catalog):
 
 
 @pytest.mark.parametrize("city,name,departure,time,request_text,reason", [
+    ("杭州", "雷峰塔", "2027-01-08", "10:00", "只去免预约景点", ""),
+    ("杭州", "浙江自然博物院杭州馆", "2027-01-09", "10:00", "只去免预约景点", "免预约"),
+    ("杭州", "浙江省博物馆之江馆区", "2027-01-08", "16:30", "参观浙博之江馆区", "16:30"),
+    ("杭州", "浙博孤山馆区", None, "10:00", "只去免预约景点，团队参观浙江省博物馆孤山馆区", "免预约"),
+    ("杭州", "浙博孤山馆区", None, "10:00", "只去免预约景点，团队游，想去浙江省博物馆", "免预约"),
+    ("杭州", "浙博孤山馆区", None, "10:00", "只去免预约景点，以团队身份参观浙江省博物馆", "免预约"),
+    ("杭州", "浙江省博物馆之江馆区", None, "10:00", "只去免预约景点，我们想组团参观浙江省博物馆", "免预约"),
+    ("杭州", "浙江省博物馆之江馆区", None, "10:00", "只去免预约景点，不组团参观浙江省博物馆", ""),
+    ("杭州", "浙江省博物馆之江馆区", None, "10:00", "只去免预约景点，团队参观还是个人参观浙江省博物馆还没定", "票种"),
+    ("杭州", "浙江省博物馆", None, "10:00", "我们是团体，参观浙江省博物馆之江馆区，只去免预约景点", "免预约"),
+    ("杭州", "浙江省博物馆之江馆区", None, "10:00", "只去免预约景点，团队参观雷峰塔，个人参观浙博之江馆区", ""),
+    ("杭州", "浙江省博物馆之江馆区", None, "10:00", "只去免预约景点，去浙博之江馆区，不要团体票", ""),
+    ("成都", "成都永陵博物馆", "2027-01-08", "10:00", "只去免预约景点，去成都永陵博物馆普通散客", ""),
+    ("成都", "四川博物院", "2027-01-08", "16:00", "参观四川博物院", "16:00"),
+    ("成都", "成都自然博物馆", "2027-01-08", "16:00", "参观成都自然博物馆", ""),
+    ("成都", "成都自然博物馆", None, "10:00", "只去免预约景点，普通散客参观成都自然博物馆", ""),
+    ("成都", "成都自然博物馆", None, "10:00", "只去免预约景点，免费团队参观成都自然博物馆", "免预约"),
+    ("成都", "成都自然博物馆", None, "10:00", "只去免预约景点，我们一行20人是免费团队，想去成都自然博物馆", "免预约"),
+    ("成都", "成都自然博物馆", None, "10:00", "只去免预约景点，我们不是免费团队，普通散客到成都自然博物馆", ""),
+    ("成都", "成都自然博物馆", None, "10:00", "只去免预约景点，去成都自然博物馆的不是免费团队", ""),
+    ("成都", "成都自然博物馆", None, "10:00", "只去免预约景点，旅行团参观成都自然博物馆", "免预约"),
+    ("成都", "成都自然博物馆", None, "10:00", "只去免预约景点，免费团队还是普通散客参观成都自然博物馆还未定", "票种"),
+    ("成都", "成都自然博物馆", None, "10:00", "成都自然博物馆，散客和免费团队的预约要求一样吗", "票种"),
+    ("成都", "成都自然博物馆", None, "10:00", "成都自然博物馆，免费团队票与普通散客有什么区别", "票种"),
+    ("成都", "成都自然博物馆", None, "10:00", "只去免预约景点，去成都自然博物馆，买特展票", "免预约"),
     ("北京", "国博", None, "09:00", "不去博物馆", "博物馆"),
     ("北京", "国博", None, "09:00", "不去博物馆，去国博学生票", "博物馆"),
     ("北京", "故宫", None, "09:00", "只去不需要提前预约的景点", "免预约"),
@@ -428,7 +482,7 @@ def test_fixed_visit_cannot_be_silently_moved_for_admission(catalog):
     ("敦煌", "莫高窟", "2027-02-10", "16:30", "去莫高窟", "15:10"),
 ])
 def test_shipped_guide_constraints_at_submission(monkeypatch, city, name, departure, time, request_text, reason):
-    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
     days = existing_trip()["days"][:1]
     stop = days[0]["activities"][0]
     stop["title"] = stop["place"]["name"] = name
@@ -441,6 +495,162 @@ def test_shipped_guide_constraints_at_submission(monkeypatch, city, name, depart
     else:
         guides.check(days, request_text, None)
         assert (stop["id"] in guides.references) == (name != "金沙遗址博物馆")
+
+
+def test_group_ticket_stays_with_its_venue_and_day(monkeypatch):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
+    days = existing_trip(repeated=True)["days"]
+    for day in days:
+        stop = day["activities"][0]
+        stop["title"] = stop["place"]["name"] = "成都自然博物馆"
+    text = "第一天免费团队到成都自然博物馆，第二天免费团队到四川博物院，普通散客到成都自然博物馆"
+    guides = GuideSession("成都")
+    hints = guides.hints([stop["place"]], 2, text)
+    assert [(h["day"], h["requirement"]) for h in hints] == [(1, "必须预约"), (2, "无需预约")]
+    guides.check(days, text, None)
+    assert [ref["id"] for ref in guides.references.values()] == ["cd-natural-history-free-group", "cd-natural-history"]
+
+
+@pytest.mark.parametrize("prior", [{}, {"ticket": "免费团队"}])
+@pytest.mark.parametrize("text,expected", [
+    ("这次不是免费团队，去成都自然博物馆", "无需预约"),
+    ("这次不再是免费团队，去成都自然博物馆", "无需预约"),
+    ("这次改为散客去成都自然博物馆", "无需预约"),
+    ("我们是散客，成都自然博物馆也跟免费团队一样吗？", "无需预约"),
+    ("我们是免费团队，成都自然博物馆也和散客一样免预约吗？", "必须预约"),
+    ("我们是免费团队，成都自然博物馆能像普通散客那样直接入馆吗？", "必须预约"),
+    ("我们是免费团队，成都自然博物馆与散客的预约要求是否相同？", "必须预约"),
+    ("我们是免费团队，成都自然博物馆散客免预约，我们也可以吗？", "必须预约"),
+    ("我们是免费团队，成都自然博物馆对散客免预约，那我们需要预约吗？", "必须预约"),
+    ("我们是免费团队，成都自然博物馆散客可以直接进馆，那我们呢？", "必须预约"),
+    ("我们是免费团队，散客去成都自然博物馆免预约，那我们呢？", "必须预约"),
+    ("成都自然博物馆散客免预约，我们也可以吗？", None),
+    ("散客去成都自然博物馆，我们需要预约吗？", "无需预约"),
+    ("去成都自然博物馆的免费团队和散客一样免预约吗？", "必须预约"),
+    ("成都自然博物馆免费团队能像散客一样免预约吗？", "必须预约"),
+    ("成都自然博物馆对散客免预约，我们是免费团队，需要预约吗？", "必须预约"),
+    ("我们是散客，成都自然博物馆对免费团队要预约，那我们呢？", "无需预约"),
+    ("我们是散客，成都自然博物馆改为免费团队", "必须预约"),
+    ("我不想改成散客，成都自然博物馆仍用免费团队票", "必须预约"),
+    ("我们是免费团队，去成都自然博物馆不要改为散客", "必须预约"),
+    ("我们是免费团队，去成都自然博物馆没打算改成散客", "必须预约"),
+    ("我们是免费团队，去成都自然博物馆可以改成散客吗？", "必须预约"),
+    ("我们是免费团队，成都自然博物馆直接按散客免预约可以吗？", "必须预约"),
+    ("成都自然博物馆按免费团队可以吗？", "必须预约"),
+    ("我们是免费团队，去成都自然博物馆改成散客需要什么手续？", "必须预约"),
+    ("我们之前是散客，这次用免费团队票去成都自然博物馆", "必须预约"),
+    ("我们之前改成了散客，这次是免费团队去成都自然博物馆", "必须预约"),
+    ("我们平时是散客，这次去成都自然博物馆用免费团队票", "必须预约"),
+    ("我们上次用免费团队票，这次按散客去成都自然博物馆", "无需预约"),
+    ("我们是散客，成都自然博物馆改成了免费团队", "必须预约"),
+    ("我们这次没有参加免费团队，改成散客去成都自然博物馆", "无需预约"),
+    ("我们这次没有参加免费团队，去成都自然博物馆", "待确认"),
+    ("我们不再用免费团队票，去成都自然博物馆", "待确认"),
+    ("我们退出了免费团队，去成都自然博物馆", "待确认"),
+    ("我们这次不跟团了，去成都自然博物馆", "待确认"),
+    ("我们是免费团队来参观的，成都自然博物馆需要预约吗？", "必须预约"),
+    ("我们是免费团队去参观一下，成都自然博物馆需要预约吗？", "必须预约"),
+    ("我们是免费团队去参观该馆，成都自然博物馆需要预约吗？", "必须预约"),
+    ("我们是免费团队来参观展览的，去成都自然博物馆", "必须预约"),
+    ("成都自然博物馆，免费团队去参观能免预约吗？", "必须预约"),
+    ("成都自然博物馆对免费票有什么预约要求", "待核实"),
+    ("我持免费票，去成都自然博物馆", "待核实"),
+    ("去成都自然博物馆，我持免费票，需要预约吗？", "待核实"),
+    ("我有免费票，成都自然博物馆需要预约吗？", "待核实"),
+    ("我持免费票，想去成都自然博物馆", "待核实"),
+    ("我们是免费团队去成都自然博物馆，能和散客一样免预约吗？", "必须预约"),
+    ("我们是散客，成都自然博物馆和免费团队票的要求有区别吗？", "无需预约"),
+    ("成都自然博物馆免费团队票需要预约吗", "必须预约"),
+])
+def test_current_identity_overrides_old_ticket_in_consultation_and_trip(monkeypatch, prior, text, expected):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    stop["title"] = stop["place"]["name"] = "成都自然博物馆"
+    old = {"name": stop["title"], "place_id": stop["place"]["id"], **prior}
+    if expected is None:  # A comparison alone leaves the saved (or default) ticket unchanged.
+        expected = "必须预约" if prior else "无需预约"
+    guides = GuideSession("成都", saved={stop["id"]: old}, previous=days)
+    query = {"city": "成都", "venues": [old]}
+    if expected == "待确认":
+        with pytest.raises(GuideConflict, match="票种"):
+            GuideSession().explicit(query, text)
+        with pytest.raises(GuideConflict, match="票种"):
+            guides.check(days, "只去免预约景点，" + text, days)
+        return
+    assert expected in GuideSession().explicit(query, text)
+    hint, = guides.hints([stop["place"]], 1, text)
+    assert hint["requirement"] == expected
+    if expected != "无需预约":
+        assert hint["ticket"] == ("免费团队" if expected == "必须预约" else "免费票")
+        with pytest.raises(GuideConflict, match="免预约"):
+            guides.check(days, "只去免预约景点，" + text, days)
+    else:
+        assert "ticket" not in hint
+        guides.check(days, "只去免预约景点，" + text, days)
+        assert guides.references[stop["id"]]["id"] == "cd-natural-history"
+
+
+@pytest.mark.parametrize("preload", [False, True])
+@pytest.mark.parametrize("other", ["普通散客去四川博物院", "普通散客参观四川博物院需要预约吗", "四川博物院改为散客",
+                                   "普通散客去未收录公园", "普通散客参观未收录公园", "普通散客去参观会展中心",
+                                   "普通散客去宽窄巷子"])
+def test_other_venue_cannot_clear_saved_group(monkeypatch, preload, other):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    stop["title"] = stop["place"]["name"] = "成都自然博物馆"
+    old = {"name": stop["title"], "place_id": stop["place"]["id"], "ticket": "免费团队"}
+    guides = GuideSession("成都", saved={stop["id"]: old}, previous=days)
+    text = f"{other}，成都自然博物馆保持原安排，只去免预约景点"
+    if preload:
+        guides.hints([{"name": "四川博物院", "id": "baidu:other"}], 1, text)
+    hint, = guides.hints([stop["place"]], 1, text)
+    assert hint["requirement"] == "必须预约" and hint["ticket"] == "免费团队"
+    with pytest.raises(GuideConflict, match="免预约"):
+        guides.check(days, text, days)
+
+
+@pytest.mark.parametrize("old", [{}, {"ticket": "普通散客"}])
+def test_consultation_and_trip_share_catalogue_ticket_options_by_day(monkeypatch, old):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
+    name = "成都永陵博物馆"
+    text = "首日成都永陵博物馆学生集体免费参观，次日成都永陵博物馆普通散客"
+    venues = [{"name": name, "visit_date": day, **old} for day in ("2027-01-08", "2027-01-09")]
+    answers = GuideSession("成都", "2027-01-08").explicit({"city": "成都", "venues": venues}, text)
+    hints = GuideSession("成都", "2027-01-08").hints([{"name": name, "id": PLACE_ID}], 2, text)
+    for rows in (answers, hints):
+        assert [row["requirement"] for row in rows] == ["必须预约", "无需预约"]
+
+
+@pytest.mark.parametrize("departure", [None, "2027-01-08"])
+def test_consultation_keeps_explicit_dates_and_venues_separate(monkeypatch, departure):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
+    guides = GuideSession("成都", departure)
+    venues = [{"name": name, "visit_date": day}
+              for day in ("2027-01-08", "2027-01-09") for name in ("成都自然博物馆", "四川博物院")]
+    first, second = ("首日", "次日") if departure else ("2027-01-08", "2027-01-09")
+    text = f"{first}免费团队到成都自然博物馆，普通散客去四川博物院。{second}团队到四川博物院，去成都自然博物馆"
+    hints = guides.explicit({"city": "成都", "venues": venues}, text)
+    assert [h["requirement"] for h in hints] == ["必须预约", "部分需要", "无需预约", "待核实"]
+    with pytest.raises(GuideConflict, match="票种"):
+        guides.explicit({"city": "成都", "venues": venues}, "成都自然博物馆和四川博物院，免费团队和普通散客都想去")
+
+
+def test_group_change_replaces_saved_individual_exemption(monkeypatch):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    stop["title"] = stop["place"]["name"] = "浙江省博物馆之江馆区"
+    query = {"name": stop["title"], "place_id": stop["place"]["id"], "ticket": "普通散客"}
+    guides = GuideSession("杭州", saved={stop["id"]: query}, previous=days)
+    text = "我们团队想去浙博之江馆区"
+    hint, = guides.hints([stop["place"]], 1, text)
+    assert hint["requirement"] == "待核实" and hint["admit_until"] == "16:30"
+    with pytest.raises(GuideConflict, match="免预约"):
+        guides.check(days, text + "，只去免预约景点", days)
+    guides.check(days, text, days)
+    assert guides.references[stop["id"]] == {"query": {**query, "ticket": "团队"}}
 
 
 def test_unknown_ticket_keeps_only_valid_venue_limits(monkeypatch):
@@ -692,7 +902,7 @@ def test_explicit_branch_change_invalidates_only_the_wrong_day(monkeypatch, text
 
 @pytest.mark.parametrize("options", ["双峰馆区或龙井馆区", "龙井馆区或双峰馆区"])
 def test_unconfirmed_branches_do_not_depend_on_order(monkeypatch, options):
-    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 24))
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
     days = existing_trip()["days"][:1]
     stop = days[0]["activities"][0]
     stop["title"] = stop["place"]["name"] = "中国茶叶博物馆"

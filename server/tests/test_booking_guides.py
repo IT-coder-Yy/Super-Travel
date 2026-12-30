@@ -166,8 +166,12 @@ def test_only_bounded_lookup_fields_are_accepted(tmp_path):
         assert client.post(PATH, json={"city": "杭州", "venues": [VENUE], "trip": {}}, headers=AUTH).status_code == 422
 
 
-def test_shipped_catalog_is_readable_and_distinguishes_panda_sites(monkeypatch):
-    monkeypatch.setattr(guides, "_today", lambda: date(2026, 12, 24))
+@pytest.fixture
+def reviewed_catalog(monkeypatch):
+    monkeypatch.setattr(guides, "_today", lambda: date(2026, 12, 28))
+
+
+def test_shipped_catalog_is_readable_and_distinguishes_panda_sites(reviewed_catalog):
     data = lookup({"name": "成都大熊猫繁育研究基地"}, {"name": "都江堰熊猫谷"}, {"name": "熊猫"}, city="成都")
     assert data["catalog"] == "ok" and data["skipped"] == 0
     base, valley, partial_name = data["results"]
@@ -183,8 +187,83 @@ def test_shipped_catalog_is_readable_and_distinguishes_panda_sites(monkeypatch):
     assert shuangfeng["requirement"] == "待核实"
 
 
-def test_only_explicit_release_offsets_support_reminders(monkeypatch):
-    monkeypatch.setattr(guides, "_today", lambda: date(2026, 12, 24))
+def test_natural_history_group_rules_do_not_cross_city_boundaries(reviewed_catalog):
+    natural, explicit, before, wrong = lookup(
+        {"name": "浙江自然博物院（杭州馆）", "visit_date": "2027-01-02"},
+        {"name": "浙江自然博物院", "branch": "杭州馆"},
+        {"name": "浙江自然博物院杭州馆", "visit_date": "2026-08-31"},
+        {"name": "浙江自然博物院安吉馆"},
+    )["results"]
+    assert natural["id"] == explicit["id"] == "hz-natural-history"
+    assert natural["requirement"] == "部分需要" and "法定节假日" in natural["scope"]
+    assert "3 天" in natural["release"] and "5 个工作日" in natural["special"]
+    assert "release_time" not in natural and "release_days" not in natural
+    assert before["status"] == "out_of_range" and wrong["status"] == "not_found"
+    anji, hangzhou = lookup({"name": "浙江自然博物院安吉馆"},
+                            {"name": "浙江自然博物院", "branch": "杭州馆"}, city="湖州")["results"]
+    assert anji["branch"] == "安吉馆" and hangzhou["status"] == "not_found"
+    assert "3 天" in anji["release"] and "4 天" in anji["special"] and "release_time" not in anji
+    for city, guide in (("杭州", natural), ("湖州", anji)):
+        assert "调休" in guide["scope"] and "特殊开放日" in guide["scope"]
+        options, = lookup({"name": "浙江自然博物院"}, city=city)["results"]
+        assert options["options"]["branch"] == [guide["branch"]]
+
+
+def test_hangzhou_guide_keeps_conditional_rules_separate_from_walk_ins(reviewed_catalog):
+    canal, xixi, tower, yue = lookup(
+        {"name": "京杭大运河博物馆"}, {"name": "杭州西溪国家湿地公园"}, {"name": "雷峰塔"}, {"name": "岳王庙"},
+    )["results"]
+    assert canal["requirement"] == yue["requirement"] == "待核实"
+    assert xixi["requirement"] == tower["requirement"] == "无需预约"
+
+
+def test_hangzhou_exhibition_exemption_is_limited_to_its_ticket_and_dates(reviewed_catalog):
+    ticket = {"name": "杭州博物馆", "ticket": "布达与佩斯特展"}
+    unknown, ordinary, undated, first, last, after = lookup(
+        {"name": "杭州博物馆"}, {"name": "杭州博物馆", "ticket": "普通散客"}, ticket,
+        *(dict(ticket, visit_date=day) for day in ("2026-12-11", "2027-03-15", "2027-03-16")),
+    )["results"]
+    assert unknown["missing"] == ["ticket"] and ordinary["requirement"] == "待核实"
+    assert undated["missing"] == ["visit_date"]
+    assert first["requirement"] == last["requirement"] == "无需预约"
+    assert after["status"] == "out_of_range" and "source_url" not in after
+
+
+def test_zhejiang_museum_matches_only_the_requested_branch(reviewed_catalog):
+    unspecified, zhijiang, gushan, wrong = lookup(
+        {"name": "浙江省博物馆"}, {"name": "浙江省博物馆", "branch": "之江馆区"},
+        {"name": "浙博孤山馆区"}, {"name": "浙博孤山馆区", "branch": "之江馆区"},
+    )["results"]
+    assert unspecified["missing"] == ["branch"] and wrong["status"] == "not_found"
+    assert zhijiang["id"] != gushan["id"] and zhijiang["admit_until"] == gushan["admit_until"] == "16:30"
+
+
+def test_chengdu_tickets_and_admission_cutoffs_are_venue_specific(reviewed_catalog):
+    options, ordinary, school, sichuan, natural, group, other = lookup(
+        {"name": "成都永陵博物馆"}, {"name": "成都永陵博物馆", "ticket": "普通散客"},
+        {"name": "成都永陵博物馆", "ticket": "学生集体免费参观"}, {"name": "四川博物院"},
+        {"name": "成都自然博物馆（成都理工大学博物馆）"},
+        {"name": "成都自然博物馆", "ticket": "免费团队"}, {"name": "成都自然博物馆", "ticket": "团队"}, city="成都",
+    )["results"]
+    assert options["options"]["ticket"] == ["学生集体免费参观", "普通散客"]
+    assert ordinary["requirement"] == "无需预约" and school["requirement"] == "必须预约"
+    assert "release_days" not in school and "1 至 4 周" in school["release"]
+    assert sichuan["admit_until"] == "16:00"
+    assert "16:00 停止售票" in natural["admission"] and "admit_until" not in natural
+    assert natural["requirement"] == "无需预约" and group["requirement"] == "必须预约"
+    assert group["source_url"].startswith("https://www.cdmnh.com/") and other["requirement"] == "待核实"
+
+
+def test_free_group_ticket_alias_does_not_include_other_tickets(reviewed_catalog, tmp_path):
+    venues = [{"name": "成都自然博物馆", "ticket": ticket} for ticket in ("免费团队票", "免费团队", "团队票", "免费票")]
+    with TestClient(create_app(tmp_path / "data", TOKEN)) as client:
+        response = client.post(PATH, headers=AUTH, json={"city": "成都", "venues": venues})
+        group, team, free = response.json()["results"]
+    assert group["requirement"] == "必须预约" and group["ticket"] == "免费团队"
+    assert team["requirement"] == free["requirement"] == "待核实"
+
+
+def test_only_explicit_release_offsets_support_reminders(reviewed_catalog):
     palace, national, alias = lookup(
         {"name": "故宫"}, {"name": "中国国家博物馆"}, {"name": "国博"}, city="北京市",
     )["results"]
@@ -201,8 +280,7 @@ def test_only_explicit_release_offsets_support_reminders(monkeypatch):
         assert "release_days" not in row and "release_time" not in row
 
 
-def test_shipped_rules_stay_within_their_city_branch_and_season(monkeypatch):
-    monkeypatch.setattr(guides, "_today", lambda: date(2026, 12, 24))
+def test_shipped_rules_stay_within_their_city_branch_and_season(reviewed_catalog):
     unspecified, east, wrong_city = lookup({"name": "上海博物馆"}, {"name": "上博东馆"}, {"name": "故宫"}, city="上海")["results"]
     assert unspecified["missing"] == ["branch"] and east["branch"] == "东馆"
     assert east["requirement"] == "部分需要" and wrong_city["status"] == "not_found"
@@ -219,8 +297,7 @@ def test_shipped_rules_stay_within_their_city_branch_and_season(monkeypatch):
     assert mixed["requirement"] == "部分需要" and free["requirement"] == "无需预约"
 
 
-def test_closure_is_not_an_exemption_or_a_promise_to_reopen(monkeypatch):
-    monkeypatch.setattr(guides, "_today", lambda: date(2026, 12, 24))
+def test_closure_is_not_an_exemption_or_a_promise_to_reopen(reviewed_catalog):
     undated, = lookup({"name": "金沙遗址博物馆"}, city="成都")["results"]
     assert undated["requirement"] == "待核实" and undated["missing"] == ["visit_date"]
     closed, later = lookup({"name": "金沙遗址博物馆", "visit_date": "2027-04-30"},
@@ -232,9 +309,12 @@ def test_closure_is_not_an_exemption_or_a_promise_to_reopen(monkeypatch):
 
 @pytest.mark.parametrize("city,name,ticket", [
     ("北京", "故宫", "普通散客"), ("成都", "成都大熊猫繁育研究基地", "普通日票"),
+    ("杭州", "浙江自然博物院杭州馆", "普通散客"), ("湖州", "浙江自然博物院安吉馆", "普通散客"),
+    ("杭州", "雷峰塔", "普通散客"), ("杭州", "西溪国家湿地公园", "普通散客"),
+    ("杭州", "浙江省博物馆之江馆区", "普通散客"), ("杭州", "浙博孤山馆区", "普通散客"),
+    ("成都", "四川博物院", "普通散客"), ("成都", "成都自然博物馆", "普通散客"),
 ])
-def test_verified_default_ticket_is_optional_and_exact(monkeypatch, city, name, ticket):
-    monkeypatch.setattr(guides, "_today", lambda: date(2026, 12, 24))
+def test_verified_default_ticket_is_optional_and_exact(reviewed_catalog, city, name, ticket):
     default, explicit, *others = lookup(
         {"name": name}, *({"name": name, "ticket": t} for t in (ticket, "学生票", "团体票", ticket + "团体票")),
         city=city,
@@ -244,8 +324,7 @@ def test_verified_default_ticket_is_optional_and_exact(monkeypatch, city, name, 
     assert all(row["status"] == "not_found" and "source_url" not in row for row in others)
 
 
-def test_mogao_admission_follows_the_dated_notice(monkeypatch):
-    monkeypatch.setattr(guides, "_today", lambda: date(2026, 12, 24))
+def test_mogao_admission_follows_the_dated_notice(reviewed_catalog):
     rows = lookup(*({"name": "莫高窟", "visit_date": day} for day in (
         "2026-03-31", "2026-04-01", "2026-11-30", "2026-12-01", "2027-03-31", "2027-04-01",
     )), city="敦煌")["results"]
@@ -257,8 +336,7 @@ def test_mogao_admission_follows_the_dated_notice(monkeypatch):
         assert row["status"] == "out_of_range" and "admit_until" not in row
 
 
-def test_only_the_verified_ticket_and_branch_can_match(monkeypatch):
-    monkeypatch.setattr(guides, "_today", lambda: date(2026, 12, 24))
+def test_only_the_verified_ticket_and_branch_can_match(reviewed_catalog):
     unspecified, school, adult, front, back = lookup(
         {"name": "武侯祠"}, {"name": "成都武侯祠博物馆", "ticket": "学生集体免费参观"},
         {"name": "武侯祠", "ticket": "成人票"}, {"name": "青城山前山景区"},

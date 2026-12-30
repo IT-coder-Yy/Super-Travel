@@ -1310,7 +1310,7 @@ class AgentSession:
                     arguments.pop("mode", None)
                 if name == BOOKING_GUIDES_TOOL["name"] and not research and len(calls) != 1:
                     raise StepFailure("请一次批量查询本次咨询的全部场馆。")
-                result = await self._call_tool(run_id, name, arguments, research=research, guides=guides)
+                result = await self._call_tool(run_id, name, arguments, research=research, guides=guides, request=request)
                 if name == BOOKING_GUIDES_TOOL["name"] and not research:
                     return result["structuredContent"], None
                 if result.get("isError"):
@@ -1326,7 +1326,7 @@ class AgentSession:
                 encoded = json.dumps(result, ensure_ascii=False)
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": encoded[:12000] + ("\n[工具结果已截断]" if len(encoded) > 12000 else "")})
 
-    async def _call_tool(self, run_id: str, name: str, arguments: dict[str, Any], *, research=None, guides=None) -> dict[str, Any]:
+    async def _call_tool(self, run_id: str, name: str, arguments: dict[str, Any], *, research=None, guides=None, request="") -> dict[str, Any]:
         for attempt in range(2):
             self._check(run_id)
             if self._state["tool_calls"] >= self._tool_limit:
@@ -1335,7 +1335,7 @@ class AgentSession:
             self._check(run_id)
             try:
                 if name == BOOKING_GUIDES_TOOL["name"]:
-                    result = {"structuredContent": guides.explicit(arguments)}
+                    result = {"structuredContent": guides.explicit(arguments, request)}
                 elif name == "search_trip_places" and research:
                     places = await research.search(arguments["query"], arguments.get("provider"))
                     result = {"content": [{"type": "text", "text": json.dumps({"places": _place_options(places), "notice": "没有结果时不可编造地点；请调整查询词或改用其他可用服务。"}, ensure_ascii=False)}]}
@@ -1347,7 +1347,7 @@ class AgentSession:
                     result = await self.tools.call_tool(name, arguments)
                 self._check(run_id)
                 return result
-            except (asyncio.CancelledError, RouteSelectionExpired):
+            except (asyncio.CancelledError, RouteSelectionExpired, GuideConflict):
                 raise
             except Exception as error:
                 self._check(run_id)

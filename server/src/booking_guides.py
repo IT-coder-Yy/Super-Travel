@@ -26,6 +26,11 @@ class Venue(StrictModel, frozen=True):
     ticket: Name | None = None
     visit_date: str | None = None
 
+    @field_validator("ticket")
+    @classmethod
+    def normalize_ticket(cls, value):
+        return canonical_ticket(value)
+
     @field_validator("visit_date")
     @classmethod
     def calendar_day(cls, value):
@@ -163,6 +168,10 @@ def _status(rule, today, visit):
     return "matched"
 
 
+def canonical_ticket(value):
+    return "免费团队" if value == "免费团队票" else value
+
+
 def _lookup(guides, city, venue, today):
     if not guides:
         return {"status": "unavailable"}
@@ -188,6 +197,9 @@ def _lookup(guides, city, venue, today):
         if not tickets:
             return {"status": "not_found", **identity}
         candidates = tickets
+    elif defaults := {g.branch for g in candidates if not g.ticket and g.default_ticket}:
+        # An explicit default still applies when the same branch has a separate group ticket.
+        candidates = [g for g in candidates if not g.ticket or g.branch not in defaults]
     missing = []
     branches = {g.branch for g in candidates}
     if not venue.branch and (len(branches) > 1 or not (identified or qualified) and branches != {None}):
@@ -197,7 +209,8 @@ def _lookup(guides, city, venue, today):
     if missing:
         options = {key: sorted({getattr(g, key) for g in candidates} - {None}) for key in missing}
         if "branch" in options:
-            options["branch"] = sorted(set(options["branch"]).union(*(g.other_branches for g in candidates)))
+            # Recognise a change of branch without suggesting an unavailable destination.
+            identity["other_branches"] = sorted({b for g in candidates for b in g.other_branches})
         return {"status": "ambiguous", **identity, "missing": missing, "options": options}
 
     visit = date.fromisoformat(venue.visit_date) if venue.visit_date else None

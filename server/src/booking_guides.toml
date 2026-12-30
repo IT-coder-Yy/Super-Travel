@@ -1,12 +1,12 @@
 # 仅收录已核对的官方来源域名。无 [guide.rule] 的场馆只标记“待核实”。
 source_hosts = [
   "www.hzzx.gov.cn", "www.teamuseum.cn", "www.gongshu.gov.cn", "www.lzmuseum.cn", "zmnh.cn", "www.hzrd.gov.cn",
-  "www.panda.org.cn", "www.cdmuseum.com", "www.jinshasitemuseum.com",
+  "www.panda.org.cn", "www.cdmuseum.com", "www.cdmnh.com", "www.jinshasitemuseum.com",
   "www.wuhouci.net.cn", "en.wuhouci.net.cn", "www.cddfct.cn", "www.djy517.com", "www.shlycmuseum.com",
   "www.visitbeijing.com.cn", "www.chnmuseum.cn", "tamgw.beijing.gov.cn", "www.bmy.com.cn",
   "www.sxhm.com", "www.shanghaimuseum.net", "www.szmuseum.com", "www.njmuseum.com",
   "english.wuhan.gov.cn", "www.enghunan.gov.cn", "www.dha.ac.cn", "wlt.xizang.gov.cn",
-  "www.lasa.gov.cn",
+  "www.lasa.gov.cn", "www.cdylbwg.org.cn", "www.scmuseum.cn", "zjpc.zjmuseum.com.cn",
 ]
 
 [[guide]]
@@ -33,39 +33,40 @@ valid_from = 2025-12-01
 
 [[guide]]
 id = "hz-tea-longjing"
-version = 4
+version = 5
 city = "杭州"
 name = "中国茶叶博物馆"
 branch = "龙井馆区"
 
 [guide.rule]
 requirement = "待核实"
-scope = "龙井馆区在翁家山 268 号，龙井路 88 号是双峰馆区。咨询时请说明要去龙井馆区、到访日期和人数，确认散客或团队是否须提前预约、需带哪些证件。"
+scope = "龙井馆区在翁家山 268 号。馆方已公布工作日散客免约办法。周末、节假日或团队参观的最新要求请另核。"
 channel = "中国茶叶博物馆接待咨询电话 0571-87964221（办公室）、0571-87964232（宣教部）。"
-admission = "馆方公布开放时间为 09:00 至 16:30，周二闭馆，节假日照常开放。未列最晚入馆时间。"
-source_title = "中国茶叶博物馆《参观指南》及官网「接待咨询」"
-source_url = "https://www.teamuseum.cn/mobile/basicIntroduction.htm"
-checked_on = 2026-12-24
-review_by = 2027-03-23
+admission = "非周末、非节假日的开放日，散客可持本人身份证或社保卡核验。通常 09:00 至 16:30 开放，周二闭馆，节假日照常开放。"
+source_title = "中国茶叶博物馆《大事记》2024 年 4 月 7 日工作日办法及《参观指南》"
+source_url = "https://www.teamuseum.cn/message/memorabilia.htm"
+checked_on = 2026-12-28
+review_by = 2027-01-28
 
 [[guide]]
 id = "hz-canal"
-version = 5
+version = 6
 city = "杭州"
 name = "中国京杭大运河博物馆"
 aliases = ["杭州京杭大运河博物馆", "京杭大运河博物馆"]
 
 [guide.rule]
 requirement = "待核实"
-scope = "拱墅区运河文化广场 1 号。区文博单位名录也称“杭州京杭大运河博物馆”。免费开放，是否需要预约仍待核实。"
+scope = "拱墅区运河文化广场 1 号。按杭州市文旅局通知，散客在非周末、非法定节假日的开放日免约。周末、法定节假日及团队政策请另核。"
 channel = "参观前可拨打博物馆联系电话 0571-88162018，核对到访日的预约要求和入馆凭证。"
 admission = "冬夏开放时间一致。周二至周日 09:00 至 16:30 开放，16:00 停止入馆。周一闭馆，法定节假日除外。"
 admit_from = "09:00"
 admit_until = "16:00"
-source_title = "拱墅区文广旅体局《拱墅区区级公共文化场馆免费开放信息》《2026年杭州市拱墅区文博单位名录》及《拱墅区2026年A级旅游景区基本信息》"
-source_url = "https://www.gongshu.gov.cn/col/col1229602407/art/2026/art_2f47a4d80f32445697c655d7eaa9224e.html"
-checked_on = 2026-12-24
-review_by = 2027-03-24
+source_title = "杭州市文旅局《关于取消全市A级旅游景区预约的通知》文博场馆条款及拱墅区 2026 年文博单位名录"
+# 开放时间与联系方式 https://www.gongshu.gov.cn/col/col1229602407/art/2026/art_2f47a4d80f32445697c655d7eaa9224e.html
+source_url = "https://www.hzzx.gov.cn/cshz/content/2024-07/08/content_8755737.htm"
+checked_on = 2026-12-28
+review_by = 2027-01-28
 
 [[guide]]
 id = "hz-liangzhu"
@@ -88,67 +89,146 @@ review_by = 2027-03-22
 
 [[guide]]
 id = "hz-natural-history"
-version = 4
+version = 6
 city = "杭州"
-name = "浙江自然博物院杭州馆"
-aliases = ["浙江自然博物院（杭州馆）", "浙江自然博物院(杭州馆)"]
+name = "浙江自然博物院"
+aliases = ["浙江自然博物院杭州馆", "浙江自然博物院（杭州馆）", "浙江自然博物院(杭州馆)"]
+branch = "杭州馆"
+other_branches = ["安吉馆"]
+default_ticket = "普通散客"
 
 [guide.rule]
-requirement = "待核实"
-scope = "杭州馆在拱墅区西湖文化广场 6 号。团队须提前预约，散客请选杭州馆并按到访日核实是否需要预约。"
-channel = "浙江自然博物院官网首页有“预约服务”。“参观指南”中的“预约购票”分为“个人预约”和“团队预约”。"
-admission = "入馆需安检，未成年人请由监护人陪同。常设展免费，特展另核。周一闭馆，法定节假日除外。"
-source_title = "浙江自然博物院《参观指南》与杭州馆英文参观须知、拱墅区文广旅体局《2026年杭州市拱墅区文博单位名录》"
-source_url = "https://zmnh.cn/henryhtml/service_reference2.html"
-checked_on = 2026-12-24
-review_by = 2027-03-24
+requirement = "部分需要"
+scope = "杭州馆散客在工作日开放时免预约。周末及法定节假日须线上预约。遇调休或特殊开放日，请按馆方当期公告核实。安吉馆、特展和活动另查。"
+channel = "在浙江自然博物院官方公告中选择“杭州馆参观预约”。工作时间可致电 0571-88050941 或 0571-88212712。"
+release = "周末及法定节假日的散客名额在参观日前 3 天开放，馆方本次公告未列具体时刻。"
+admission = "工作日持本人实体身份证、市民卡等有效证件原件核验，或在现场实名登记。通常周一闭馆，法定节假日除外。"
+special = "工作日团队须提前 5 个工作日电话预约，额满为止。周末及假期不受理团队预约。"
+source_title = "浙江自然博物院《9月1日起，浙江自然博物院恢复工作日免预约参观！》杭州馆部分"
+source_url = "https://zmnh.cn/news/news_info.html?category=14&id=28830&infotype=20"
+checked_on = 2026-12-28
+review_by = 2027-03-28
+valid_from = 2026-09-01
+
+[[guide]]
+id = "huzhou-natural-history"
+version = 2
+city = "湖州"
+name = "浙江自然博物院"
+aliases = ["浙江自然博物院安吉馆", "浙江自然博物院（安吉馆）", "浙江自然博物院(安吉馆)"]
+branch = "安吉馆"
+other_branches = ["杭州馆"]
+default_ticket = "普通散客"
+
+[guide.rule]
+requirement = "部分需要"
+scope = "安吉馆工作日开放时散客免预约。周末和法定节假日须线上预约。遇调休或特殊开放日，请按馆方当期公告核实。杭州馆、特展和活动另查。"
+channel = "散客在浙江自然博物院官方公告中选择“安吉馆参观预约”。工作时间可致电 0572-5022030 或 0572-5022217。"
+release = "周末及法定节假日的散客名额在参观日前 3 天开放，馆方本次公告未列具体时刻。"
+admission = "工作日带本人实体身份证等有效证件原件核验，或在现场完成实名登记。"
+special = "工作日团队走散客通道，核验本人证件原件或实名登记。周末及法定节假日的团队名额提前 4 天开放，请使用公告中的电脑端团队预约入口。"
+source_title = "浙江自然博物院《9月1日起，浙江自然博物院恢复工作日免预约参观！》安吉馆部分"
+source_url = "https://zmnh.cn/news/news_info.html?category=14&id=28830&infotype=20"
+checked_on = 2026-12-28
+review_by = 2027-03-28
+valid_from = 2026-09-01
 
 [[guide]]
 id = "hz-museum"
-version = 1
+version = 2
 city = "杭州"
 name = "杭州博物馆"
-
-[[guide]]
-id = "hz-xixi"
-version = 5
-city = "杭州"
-name = "西溪国家湿地公园"
-aliases = ["杭州西溪国家湿地公园"]
+ticket = "普通散客"
 
 [guide.rule]
 requirement = "待核实"
-scope = "公园在必要时可以采取预约、区域管控等措施。出发前请对照游览日期和拟去区域，核对园方是否发布了预约或限流通知。"
-channel = "杭州公园年卡发售中心每天 08:30 至 16:30 营业，年卡业务可咨询 0571-87065409、0571-87064319。景区预约和限流请另查园方公告。"
+scope = "杭州博物馆个人常规参观。非周末、非节假日的开放日免约。周末、节假日和团队参观请先核对馆方当期公告。"
+channel = "参观前请查看杭州博物馆发布的开放通知。特展和活动按各自公告办理。"
+admission = "工作日可凭本人身份证或社保卡核验入馆。客流集中时可能限流。"
+source_title = "杭州市园林文物局关于市属国有博物馆工作日免约入馆的说明"
+source_url = "https://www.hzzx.gov.cn/cshz/content/2024-04/02/content_8710138.htm"
+checked_on = 2026-12-28
+review_by = 2027-01-28
+
+[[guide]]
+id = "hz-museum-buda-pest"
+version = 1
+city = "杭州"
+name = "杭州博物馆"
+ticket = "布达与佩斯特展"
+
+[guide.rule]
+requirement = "无需预约"
+scope = "仅限杭州博物馆“布达与佩斯”特展，展览免费免预约，展期至 2027 年 3 月 15 日。其他展览和活动另核。"
+channel = "在展期内的开馆日到馆参观，请提前确认当天开馆安排。"
+source_title = "杭州政协网《不用飞欧洲 来杭博解锁布达佩斯双城故事》"
+# 开幕日期 https://jrsh.hangzhou.com.cn/content/2026-12/13/content_9423801.html
+source_url = "https://www.hzzx.gov.cn/cshz/content/2026-12/16/content_9437718.htm"
+checked_on = 2026-12-28
+review_by = 2027-03-15
+valid_from = 2026-12-11
+valid_through = 2027-03-15
+
+[[guide]]
+id = "hz-xixi"
+version = 6
+city = "杭州"
+name = "西溪国家湿地公园"
+aliases = ["杭州西溪国家湿地公园"]
+default_ticket = "普通散客"
+
+[guide.rule]
+requirement = "无需预约"
+scope = "按杭州市文旅局通知，普通游园无需预约。收费区仍需购票，园内文博场馆、游船和活动另查。"
+channel = "普通游园按园方当日售票办法办理。持杭州文旅66潮玩卡PLUS 可刷码核验首道门票。公园年卡业务可咨询 0571-87065409、0571-87064319。"
+admission = "公园在必要时可临时实行预约、限流或关闭部分区域。出发前请核对园方当日公告。"
 special = "杭州公园年卡限本人使用。持有效年卡，2026 年可享西溪湿地免门票优惠。2027 年全年，每人每次须补差价 15 元。优惠细则以景区公告为准，仍需单独核对预约要求。"
 refund = "2027 年度杭州公园年卡售出后不退不换。西溪门票及年卡补差价的退改条件需向景区另核。"
-source_title = "《杭州西溪国家湿地公园保护管理条例》第三十三条及杭州公园年卡 2026、2027 年度使用说明"
-source_url = "https://www.hzrd.gov.cn/art/2023/10/31/art_1229690462_19026.html"
-checked_on = 2026-12-24
-review_by = 2027-03-24
+source_title = "杭州市文旅局《关于取消全市A级旅游景区预约的通知》、西溪湿地保护管理条例及市文旅局潮玩卡、杭州公园年卡使用说明"
+# 临时管控 https://www.hzrd.gov.cn/art/2023/10/31/art_1229690462_19026.html
+# 西溪、雷峰塔、岳王庙的潮玩卡说明 https://www.hzzx.gov.cn/cshz/content/2026-12/23/content_9441575.htm
+# 2027 年公园年卡 https://www.hzzx.gov.cn/cshz/content/2026-11/12/content_9370683.htm
+source_url = "https://www.hzzx.gov.cn/cshz/content/2024-07/08/content_8755737.htm"
+checked_on = 2026-12-28
+review_by = 2027-01-28
+valid_from = 2024-07-05
 
 [[guide]]
 id = "hz-leifeng"
-version = 1
+version = 2
 city = "杭州"
 name = "雷峰塔景区"
+aliases = ["杭州雷峰塔景区", "雷峰塔"]
+default_ticket = "普通散客"
+
+[guide.rule]
+requirement = "无需预约"
+scope = "按杭州市文旅局通知，雷峰塔景区普通入园无需预约。免约不代表免票，园内文博场馆和特殊活动另查。"
+channel = "按景区当日售票办法购票。节假日客流较大，出发前请核对景区临时限流安排。"
+special = "使用杭州文旅66潮玩卡PLUS 的雷峰塔和西湖游船联票，须在景区检票口旁的雷峰塔旅行社换纸质票。两处均须在取票后 2 天内游览。"
+source_title = "杭州市文旅局《关于取消全市A级旅游景区预约的通知》及杭州文旅66潮玩卡PLUS 使用须知"
+source_url = "https://www.hzzx.gov.cn/cshz/content/2024-07/08/content_8755737.htm"
+checked_on = 2026-12-28
+review_by = 2027-01-28
+valid_from = 2024-07-05
 
 [[guide]]
 id = "hz-yuewang"
-version = 3
+version = 4
 city = "杭州"
 name = "岳王庙"
 
 [guide.rule]
 requirement = "待核实"
-scope = "仅核实杭州公园年卡的日间入园办法，不含夜游。年卡和普通门票是否需要预约，请另查景区当日通知。"
+scope = "日间首道门票。杭州公园年卡和普通门票的预约要求待核实，夜游另查。"
 channel = "杭州公园年卡发售中心在南山路 61 号，每天 08:30 至 16:30 营业。年卡业务可咨询 0571-87065409、0571-87064319。"
 admission = "2026、2027 年度杭州公园年卡在有效期内限本人使用。可刷公园卡、市民卡、身份证或出示年卡二维码、市民码入园，也支持支付宝碰一碰。同一人每天在同一景点最多刷卡或扫码入园两次。"
 refund = "2027 年度杭州公园年卡售出后不退不换，普通门票退改办法另查。"
-source_title = "杭州西湖风景名胜区管委会《2027年度杭州公园年卡办卡须知》及杭州发布 2026 年年卡指南"
-source_url = "https://www.hzzx.gov.cn/cshz/content/2026-11/12/content_9370683.htm"
-checked_on = 2026-12-24
-review_by = 2027-03-24
+special = "仅使用杭州文旅66潮玩卡PLUS 的首道门票权益时，市文旅局明确可免约刷码。此卡与杭州公园年卡不同，不含夜游、讲解等项目。"
+source_title = "杭州市文旅局 2026 年 12 月潮玩卡使用须知及 2026、2027 年度杭州公园年卡指南"
+source_url = "https://www.hzzx.gov.cn/cshz/content/2026-12/23/content_9441575.htm"
+checked_on = 2026-12-28
+review_by = 2027-01-28
 
 [[guide]]
 id = "cd-wuhou"
@@ -307,9 +387,38 @@ review_by = 2027-03-24
 
 [[guide]]
 id = "cd-yongling"
+version = 2
+city = "成都"
+name = "成都永陵博物馆"
+ticket = "普通散客"
+
+[guide.rule]
+requirement = "无需预约"
+scope = "个人常规参观免预约。文物保护区须购票，综合馆免费。学生团体、免费开放日及活动另查。"
+channel = "文物保护区可现场购票。咨询电话 028-87789003，地址为金牛区永陵路 10 号。"
+admission = "文物保护区和综合馆通常 08:30 至 18:00 开放。文物保护区 17:30 停售门票，综合馆 17:30 停止入馆，凭有效身份证件安检入馆。"
+source_title = "成都永陵博物馆《2025年工作报告》第 2 页及官网《参观指南》"
+source_url = "https://www.cdylbwg.org.cn/news-detail.html?id=585&type=1"
+checked_on = 2026-12-28
+review_by = 2027-03-28
+
+[[guide]]
+id = "cd-yongling-school"
 version = 1
 city = "成都"
 name = "成都永陵博物馆"
+ticket = "学生集体免费参观"
+
+[guide.rule]
+requirement = "必须预约"
+scope = "仅限 15 人及以上的大、中、小学生团体申请免费参观。带队教师及随行家长按规定购票。"
+channel = "从馆方“预约须知”下载学生团体预约表，填妥并加盖公章后交金牛区永陵路 10 号博物馆票务管理部。"
+release = "提前 1 至 4 周申请。每周一受理，节假日顺延。具体参观日由馆方确认。"
+admission = "馆方审核通过后会联系领队确认安排。须事先提交申请，不接受事后补交材料。"
+source_title = "成都永陵博物馆《预约须知》学生团体预约办法"
+source_url = "https://www.cdylbwg.org.cn/serves.html?cat=3"
+checked_on = 2026-12-28
+review_by = 2027-03-28
 
 [[guide]]
 id = "cd-wuhou-individual"
@@ -373,20 +482,124 @@ review_by = 2027-03-23
 
 [[guide]]
 id = "hz-tea-shuangfeng"
-version = 1
+version = 2
 city = "杭州"
 name = "中国茶叶博物馆"
 branch = "双峰馆区"
 
 [guide.rule]
 requirement = "待核实"
-scope = "双峰馆区在龙井路 88 号。到访前请说明要去双峰馆区、日期和人数，向馆方核实是否需要预约及入馆凭证。"
+scope = "双峰馆区在龙井路 88 号。馆方已公布工作日散客免约办法。周末、节假日或团队参观的最新要求请另核。"
 channel = "中国茶叶博物馆接待咨询电话 0571-87964221（办公室）、0571-87964232（宣教部）。"
-admission = "全馆参观指南列明 09:00 至 16:30 开放，周二闭馆，节假日照常开放。未列最晚入馆时间。"
-source_title = "中国茶叶博物馆《参观指南》及官网「接待咨询」"
-source_url = "https://www.teamuseum.cn/mobile/basicIntroduction.htm"
-checked_on = 2026-12-24
-review_by = 2027-03-24
+admission = "非周末、非节假日的开放日，散客可持本人身份证或社保卡核验。通常 09:00 至 16:30 开放，周二闭馆，节假日照常开放。"
+source_title = "中国茶叶博物馆《大事记》2024 年 4 月 7 日工作日办法及《参观指南》"
+source_url = "https://www.teamuseum.cn/message/memorabilia.htm"
+checked_on = 2026-12-28
+review_by = 2027-01-28
+
+[[guide]]
+id = "hz-zhejiang-zhijiang"
+version = 1
+city = "杭州"
+name = "浙江省博物馆"
+aliases = ["浙江省博物馆之江馆区", "浙博之江馆区"]
+branch = "之江馆区"
+default_ticket = "普通散客"
+
+[guide.rule]
+requirement = "无需预约"
+scope = "之江馆区个人常规参观免预约。特展、讲解和团队参观另查。"
+channel = "个人直接到馆。团队可在浙江省博物馆预约系统选择“之江馆区”，40 人以下小型团队也可用“云上浙博”微信或支付宝小程序。"
+admission = "请持本人身份证原件核验。通常 09:00 开馆，16:30 停止入馆，17:00 闭馆。周一闭馆，遇法定节假日开放，闭馆顺延至节后首日。"
+admit_from = "09:00"
+admit_until = "16:30"
+source_title = "浙江省博物馆预约服务系统《之江馆区（个人参观免预约）》"
+source_url = "https://zjpc.zjmuseum.com.cn/museum/"
+checked_on = 2026-12-28
+review_by = 2027-03-28
+
+[[guide]]
+id = "hz-zhejiang-gushan"
+version = 1
+city = "杭州"
+name = "浙江省博物馆"
+aliases = ["浙江省博物馆孤山馆区", "浙博孤山馆区"]
+branch = "孤山馆区"
+default_ticket = "普通散客"
+
+[guide.rule]
+requirement = "无需预约"
+scope = "孤山馆区个人常规参观免预约。特展、讲解和团队参观另查。"
+channel = "个人直接到馆。团队可在浙江省博物馆预约系统选择“孤山馆区”，40 人以下小型团队也可用“云上浙博”微信或支付宝小程序。"
+admission = "请持本人身份证原件核验。通常 09:00 开馆，16:30 停止入馆，17:00 闭馆。周一闭馆，遇法定节假日开放，闭馆顺延至节后首日。"
+admit_from = "09:00"
+admit_until = "16:30"
+source_title = "浙江省博物馆预约服务系统《孤山馆区（个人参观免预约）》"
+source_url = "https://zjpc.zjmuseum.com.cn/museum/"
+checked_on = 2026-12-28
+review_by = 2027-03-28
+
+[[guide]]
+id = "cd-sichuan-museum"
+version = 1
+city = "成都"
+name = "四川博物院"
+default_ticket = "普通散客"
+
+[guide.rule]
+requirement = "部分需要"
+scope = "普通观众需提前线上预约。少儿、长者和符合条件的特殊群体有其他入馆办法。"
+channel = "通过“四川博物院”微信公众号预约。周二至周日可致电 028-65521888 或 028-65521569。"
+admission = "在预约时段持身份证、护照等有效证件入馆，未成年人可用户口簿身份信息。通常 09:00 开馆，16:00 停止入馆，17:00 闭馆。周一闭馆，法定节假日除外。"
+admit_from = "09:00"
+admit_until = "16:00"
+special = "6 岁及以下儿童和 60 岁及以上长者可直接刷身份证原件入馆。未满 14 周岁须有成人陪同，散客每名成人最多带 2 名未满 14 岁的儿童。现役或退役军人、烈士遗属、残障人士等持有效证件原件可在入口登记。因无中国手机号无法预约的外籍游客可持护照现场登记。"
+refund = "无法按预约日期参观，请及时取消预约。"
+source_title = "四川博物院《参观指南》预约须知及官网首页开放时间"
+source_url = "https://www.scmuseum.cn/Visit/Guide"
+checked_on = 2026-12-28
+review_by = 2027-03-28
+
+[[guide]]
+id = "cd-natural-history"
+version = 2
+city = "成都"
+name = "成都自然博物馆"
+aliases = ["成都自然博物馆（成都理工大学博物馆）", "成都自然博物馆(成都理工大学博物馆)"]
+default_ticket = "普通散客"
+
+[guide.rule]
+requirement = "无需预约"
+scope = "普通散客购票入馆，无需提前预约。免费团队须按馆方公告办理预约，活动另查。"
+channel = "散客可在线或现场购票，每日数量有限。免费团队请查馆方微信公众号。票务咨询 028-60828500，免费团队咨询 028-60828509。"
+admission = "准备本人身份证，刷证并安检入馆。通常周二至周日 09:00 至 17:00 开放，16:00 停止售票。周一闭馆，法定节假日除外。除年卡外，门票限当日使用一次。"
+admit_from = "09:00"
+special = "未满 18 周岁持有效身份证件到游客中心换免费票。未满 14 周岁需监护人陪同，监护人按规定购票。年满 60 周岁的中国内地观众可直接刷居民身份证入馆。"
+source_title = "成都博物馆 2026 年 9 月刊载的成都自然博物馆副馆长入馆说明及成都自然博物馆 11 月《购票须知》《入馆须知》"
+# 购票须知 https://www.cdmnh.com/?name=announcement&pagename=detail&id=979&colid=6&scolid=25
+# 入馆须知 https://www.cdmnh.com/?name=announcement&pagename=detail&id=980&colid=6&scolid=25
+source_url = "https://www.cdmuseum.com/xinwen/202609/4522.html"
+checked_on = 2026-12-28
+review_by = 2027-03-28
+
+[[guide]]
+id = "cd-natural-history-free-group"
+version = 1
+city = "成都"
+name = "成都自然博物馆"
+aliases = ["成都自然博物馆（成都理工大学博物馆）", "成都自然博物馆(成都理工大学博物馆)"]
+ticket = "免费团队"
+
+[guide.rule]
+requirement = "必须预约"
+scope = "仅适用于符合馆方条件的免费团队。"
+channel = "请按馆方微信公众号的免费团队预约参观公告办理。咨询电话 028-60828509。"
+admission = "办妥手续后到游客中心换取免费票。通常 09:00 开馆，周一闭馆，法定节假日除外。"
+admit_from = "09:00"
+source_title = "成都自然博物馆（成都理工大学博物馆）《购票须知》免票政策第十四项"
+source_url = "https://www.cdmnh.com/?name=announcement&pagename=detail&id=979&colid=6&scolid=25"
+checked_on = 2026-12-28
+review_by = 2027-03-28
 
 [[guide]]
 id = "bj-palace"
