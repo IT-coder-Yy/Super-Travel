@@ -155,6 +155,37 @@ def test_earlier_trains_only_count_for_the_requested_station_in_both_directions(
         assert result["outbound"] == result["inbound"] == {"status": status, "options": []}
 
 
+@pytest.mark.parametrize("blank", [" ", "\u3000", "\ufeff"])
+def test_blank_station_names_leave_the_timetable_code_unverified(blank):
+    names, stations = rail._stations(STATIONS.replace("|南京南|", f"|{blank}|"))
+    assert blank not in names and "NKH" not in stations
+    query = rail._TrainQuery(date.fromisoformat(START), "NJH", "HZH", stations, datetime(2098, 1, 1))
+    assert rail._read_train(row(), query)[0] == "unknown_station"
+
+
+@pytest.mark.parametrize("field,blank", [("origin", " "), ("fromStation", "\u3000"), ("toStation", "\t"), ("seat", "\ufeff")])
+def test_blank_rail_fields_preserve_the_valid_backup_for_recovery(app, railway, field, blank):
+    with TestClient(app) as client:
+        doc = document(client, draft=False)
+        draft = select(client, doc, lookup(client, doc))
+        saved = post(client, draft, "apply").raise_for_status().json()
+        plan = saved["data"]["trip"]["rail"]
+        target = plan if field == "origin" else plan["outbound"][0]
+        target[field] = blank
+        path = app.state.store.conversations / (saved["id"] + ".json")
+        damaged = json.dumps(saved).encode()
+        path.write_bytes(damaged)
+        url = f"/api/conversations/{saved['id']}"
+        assert client.get(url, headers=AUTH).status_code == 503
+        assert save(client, saved, saved["data"]).status_code == 503
+        assert path.read_bytes() == damaged
+        option, = client.get("/api/conversations/recovery", headers=AUTH).json()
+        assert option["id"] == saved["id"] and option["token"]
+        restored = client.post(url + "/recover", headers=AUTH, json={"token": option["token"]})
+        assert restored.raise_for_status().json()["data"] == draft["data"]
+        assert next((app.state.store.root / "recovered-originals").glob("*.json")).read_bytes() == damaged
+
+
 def test_later_return_preserves_only_the_same_origin_outbound_and_its_original_timestamp(app, railway, monkeypatch):
     class Later(datetime):
         @classmethod
