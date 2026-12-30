@@ -532,6 +532,9 @@ def test_group_ticket_stays_with_its_venue_and_day(monkeypatch):
     ("我们是散客，成都自然博物馆对免费团队要预约，那我们呢？", "无需预约"),
     ("我们是散客，成都自然博物馆改为免费团队", "必须预约"),
     ("我们是免费团队来参观的，成都自然博物馆需要预约吗？", "必须预约"),
+    ("我们是免费团队去参观一下，成都自然博物馆需要预约吗？", "必须预约"),
+    ("我们是免费团队去参观该馆，成都自然博物馆需要预约吗？", "必须预约"),
+    ("我们是免费团队来参观展览的，去成都自然博物馆", "必须预约"),
     ("成都自然博物馆，免费团队去参观能免预约吗？", "必须预约"),
     ("成都自然博物馆对免费票有什么预约要求", "待核实"),
     ("我持免费票，去成都自然博物馆", "待核实"),
@@ -564,7 +567,8 @@ def test_current_identity_overrides_old_ticket_in_consultation_and_trip(monkeypa
 
 @pytest.mark.parametrize("preload", [False, True])
 @pytest.mark.parametrize("other", ["普通散客去四川博物院", "普通散客参观四川博物院需要预约吗", "四川博物院改为散客",
-                                   "普通散客去未收录公园", "普通散客参观未收录公园", "普通散客去参观会展中心"])
+                                   "普通散客去未收录公园", "普通散客参观未收录公园", "普通散客去参观会展中心",
+                                   "普通散客去宽窄巷子"])
 def test_other_venue_cannot_clear_saved_group(monkeypatch, preload, other):
     monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
     days = existing_trip()["days"][:1]
