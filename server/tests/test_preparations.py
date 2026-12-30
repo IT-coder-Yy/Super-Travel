@@ -336,6 +336,23 @@ def test_damaged_preparation_targets_and_clocks_cannot_replace_a_good_backup(app
         assert option["token"] is None
 
 
+def test_implicit_draft_checklist_guards_only_its_own_links(app):
+    with TestClient(app) as client:
+        staged = stage(client, document(client), [task(activityId="d")]).raise_for_status().json()
+        saved = post(client, staged, "apply").raise_for_status().json()
+        data = deepcopy(saved["data"])
+        data["draft"] = deepcopy(data["days"])
+        data["draft"][1]["activities"][0]["id"] = " d"
+        assert save(client, saved, data).status_code == 422
+        data["draftPreparations"] = deepcopy(data["preparations"])
+        data["draftPreparations"][0]["activityId"] = " d"
+        assert save(client, saved, data).status_code == 422
+        assert read(app, saved) == saved
+        # A draft can detach the task. Its unrelated IDs must not invalidate the formal checklist.
+        detached = save(client, saved, {**data, "draftPreparations": []}).raise_for_status().json()
+        assert read(app, detached) == detached
+
+
 def test_normalized_draft_can_be_retried_but_cannot_rewrite_its_history(app):
     with TestClient(app) as client:
         old = document(client, draft=False)
