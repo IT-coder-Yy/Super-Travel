@@ -106,7 +106,7 @@ pub fn run() {
             event,
             tauri::RunEvent::Exit | tauri::RunEvent::ExitRequested { .. }
         ) {
-            app.state::<Updates>().cancel();
+            app.state::<Updates>().cancel(None);
             app.state::<Backend>().stop();
         }
     });

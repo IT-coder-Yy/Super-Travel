@@ -203,6 +203,7 @@ code,pre,kbd,samp{font-size-adjust:none;font-family:ui-monospace,SFMono-Regular,
 @media(max-width:760px){.export-button{width:34px;min-height:34px;padding:7px}.export-button>span{display:none}.trip-export{padding:18px}.markdown-preview{padding:12px;max-height:46dvh}.export-choices{flex-direction:column;align-items:stretch}}
 @media(max-width:420px){.topbar .wordmark{font-size:clamp(12px,4vw - 1px,14px)}.topbar{gap:7px;padding-inline:10px}.save-button{padding-inline:8px}}
 
+.update-feedback{scroll-margin-block:90px 14px}
 .profile-header,.profile-summary{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .profile-header{justify-content:space-between;margin-bottom:9px}
 .profile-header h3{margin:0}
