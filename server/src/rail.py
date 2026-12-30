@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -14,6 +14,8 @@ ROOT = "https://kyfw.12306.cn/otn"
 SOURCE = ROOT + "/leftTicket/init"
 BEIJING = timezone(timedelta(hours=8))
 STAMP = "%Y-%m-%d %H:%M"  # All station times are local railway time (UTC+8).
+NON_BLANK = r"[^\s\ufeff]"  # The client's String.trim() also treats a BOM as whitespace.
+StationName = Annotated[str, Field(min_length=1, max_length=60, pattern=NON_BLANK)]
 SEATS = (
     (30, "二等座", "O"), (29, "硬座", "1"), (31, "一等座", "M"), (28, "硬卧", "3"),
     (23, "软卧", "4"), (24, "软座", "2"), (25, "特等座", "P"), (32, "商务座", "9"),
@@ -24,11 +26,11 @@ SEATS = (
 class TrainLeg(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     number: str = Field(pattern=r"^[A-Z0-9]{1,12}$")
-    fromStation: str = Field(min_length=1, max_length=60)
-    toStation: str = Field(min_length=1, max_length=60)
+    fromStation: StationName
+    toStation: StationName
     depart: str = Field(pattern=r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
     arrive: str = Field(pattern=r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
-    seat: str = Field(min_length=1, max_length=12)
+    seat: str = Field(min_length=1, max_length=12, pattern=NON_BLANK)
     remaining: str = Field(pattern=r"^(有|[1-9][0-9]{0,4})$")
     fareFen: int | None = Field(default=None, ge=1, le=100000000)
 
@@ -41,7 +43,7 @@ class TrainLeg(BaseModel):
 
 class RailPlan(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
-    origin: str = Field(min_length=1, max_length=60)
+    origin: StationName
     queriedAt: dict[Literal["outbound", "inbound"], str]
     bufferMinutes: int = Field(ge=0, le=240)
     outbound: list[TrainLeg] = Field(max_length=2)
@@ -118,7 +120,7 @@ def _stations(text):
     by_name, by_code = {}, {}
     for row in text.split("@")[1:]:
         fields = row.split("|")
-        if len(fields) >= 8 and fields[1] and re.fullmatch("[A-Z]{3}", fields[2]):
+        if len(fields) >= 8 and re.search(NON_BLANK, fields[1]) and re.fullmatch("[A-Z]{3}", fields[2]):
             by_name[fields[1]] = fields[2]
             by_code[fields[2]] = (fields[1], fields[7])
     if not by_code:
