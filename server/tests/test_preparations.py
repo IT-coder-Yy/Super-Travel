@@ -293,6 +293,49 @@ def test_preparation_ids_are_trimmed_on_edit_but_not_accepted_in_a_damaged_backu
         assert option["token"] is None
 
 
+@pytest.mark.parametrize("snapshot", ["formal", "draft", "previous"])
+@pytest.mark.parametrize("field", ["activity", "candidate", "time"])
+def test_damaged_preparation_targets_and_clocks_cannot_replace_a_good_backup(app, snapshot, field):
+    app.state.agents.tools = RouteMaps()
+    with TestClient(app) as client:
+        item = task(activityId="b", reminder={"enabled": True, "amount": 1, "unit": "days", "time": " 09:00"})
+        saved = stage(client, document(client), [item]).raise_for_status().json()
+        assert saved["data"]["draftPreparations"][0]["reminder"]["time"] == "09:00"
+        if field == "candidate":
+            saved = post(client, saved, "candidates/park", activity_id="b").raise_for_status().json()
+        if snapshot != "draft":
+            saved = post(client, saved, "apply").raise_for_status().json()
+        if snapshot == "previous":
+            saved = post(client, saved, "restore").raise_for_status().json()
+
+        store = app.state.store
+        filename = f"{saved['id']}.json"
+        path, backup = store.conversations / filename, store.backups / filename
+        healthy = path.read_bytes()
+        damaged = json.loads(healthy)
+        data = damaged["data"]["previousTrip"] if snapshot == "previous" else damaged["data"]
+        if field == "time":
+            data["draftPreparations" if snapshot == "draft" else "preparations"][0]["reminder"]["time"] = " 09:00"
+        elif field == "candidate":
+            data["draftCandidates" if snapshot == "draft" else "candidates"][0]["id"] = "b\t"
+        else:
+            data["draft" if snapshot == "draft" else "days"][0]["activities"][1]["id"] = "\u3000b"
+        raw = json.dumps(damaged).encode()
+        backup.write_bytes(healthy)
+        path.write_bytes(raw)
+        assert client.get(f"/api/conversations/{saved['id']}", headers=AUTH).status_code == 503
+        assert save(client, saved, saved["data"]).status_code == 503
+        assert path.read_bytes() == raw and backup.read_bytes() == healthy
+        option, = client.get("/api/conversations/recovery", headers=AUTH).json()
+        restored = client.post(f"/api/conversations/{saved['id']}/recover", headers=AUTH, json={"token": option["token"]})
+        assert restored.raise_for_status().json()["data"] == saved["data"]
+        assert next((store.root / "recovered-originals").glob("*.json")).read_bytes() == raw
+        path.write_bytes(b"{")
+        backup.write_bytes(raw)
+        option, = client.get("/api/conversations/recovery", headers=AUTH).json()
+        assert option["token"] is None
+
+
 def test_normalized_draft_can_be_retried_but_cannot_rewrite_its_history(app):
     with TestClient(app) as client:
         old = document(client, draft=False)
