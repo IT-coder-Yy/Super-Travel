@@ -33,14 +33,15 @@ export function useKeyboardViewport() {
       const occlusion = layoutHeight - visibleHeight
       // 失焦和回升的先后顺序不固定。收回至少四分之三的遮挡后，允许浏览器栏仍占部分高度。
       const restored = !editing && occlusion <= maxOcclusion / 4
-      if (viewport.scale !== 1 || occlusion <= 1 || restored) {
+      // 提醒可以先恢复。只要视觉视口仍小于窗口，就继续按可见高度布局。
+      if (viewport.scale !== 1 || occlusion <= 1 || (restored && window.innerHeight - visibleHeight <= 1)) {
         if (beforeInput && viewport.scale === 1) beforeInput.height = window.innerHeight
         if (!root.dataset.keyboard) return
         reset()
       } else {
         if (!editing && !root.dataset.keyboard) return
         maxOcclusion = Math.max(maxOcclusion, occlusion)
-        root.dataset.keyboard = 'open'
+        root.dataset.keyboard = restored ? 'restored' : 'open'
         root.style.setProperty('--keyboard-top', viewport.offsetTop + 'px')
         root.style.setProperty('--keyboard-height', visibleHeight + 'px')
       }
