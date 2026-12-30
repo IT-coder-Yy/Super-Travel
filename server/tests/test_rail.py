@@ -378,6 +378,22 @@ def test_transfer_requires_the_same_station_and_sufficient_time(app, railway):
         assert select(client, doc, options)["data"]["draftTrip"]["rail"]["outbound"] == legs
 
 
+def test_missing_transfer_departure_only_matters_at_a_possible_connecting_station(app, railway):
+    rows, _ = railway
+    rows[("NJH", "SHH")] = [row(destination="AOH")]
+    rows[("SHH", "HZH")] = [row("G112", start="", origin="SHH")]
+    rows[("HZH", "SHH")] = []
+    with TestClient(app) as client:
+        doc = document(client)
+        assert lookup(client, doc, via="上海")["outbound"] == {"status": "no_connection", "options": []}
+        rows[("SHH", "HZH")].append(row("G113", "08:00", "09:30", origin="AOH", seats="无"))
+        assert lookup(client, doc, via="上海")["outbound"] == {"status": "sold_out", "options": []}
+        for arrival, departure in (("AOH", "AOH"), ("AOH", "ZZZ"), ("ZZZ", "SHH")):
+            rows[("NJH", "SHH")] = [row(destination=arrival)]
+            rows[("SHH", "HZH")] = [row("G112", start="", origin=departure)]
+            assert lookup(client, doc, via="上海")["outbound"] == {"status": "unverified", "options": []}
+
+
 @pytest.mark.parametrize("origin,seats,status", [("AOH", "无", "sold_out"), ("AOH", "待核实", "unverified"),
                                                 ("ZZZ", "有", "unverified")])
 def test_only_connecting_trains_count_towards_transfer_availability(app, railway, origin, seats, status):
