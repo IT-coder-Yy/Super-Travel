@@ -154,7 +154,7 @@ def _visitor_tickets(name, parts, current, mentions_venue):
             action = _TICKET_ACTION.search(prefix)
             before = prefix[:action.start()].rstrip() if action else prefix
             negated = _NEGATED.search(before)
-            if action and action[0] == "按" and re.match(r"(?:免预约)?(?:可以|行)吗", part[match.end():]):
+            if prefix.endswith("按") and ticket.endswith("散客") and re.match(r"(?:免预约)?(?:可以|行)吗", part[match.end():]):
                 continue
             if action and action["change"]:
                 if negated or re.search(r"(?:能否|是否|可否|可以|能|怎么|如何)$", before):
