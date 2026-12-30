@@ -172,24 +172,26 @@ class _Arrival:
 
 def _read_train(row, query, arrivals=()):
     fields = row.split("|")
-    if len(fields) < 9 or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", fields[8]):
-        return "unverified", None
     stations = query.stations
-    origin, destination = stations.get(fields[6]), stations.get(fields[7])
+    origin = stations.get(fields[6]) if len(fields) > 6 else None
+    destination = stations.get(fields[7]) if len(fields) > 7 else None
     if destination and not _matches(query.destination, fields[7], stations):
         return "empty", None
     if origin and not _matches(query.origin, fields[6], stations):
         return ("no_connection" if arrivals else "empty"), None
-    depart = datetime.fromisoformat(f"{query.when} {fields[8]}")
-    if depart <= query.now:
-        return "past", None
-    if fields[8] < query.after:
-        return "filtered", None
-    reachable = {status for status, first in arrivals if _fits_transfer_window(first, fields[3], depart)
-                 and (not origin or first.toStation in (None, origin[0]))}
+    depart = None
+    if len(fields) >= 9 and re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", fields[8]):
+        depart = datetime.fromisoformat(f"{query.when} {fields[8]}")
+        if depart <= query.now:
+            return "past", None
+        if fields[8] < query.after:
+            return "filtered", None
+    # A missing time cannot make two different transfer stations connect.
+    reachable = {status for status, first in arrivals if (not origin or first.toStation in (None, origin[0]))
+                 and (depart is None or _fits_transfer_window(first, fields[3], depart))}
     if arrivals and not reachable:
         return "no_connection", None
-    if len(fields) < 11:
+    if depart is None or len(fields) < 11:
         return "unverified", None
     duration = re.fullmatch(r"([0-9]{1,3}):([0-5][0-9])", fields[10])
     if not duration:
