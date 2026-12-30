@@ -53,12 +53,14 @@ export function useKeyboardViewport() {
       }
       if (!frame) frame = requestAnimationFrame(update)
     }
+    window.addEventListener('resize', schedule)
     viewport.addEventListener('resize', schedule)
     viewport.addEventListener('scroll', schedule)
     document.addEventListener('focusin', schedule)
     document.addEventListener('focusout', schedule)
     return () => {
       cancelAnimationFrame(frame)
+      window.removeEventListener('resize', schedule)
       viewport.removeEventListener('resize', schedule)
       viewport.removeEventListener('scroll', schedule)
       document.removeEventListener('focusin', schedule)
