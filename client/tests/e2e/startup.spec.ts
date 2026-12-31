@@ -18,8 +18,9 @@ test('开场三秒后开放真实工作区，遮罩期间键盘不会进入底�
 
 test('开场末帧先结束、计时回调晚到时仍把焦点交给首页', async ({ page }) => {
   await page.addInitScript(() => {
-    const schedule = window.setTimeout.bind(window)
-    window.setTimeout = (handler, delay, ...args) => {
+    const browser: Window = window
+    const schedule = browser.setTimeout.bind(browser)
+    browser.setTimeout = (handler, delay, ...args) => {
       const overlay = document.querySelector('.startup-intro')
       if (delay !== 3000 || typeof handler !== 'function' || !overlay) return schedule(handler, delay, ...args)
       // 在末帧移除遮罩后，投递已排队的兜底回调。
