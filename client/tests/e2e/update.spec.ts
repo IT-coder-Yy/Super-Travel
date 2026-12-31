@@ -276,3 +276,193 @@ test('分别提示更新配置、启动和安装失败', async ({ page, localApp
   await install.click();
   await expect(dialog.getByRole('alert')).toContainText('更新安装失败');
 });
+
+async function progress(page: Page, attempt: string, source: 'mirror' | 'backup' | 'fallback', percent: number) {
+  await page.evaluate(payload => {
+    const desktop = window as typeof window & { reportUpdate: (event: { payload: unknown }) => void };
+    desktop.reportUpdate({ payload });
+  }, { attempt, phase: 'downloading', source, percent });
+}
+
+const staged = { configured: true, version: '1.10.0', prepared: true };
+const withBackup = { configured: true, version: staged.version, mirror: true, backupMirror: true };
+
+test('备用镜像下载成功后按实际来源提示，不误报为官方源', async ({ page, localApp }) => {
+  const done = Promise.withResolvers<void>();
+  let attempt = '';
+  const dialog = await openSettings(page, localApp, async (command, id) => {
+    if (command === 'check_update') return withBackup;
+    if (command === 'prepare_update') {
+      attempt = id!;
+      await done.promise;
+      return staged;
+    }
+  });
+  await expect(dialog.getByText(/依次尝试备用镜像和官方源/)).toBeVisible();
+  await dialog.getByRole('button', { name: '仅下载，稍后重启' }).click();
+  try {
+    await expect.poll(() => attempt).toBeTruthy();
+    await progress(page, attempt, 'mirror', 30);
+    await progress(page, attempt, 'backup', 4);
+    await expect(dialog.getByText(/已切换到备用镜像/)).toBeInViewport();
+    await expect(dialog.getByRole('button', { name: '下载中 4%' })).toBeVisible();
+  } finally { done.resolve(); }
+  await expect(dialog.getByRole('status').filter({ hasText: '已从备用镜像下载完成并通过校验' })).toBeVisible();
+  await expect(dialog.getByText(/已切换到官方源/)).toHaveCount(0);
+});
+
+test('显示镜像和回源，暂存不重启，下次启动确认并且保存成功才安装', async ({ page, localApp }) => {
+  const done = Promise.withResolvers<void>();
+  let attempt = '';
+  let saved = false;
+  let installation: [string | undefined, boolean | undefined] | undefined;
+  const dialog = await openSettings(page, localApp, async (command, id, version, prepared) => {
+    if (command === 'check_update') return saved ? staged : withBackup;
+    if (command === 'prepare_update') {
+      attempt = id!;
+      await done.promise;
+      saved = true;
+      return staged;
+    }
+    if (command === 'install_update') {
+      installation = [version, prepared];
+      throw 'UPDATE_CACHE_INVALID';
+    }
+  });
+  await expect(dialog.getByText(/优先从镜像下载/)).toBeVisible();
+  const start = dialog.getByRole('button', { name: '仅下载，稍后重启' });
+  await start.click();
+  try {
+    await expect.poll(() => attempt).toBeTruthy();
+    await progress(page, attempt, 'mirror', 20);
+    await expect(dialog.getByText('正在从镜像下载')).toBeInViewport();
+    await progress(page, 'old', 'fallback', 99);
+    await expect(dialog.getByRole('button', { name: '下载中 20%' })).toBeVisible();
+    await progress(page, attempt, 'backup', 15);
+    await expect(dialog.getByText(/已切换到备用镜像/)).toBeInViewport();
+    await progress(page, attempt, 'fallback', 8);
+    await expect(dialog.getByText(/已切换到官方源/)).toBeInViewport();
+    await expect(dialog.getByRole('button', { name: '下载中 8%' })).toBeVisible();
+  } finally { done.resolve(); }
+  const restart = dialog.getByRole('button', { name: '保存并重启更新' });
+  await expect(restart).toBeEnabled();
+  await expect(dialog.getByRole('status').filter({ hasText: '已切换到官方源，下载完成并通过校验' })).toBeVisible();
+  expect(installation).toBeUndefined();
+  await dialog.getByRole('button', { name: '关闭窗口' }).click();
+  await page.reload();
+  await page.getByRole('button', { name: '设置与更新', exact: true }).click();
+  await expect(dialog.getByText('已暂存更新 v1.10.0')).toBeVisible();
+  await expect(dialog.getByText(/尚未确认是否为最新版本/)).toBeVisible();
+  const writes = /\/api\/conversations(?:\/[^/]+)?$/;
+  await page.route(writes, route =>
+    ['POST', 'PUT'].includes(route.request().method()) ? route.fulfill({ status: 503 }) : route.fallback());
+  await restart.click();
+  await expect(dialog.getByRole('alert')).toContainText('当前内容未能保存');
+  expect(installation).toBeUndefined();
+  await page.unroute(writes);
+  await restart.click();
+  await expect(dialog.getByRole('alert')).toContainText('暂存的更新包已丢失、损坏或发生变化');
+  expect(installation).toEqual(['1.10.0', true]);
+  await expect(restart).toHaveCount(0);
+  await expect(dialog.getByText('已暂存更新 v1.10.0')).toHaveCount(0);
+  await dialog.getByRole('button', { name: '移除暂存包' }).click();
+  await expect(dialog.getByRole('button', { name: '检查更新' })).toBeEnabled();
+  await expect(restart).toHaveCount(0);
+});
+
+test('离线导入允许取消，拒绝错误包和缺签名，成功只暂存，未保存设置阻止重启', async ({ page, localApp }) => {
+  let count = 0;
+  const commands: string[] = [];
+  const dialog = await openSettings(page, localApp, command => {
+    commands.push(command);
+    if (command === 'check_update') throw 'offline';
+    if (command === 'import_update') {
+      count++;
+      if (count === 1) return null;
+      if (count === 2) throw 'UPDATE_WRONG_PACKAGE';
+      if (count === 3) throw 'UPDATE_SIGNATURE_MISSING';
+      if (count === 4) throw 'UPDATE_CACHE_WRITE';
+      return staged;
+    }
+  });
+  const select = dialog.getByRole('button', { name: '导入签名包' });
+  await select.click();
+  await expect(select).toBeEnabled();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  for (const message of ['当前应用、系统或处理器不匹配', '.sig 签名文件', '磁盘空间']) {
+    await select.click();
+    await expect(dialog.getByRole('alert')).toContainText(message);
+  }
+  await select.click();
+  const restart = dialog.getByRole('button', { name: '保存并重启更新' });
+  await expect(restart).toBeEnabled();
+  await expect(dialog.getByText(/当前已是最新版本/)).toHaveCount(0);
+  const model = dialog.getByLabel('模型名称', { exact: true });
+  await model.fill('pending');
+  await expect(restart).toBeDisabled();
+  await model.fill('');
+  await expect(restart).toBeEnabled();
+  const tools = dialog.getByLabel('工具服务地址', { exact: true });
+  const previous = await tools.inputValue();
+  await tools.fill('https://example.invalid/tools');
+  await expect(restart).toBeDisabled();
+  await tools.fill(previous);
+  await expect(restart).toBeEnabled();
+  await dialog.getByRole('button', { name: '关闭窗口' }).click();
+  await page.getByLabel('旅行对话输入').fill('尚未发送的输入');
+  await page.getByRole('button', { name: '设置与更新', exact: true }).click();
+  await expect(restart).toBeDisabled();
+  await expect(dialog.getByText(/未发送的消息/)).toBeVisible();
+  expect(commands).toEqual(['check_update', ...Array(5).fill('import_update')]);
+});
+
+test('启动时发现暂存包损坏，窄屏提示重新获取，不误报最新版本', async ({ page, localApp }) => {
+  let checks = 0;
+  const dialog = await openSettings(page, localApp, command => {
+    if (command === 'check_update') return ++checks === 1
+      ? { configured: true, invalid: true }
+      : { configured: true, version: staged.version, mirror: true };
+  });
+  const error = dialog.getByText(/暂存包未通过复核/);
+  await expect(error).toBeVisible();
+  await expect(dialog.getByText(/当前已是最新版本/)).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '保存并重启更新' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: '检查更新' }).click();
+  const prepare = dialog.getByRole('button', { name: '仅下载，稍后重启' });
+  await expect(prepare).toBeEnabled();
+  await expect(error).toHaveCount(0);
+  for (const width of [360, 390, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    await prepare.scrollIntoViewIfNeeded();
+    await expect(prepare).toBeInViewport({ ratio: 1 });
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  }
+});
+
+test('仅下载允许取消或重试，磁盘写入失败不能显示已暂存', async ({ page, localApp }) => {
+  const cancel = Promise.withResolvers<void>();
+  let active: string | undefined;
+  let calls = 0;
+  const dialog = await openSettings(page, localApp, async (command, attempt) => {
+    if (command === 'check_update') return { configured: true, version: staged.version };
+    if (command === 'prepare_update') {
+      active = attempt;
+      calls++;
+      if (calls === 1) await cancel.promise;
+      if (calls === 2) throw 'UPDATE_CACHE_WRITE';
+      return staged;
+    }
+    if (command === 'cancel_update' && active && active === attempt) cancel.reject('UPDATE_CANCELLED');
+    if (command === 'install_update') throw 'Unexpected installation';
+  });
+  const start = dialog.getByRole('button', { name: '仅下载，稍后重启' });
+  await start.click();
+  await expect.poll(() => active).toBeTruthy();
+  await dialog.getByRole('button', { name: '取消下载' }).click();
+  await expect(dialog.getByText('下载已取消。')).toBeVisible();
+  await start.click();
+  await expect(dialog.getByRole('alert')).toContainText('磁盘空间');
+  await expect(dialog.getByText('已暂存更新 v1.10.0')).toHaveCount(0);
+  await start.click();
+  await expect(dialog.getByText('已暂存更新 v1.10.0')).toBeVisible();
+});
