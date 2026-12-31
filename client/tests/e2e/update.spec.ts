@@ -1,23 +1,27 @@
 import type { Page } from '@playwright/test';
 import { test, expect, type LocalApp } from '../fixtures/local-app';
 
-async function openSettings(page: Page, { connection }: LocalApp, onUpdate: (command: string, attempt?: string) => unknown) {
+type OnUpdate = (command: string, attempt?: string, version?: string, prepared?: boolean) => unknown;
+async function openSettings(page: Page, { connection }: LocalApp, onUpdate: OnUpdate) {
   await page.exposeFunction('invokeUpdate', onUpdate);
   await page.addInitScript(connection => {
-    const desktop = window as typeof window & { invokeUpdate(command: string, attempt?: string): Promise<unknown> };
+    const desktop = window as typeof window & { invokeUpdate: OnUpdate };
     Object.assign(window, {
       isTauri: true,
       __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label: 'main' } },
         transformCallback: (fn: unknown) => fn,
-        async invoke(command: string, args?: { event?: string; attempt?: string }) {
+        async invoke(command: string, args?: { event?: string; handler?: unknown; attempt?: string; version?: string; prepared?: boolean }) {
           if (command === 'backend_connection') return connection;
           if (command === 'app_version') return '0.1.0';
           if (command === 'get_model_settings') return { baseUrl: '', model: '', storageAvailable: true, hasKey: false };
-          if (command === 'plugin:event|listen' && args?.event === 'supertravel-update') return desktop.invokeUpdate('listen');
+          if (command === 'plugin:event|listen' && args?.event === 'supertravel-update') {
+            Object.assign(window, { reportUpdate: args.handler });
+            return desktop.invokeUpdate('listen');
+          }
           if (command.endsWith('_update')) {
-            const result = desktop.invokeUpdate(command, args?.attempt);
+            const result = desktop.invokeUpdate(command, args?.attempt, args?.version, args?.prepared);
             if (command === 'cancel_update') Object.assign(window, { cancelResult: result });
             return result;
           }
@@ -93,6 +97,36 @@ for (const reopenFirst of [false, true]) test(`关闭设置后，${reopenFirst ?
   await expect(page.locator('.toast--error')).toHaveCount(0);
   await dialog.getByRole('button', { name: '检查更新' }).click();
   await expect(dialog.getByRole('alert')).toContainText('请检查网络连接后重试');
+});
+
+test('保存后复核其他会话，后台生成或无法确认都只能暂存，安装前再次复核', async ({ page, localApp }) => {
+  const calls: string[] = [];
+  const dialog = await openSettings(page, localApp, command => {
+    calls.push(command);
+    if (command === 'check_update') return { configured: true, version: '0.2.0' };
+    if (command === 'prepare_update') return { configured: true, version: '0.2.0', prepared: true };
+    if (command === 'install_update') throw 'UPDATE_AGENT_ACTIVE';
+  });
+  const readiness = '**/api/updates/readiness';
+  await page.route(readiness, route => route.fulfill({ json: { ready: false } }));
+  await dialog.getByRole('button', { name: '保存并更新' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('还有会话正在生成行程');
+  await dialog.getByRole('button', { name: '仅下载，稍后重启' }).click();
+  await expect(dialog.getByText('已暂存更新 v0.2.0')).toBeVisible();
+  const install = dialog.getByRole('button', { name: '保存并重启更新' });
+  await page.route(readiness, route => route.fulfill({ status: 404 }));
+  await install.click();
+  await expect(dialog.getByRole('alert')).toContainText('无法确认本地任务状态');
+  await page.route(readiness, route => route.fulfill({ json: { ready: 'true' } }));
+  await install.click();
+  await expect(install).toBeEnabled();
+  await expect(dialog.getByRole('alert')).toContainText('无法确认本地任务状态');
+  expect(calls).not.toContain('install_update');
+  await page.unroute(readiness);
+  await install.click();
+  await expect(dialog.getByRole('alert')).toContainText('还有会话正在生成行程');
+  expect(calls.filter(command => command === 'install_update')).toHaveLength(1);
+  await expect(dialog.getByText('已暂存更新 v0.2.0')).toBeVisible();
 });
 
 test('保存行程失败时在更新区域说明原因，不启动下载', async ({ page, localApp }) => {
