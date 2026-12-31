@@ -18,6 +18,11 @@ fn main() {
         // tauri-build links its Common Controls v6 manifest to binaries, not examples.
         let resource =
             std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("resource.lib");
+        // Library tests using the mock Tauri runtime also need Common Controls v6.
+        println!(
+            "cargo:rustc-link-search=native={}",
+            resource.parent().unwrap().display()
+        );
         println!("cargo:rustc-link-arg-examples={}", resource.display());
     }
 }

@@ -3980,12 +3980,16 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 name = "supertravel-desktop"
 version = "0.1.6"
 dependencies = [
+ "base64 0.22.1",
+ "flate2",
  "gtk",
  "keyring",
+ "minisign-verify",
  "reqwest",
  "rustls",
  "serde",
  "serde_json",
+ "tar",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
