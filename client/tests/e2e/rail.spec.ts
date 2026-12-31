@@ -38,6 +38,8 @@ async function search(page: Page, origin = '南京') {
 test('旧版 WebView 没有 AbortSignal.any 也能发起查询并显示车次', async ({ page, localApp }) => {
   await page.addInitScript(() => Object.defineProperty(AbortSignal, 'any', { value: undefined }))
   await open(page, localApp)
+  await page.getByRole('button', { name: '复制出处', exact: true }).press('Shift+Tab')
+  await expect(page.getByRole('link', { name: '12306 官网' })).toBeFocused()
   await search(page)
   await expect(page.getByRole('radio', { name: /G101/ })).toBeVisible()
   await expect(page.locator('.rail-editor [role=alert]')).toHaveCount(0)
