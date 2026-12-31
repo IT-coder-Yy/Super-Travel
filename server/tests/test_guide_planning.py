@@ -426,6 +426,19 @@ def test_fixed_visit_cannot_be_silently_moved_for_admission(catalog):
 
 @pytest.mark.parametrize("city,name,departure,time,request_text,reason", [
     ("杭州", "雷峰塔", "2027-01-08", "10:00", "只去免预约景点", ""),
+    ("杭州", "岳王庙", "2027-01-08", "10:00", "只去免预约景点，参观岳王庙", "免预约"),
+    ("杭州", "岳王庙", "2027-01-08", "10:00", "只去免预约景点，岳王庙用杭州公园年卡", "免预约"),
+    ("杭州", "岳王庙", "2027-01-08", "10:00", "只去免预约景点，岳王庙用杭州文旅66潮玩卡PLUS", ""),
+    ("杭州", "岳王庙", "2027-01-08", "10:00", "只去免预约景点，我持有杭州文旅66潮玩卡PLUS，去岳王庙", ""),
+    ("杭州", "岳王庙", "2027-01-08", "10:00", "只去免预约景点，岳王庙不用杭州文旅66潮玩卡PLUS", "免预约"),
+    ("杭州", "岳王庙", "2027-01-08", "10:00", "只去免预约景点，我没有杭州文旅66潮玩卡PLUS去岳王庙", "免预约"),
+    ("杭州", "岳王庙", "2027-01-08", "10:00", "只去免预约景点，我不持有杭州文旅66潮玩卡PLUS去岳王庙", "免预约"),
+    ("杭州", "岳王庙", "2027-01-08", "10:00", "只去免预约景点，岳王庙杭州文旅66潮玩卡PLUS已经过期", "免预约"),
+    ("杭州", "岳王庙", "2027-01-08", "10:00", "只去免预约景点，岳王庙的杭州文旅66潮玩卡PLUS权益已用完", "免预约"),
+    ("杭州", "岳王庙", "2027-01-08", "10:00", "只去免预约景点，岳王庙用杭州文旅66潮玩卡PLUS可以吗", "免预约"),
+    ("杭州", "岳王庙", "2027-01-08", "10:00", "只去免预约景点，我用杭州文旅66潮玩卡PLUS去雷峰塔，再去岳王庙", "免预约"),
+    ("成都", "青城山前山", "2027-01-08", "10:00", "只去免预约景点，普通散客参观青城山前山", "免预约"),
+    ("成都", "都江堰景区", "2027-01-08", "10:00", "只去免预约景点，普通散客参观都江堰景区", "免预约"),
     ("杭州", "浙江自然博物院杭州馆", "2027-01-09", "10:00", "只去免预约景点", "免预约"),
     ("杭州", "浙江省博物馆之江馆区", "2027-01-08", "16:30", "参观浙博之江馆区", "16:30"),
     ("杭州", "浙博孤山馆区", None, "10:00", "只去免预约景点，团队参观浙江省博物馆孤山馆区", "免预约"),
@@ -482,7 +495,7 @@ def test_fixed_visit_cannot_be_silently_moved_for_admission(catalog):
     ("敦煌", "莫高窟", "2027-02-10", "16:30", "去莫高窟", "15:10"),
 ])
 def test_shipped_guide_constraints_at_submission(monkeypatch, city, name, departure, time, request_text, reason):
-    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 28))
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 31))
     days = existing_trip()["days"][:1]
     stop = days[0]["activities"][0]
     stop["title"] = stop["place"]["name"] = name
@@ -495,6 +508,18 @@ def test_shipped_guide_constraints_at_submission(monkeypatch, city, name, depart
     else:
         guides.check(days, request_text, None)
         assert (stop["id"] in guides.references) == (name != "金沙遗址博物馆")
+
+
+def test_expired_pass_does_not_carry_over_to_the_next_revision(monkeypatch):
+    monkeypatch.setattr(booking_guides, "_today", lambda: date(2026, 12, 31))
+    days = existing_trip()["days"][:1]
+    stop = days[0]["activities"][0]
+    stop["title"] = stop["place"]["name"] = "岳王庙"
+    query = {"name": "岳王庙", "place_id": stop["place"]["id"], "ticket": "杭州文旅66潮玩卡PLUS"}
+    guides = GuideSession("杭州", "2027-01-08", saved={stop["id"]: query})
+    guides.check(days, "这次杭州文旅66潮玩卡PLUS已过期，仍去岳王庙", days)
+    assert guides.references[stop["id"]]["id"] == "hz-yuewang"
+    assert "ticket" not in guides.references[stop["id"]]["query"]
 
 
 def test_group_ticket_stays_with_its_venue_and_day(monkeypatch):

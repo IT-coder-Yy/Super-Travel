@@ -168,7 +168,7 @@ def test_only_bounded_lookup_fields_are_accepted(tmp_path):
 
 @pytest.fixture
 def reviewed_catalog(monkeypatch):
-    monkeypatch.setattr(guides, "_today", lambda: date(2026, 12, 28))
+    monkeypatch.setattr(guides, "_today", lambda: date(2026, 12, 31))
 
 
 def test_shipped_catalog_is_readable_and_distinguishes_panda_sites(reviewed_catalog):
@@ -215,6 +215,47 @@ def test_hangzhou_guide_keeps_conditional_rules_separate_from_walk_ins(reviewed_
     )["results"]
     assert canal["requirement"] == yue["requirement"] == "待核实"
     assert xixi["requirement"] == tower["requirement"] == "无需预约"
+
+
+def test_day_pass_exemption_is_not_a_regular_or_annual_ticket(reviewed_catalog):
+    place = {"name": "岳王庙", "visit_date": "2027-01-08"}
+    pass_name = "杭州文旅66潮玩卡PLUS"
+    plain, regular, annual, card, before = lookup(
+        place, dict(place, ticket="普通散客"), dict(place, ticket="杭州公园年卡"),
+        dict(place, ticket=pass_name), dict(place, ticket=pass_name, visit_date="2026-12-22"),
+    )["results"]
+    assert plain["options"] == {"ticket": [pass_name]}
+    assert plain["requirement"] == regular["requirement"] == annual["requirement"] == "待核实"
+    assert card["requirement"] == "无需预约" and card["ticket"] == pass_name
+    assert plain["source_url"] != card["source_url"]
+    assert "7 天" in card["admission"] and "1 次" in card["admission"] and "首道门票" in card["scope"]
+    assert before["status"] == "out_of_range" and "source_url" not in before
+
+
+@pytest.mark.parametrize("name,branch,deadline", [
+    ("中国茶叶博物馆", "龙井馆区", date(2027, 1, 28)),
+    ("中国茶叶博物馆", "双峰馆区", date(2027, 1, 28)),
+    ("京杭大运河博物馆", None, date(2027, 1, 28)),
+    ("杭州博物馆", None, date(2027, 1, 28)),
+    ("岳王庙", None, date(2027, 1, 28)),
+    ("西溪国家湿地公园", None, date(2027, 3, 31)),
+    ("雷峰塔", None, date(2027, 3, 31)),
+])
+def test_review_boundary_preserves_ticket_and_venue(monkeypatch, name, branch, deadline):
+    visit = {"name": name, "ticket": "普通散客", "visit_date": "2027-04-04"}
+    if branch:
+        visit["branch"] = branch
+    monkeypatch.setattr(guides, "_today", lambda: deadline)
+    row, = lookup(visit)["results"]
+    assert row["status"] == "matched" and row["review_by"] == str(deadline)
+    assert row["requirement"] == ("无需预约" if deadline.month == 3 else "待核实")
+    if branch:
+        assert row["branch"] == branch and "周末" in row["scope"] and "调休" in row["scope"]
+    assert "release_time" not in row and "release_days" not in row
+    monkeypatch.setattr(guides, "_today", lambda: date.fromordinal(deadline.toordinal() + 1))
+    expired, = lookup(visit)["results"]
+    assert expired["status"] == "expired" and expired["requirement"] == "待核实"
+    assert "source_url" not in expired and "channel" not in expired and "options" not in expired
 
 
 def test_hangzhou_exhibition_exemption_is_limited_to_its_ticket_and_dates(reviewed_catalog):
