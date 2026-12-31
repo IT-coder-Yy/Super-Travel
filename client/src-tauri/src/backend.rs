@@ -152,6 +152,14 @@ impl Backend {
         let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         let version = app.package_info().version.to_string();
         let mut command = backend_command()?;
+        for name in [
+            "JUHE_FLIGHT_API_KEY",
+            "JISU_BUS_API_KEY",
+            "STA_INTERCITY_URL",
+            "STA_INTERCITY_TOKEN",
+        ] {
+            command.env_remove(name);
+        }
         #[cfg(not(debug_assertions))]
         command.env("STA_SHARED_TOOLS_URL", env!("STA_SHARED_TOOLS_URL"));
         command

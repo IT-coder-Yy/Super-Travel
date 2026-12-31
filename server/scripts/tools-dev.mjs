@@ -5,7 +5,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const keyNames = ['AMAP_MAPS_API_KEY', 'BAIDU_MAP_API_KEY', 'TAVILY_API_KEY', 'SERPER_API_KEY'];
+const intercityKeys = ['JUHE_FLIGHT_API_KEY', 'JISU_BUS_API_KEY', 'STA_INTERCITY_URL', 'STA_INTERCITY_TOKEN'];
+const keyNames = ['AMAP_MAPS_API_KEY', 'BAIDU_MAP_API_KEY', 'TAVILY_API_KEY', 'SERPER_API_KEY', ...intercityKeys];
+
+// Transport providers are only called by the self-hosted tool service.
+export function withoutIntercitySecrets(env) {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !intercityKeys.includes(key.toUpperCase())));
+}
 
 export function toolEnvironment(env, file = {}) {
   const result = { ...env };
@@ -24,7 +30,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const file = process.env.STA_DEV_ENV_FILE ? parseEnv(readFileSync(process.env.STA_DEV_ENV_FILE, 'utf8')) : {};
     const env = toolEnvironment(process.env, file);
-    if (!keyNames.some(name => env[name])) throw new Error('请通过 STA_DEV_ENV_FILE 或环境变量配置工具服务密钥。');
+    if (!keyNames.some(name => env[name].trim())) throw new Error('请通过 STA_DEV_ENV_FILE 或环境变量配置工具服务密钥。');
     const port = toolPort(process.env.STA_TOOLS_PORT);
     const venv = resolve(root, 'server/.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
     const child = spawn(process.env.STA_PYTHON || (existsSync(venv) ? venv : 'python'), [

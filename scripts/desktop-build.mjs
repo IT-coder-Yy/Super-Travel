@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configureUpdater } from '../client/scripts/configure-updater.mjs';
 import { sharedToolsUrl } from '../client/scripts/configure-tools.mjs';
+import { withoutIntercitySecrets } from '../server/scripts/tools-dev.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(root);
@@ -16,7 +17,7 @@ const targetIndex = args.indexOf('--target');
 const targetArgs = targetIndex >= 0 ? ['--target', args[targetIndex + 1]] : [];
 
 function run(command, params, cwd = root) {
-  const result = spawnSync(command, params, { cwd, stdio: 'inherit', env: process.env });
+  const result = spawnSync(command, params, { cwd, stdio: 'inherit', env: withoutIntercitySecrets(process.env) });
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status || 1);
 }

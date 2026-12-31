@@ -6,11 +6,13 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { parseEnv } from 'node:util';
 import { readFileSync } from 'node:fs';
+import { withoutIntercitySecrets } from '../server/scripts/tools-dev.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const localPython = resolve(root, 'server', '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
 const python = process.env.STA_PYTHON || (existsSync(localPython) ? localPython : 'python');
-const assets = spawnSync(python, [resolve(root, 'server/scripts/prepare-pdf-assets.py')], { cwd: root, stdio: 'inherit', windowsHide: true });
+const clientEnv = withoutIntercitySecrets(process.env);
+const assets = spawnSync(python, [resolve(root, 'server/scripts/prepare-pdf-assets.py')], { cwd: root, env: clientEnv, stdio: 'inherit', windowsHide: true });
 if (assets.error || assets.status !== 0) console.warn('PDF 资源尚未准备完成；其他功能可继续使用。联网后运行资源准备脚本并重启开发服务，再重试 PDF 导出。');
 const dataDir = resolve(root, '.local', 'dev-data');
 mkdirSync(dataDir, { recursive: true });
@@ -21,7 +23,7 @@ const modelEnv = process.env.STA_DEV_ENV_FILE ? parseEnv(readFileSync(process.en
 const toolEnv = Object.fromEntries(['AMAP_MAPS_API_KEY', 'BAIDU_MAP_API_KEY', 'TAVILY_API_KEY', 'SERPER_API_KEY'].map(name => [name, modelEnv[name] || process.env[name] || '']));
 const backend = spawn(python, [resolve(root, 'server/src/main.py'), '--host', '127.0.0.1', '--port', '0', '--data-dir', dataDir], {
   cwd: root,
-  env: { ...process.env, ...toolEnv, STA_APP_VERSION: appVersion, STA_MODEL_API_KEY: modelEnv.SAGE_API_KEY || process.env.STA_MODEL_API_KEY || '', STA_MODEL_BASE_URL: modelEnv.SAGE_BASE_URL || process.env.STA_MODEL_BASE_URL || '', STA_MODEL_NAME: modelEnv.SAGE_MODEL_NAME || process.env.STA_MODEL_NAME || '', STA_BACKEND_TOKEN: token, PYTHONUNBUFFERED: '1' },
+  env: { ...clientEnv, ...toolEnv, STA_APP_VERSION: appVersion, STA_MODEL_API_KEY: modelEnv.SAGE_API_KEY || process.env.STA_MODEL_API_KEY || '', STA_MODEL_BASE_URL: modelEnv.SAGE_BASE_URL || process.env.STA_MODEL_BASE_URL || '', STA_MODEL_NAME: modelEnv.SAGE_MODEL_NAME || process.env.STA_MODEL_NAME || '', STA_BACKEND_TOKEN: token, PYTHONUNBUFFERED: '1' },
   stdio: ['pipe', 'pipe', 'pipe'],
   windowsHide: true,
 });
@@ -52,7 +54,7 @@ createInterface({ input: backend.stdout }).on('line', (line) => {
   clearTimeout(startupTimeout);
   web = spawn(process.execPath, [resolve(root, 'node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', '1420', '--strictPort'], {
     cwd: resolve(root, 'client'),
-    env: { ...process.env, VITE_API_BASE: `http://127.0.0.1:${ready.port}`, VITE_API_TOKEN: token, VITE_DATA_DIR: dataDir },
+    env: { ...clientEnv, VITE_API_BASE: `http://127.0.0.1:${ready.port}`, VITE_API_TOKEN: token, VITE_DATA_DIR: dataDir },
     stdio: 'inherit',
     windowsHide: true,
   });
