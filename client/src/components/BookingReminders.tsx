@@ -10,22 +10,33 @@ export const bookingLabels: Record<BookingReminder['state'], string> = {
   needs_visit: '待确认参观日期', off: '提醒已关闭', completed: '已完成', ended: '已结束',
 }
 
-export function watchReminderClock(refresh: () => void) {
+export function watchReminderClock(refresh: (signal: AbortSignal) => void) {
   let timer: number
-  function check() {
+  let active: AbortController | undefined
+  let paused = false
+  function stop() {
     window.clearTimeout(timer)
-    if (document.hidden) return
-    refresh()
+    active?.abort()
+  }
+  function check() {
+    stop()
+    if (paused || document.hidden) return
+    active = new AbortController()
+    refresh(active.signal)
     timer = window.setTimeout(check, 60_000 - Date.now() % 60_000)
   }
+  function hide() { paused = true; stop() }
+  function show() { paused = false; check() }
   check()
   window.addEventListener('focus', check)
-  window.addEventListener('pageshow', check)
+  window.addEventListener('pagehide', hide)
+  window.addEventListener('pageshow', show)
   document.addEventListener('visibilitychange', check)
   return () => {
-    window.clearTimeout(timer)
+    stop()
     window.removeEventListener('focus', check)
-    window.removeEventListener('pageshow', check)
+    window.removeEventListener('pagehide', hide)
+    window.removeEventListener('pageshow', show)
     document.removeEventListener('visibilitychange', check)
   }
 }
@@ -66,23 +77,18 @@ export function BookingReminders({ current, blocked, ticketId, onReturn, onSaved
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
-  useEffect(() => {
-    const controller = new AbortController()
-    async function refresh() {
-      if (document.hidden || writing.current) return
-      const request = ++generation.current
-      try {
-        const fresh = await readBookingReminders(id, controller.signal)
-        if (!controller.signal.aborted && request === generation.current) {
-          setSnapshot(old => old && old.revision > fresh.revision ? old : fresh); setReadError('')
-        }
-      } catch {
-        if (!controller.signal.aborted && request === generation.current) setReadError('暂时无法读取预约提醒。')
+  useEffect(() => watchReminderClock(async signal => {
+    if (writing.current) return
+    const request = ++generation.current
+    try {
+      const fresh = await readBookingReminders(id, signal)
+      if (!signal.aborted && request === generation.current) {
+        setSnapshot(old => old && old.revision > fresh.revision ? old : fresh); setReadError('')
       }
+    } catch {
+      if (!signal.aborted && request === generation.current) setReadError('暂时无法读取预约提醒。')
     }
-    const stop = watchReminderClock(refresh)
-    return () => { controller.abort(); stop() }
-  }, [id, revision, open, retry, ticketId])
+  }), [id, revision, open, retry, ticketId])
 
   useEffect(() => {
     if (busy || !returnToTicket.current || !list.current) return

@@ -1299,3 +1299,40 @@ homeTest('跨行程打开提醒时取消，等当前草稿保存完再回到原�
   await expect(page.locator('.trip-title')).toHaveText('正在修改的行程')
   expect((await read()).data.draft?.[0].activities[0].description).toBe('切换前的备注')
 })
+
+homeTest('页面离开时取消首页提醒，返回页面后才恢复刷新', async ({ page, localApp, seedHome }) => {
+  await seedHome(data => existingTicket(data, '2080-03-03'), '重新显示的行程')
+  await page.addInitScript(() => Object.defineProperty(AbortSignal.prototype, 'throwIfAborted', { value: undefined }))
+  await setClock(localApp, '2080-03-02T23:59:59Z')
+  await page.goto('/')
+  const ticket = page.locator('.home-bookings button').filter({ hasText: '重新显示的行程' })
+  await expect(ticket).toContainText('尚未到期')
+  const observed = await page.evaluate(async () => {
+    const original = window.fetch
+    const signals: AbortSignal[] = []
+    window.fetch = (url, init) => {
+      if (String(url).endsWith('/booking-reminders') && init?.signal) signals.push(init.signal)
+      return original(url, init)
+    }
+    try {
+      window.dispatchEvent(new Event('focus'))
+      await Promise.resolve()
+      const started = signals.length
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+      const stopped = signals[0]?.aborted
+      // 离开页面后，尚未投递的焦点和可见性事件不应再发起请求。
+      window.dispatchEvent(new Event('focus'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      // 再次离开时，本地服务地址尚未返回，也应阻止这次读取。
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+      await Promise.resolve()
+      return { started, stopped, extra: signals.length - started }
+    } finally { window.fetch = original }
+  })
+  expect(observed).toEqual({ started: 1, stopped: true, extra: 0 })
+  await setClock(localApp, '2080-03-03T00:00:00Z')
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+  await expect(ticket).toContainText('已到期 · 未读')
+  await expect(page.locator('.home-bookings [role=alert]')).toHaveCount(0)
+})

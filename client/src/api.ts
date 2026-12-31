@@ -17,6 +17,7 @@ async function request<T>(path: string, { signal, timeout = 15_000, ...init }: R
   const timer = setTimeout(() => controller.abort(new DOMException('请求超时。', 'TimeoutError')), timeout)
   try {
     const connection = await getBackendConnection()
+    if (controller.signal.aborted) throw controller.signal.reason ?? new DOMException('请求已取消。', 'AbortError')
     const response = await fetch(`${connection.baseUrl}/api${path}`, {
       ...init,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${connection.token}`, ...init.headers },
