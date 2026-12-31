@@ -56,7 +56,7 @@ export default function App() {
   const [panel, setPanel] = useState<Panel>(null)
   const [replay, setReplay] = useState<'waiting' | 'playing' | 'checking' | 'conflict' | 'closing' | null>(null)
   const replayButton = useRef<HTMLButtonElement>(null)
-  const returnScroll = useRef<number | null>(null)
+  const replayReturn = useRef<number | 'chat' | null>(null)
   const [profileState, setProfileState] = useState<ProfileState>('clean')
   const [profileClose, setProfileClose] = useState<((discard: boolean) => void) | null>(null)
   const profilePending = profileState !== 'clean'
@@ -227,7 +227,7 @@ export default function App() {
       notify('正在处理当前行程，请完成后再看示例。')
       return
     }
-    returnScroll.current = window.scrollY
+    replayReturn.current = window.scrollY
     setReplay(saving ? 'waiting' : 'playing')
   }
   useEffect(() => {
@@ -255,10 +255,14 @@ export default function App() {
     return () => controller.abort()
   }, [replay])
   useLayoutEffect(() => {
-    if (replay || returnScroll.current === null) return
-    replayButton.current?.focus({ preventScroll: true })
-    window.scrollTo(0, returnScroll.current)
-    returnScroll.current = null
+    if (replay || replayReturn.current === null) return
+    // 等两个示例弹窗都关闭后再回焦，避免预填内容还没显示就聚焦到旧输入框。
+    if (replayReturn.current === 'chat') chatInput.current?.focus()
+    else {
+      replayButton.current?.focus({ preventScroll: true })
+      window.scrollTo(0, replayReturn.current)
+    }
+    replayReturn.current = null
   }, [replay])
 
   function switchMap(toTrip: boolean) {
@@ -1078,9 +1082,8 @@ export default function App() {
       const updated = prefill ? null : await listConversations().catch(() => null)
       if (prefill) {
         heldInputs.current.set(document.id, { draft: { input: prefill.input }, fields: {} })
-        returnScroll.current = null
+        replayReturn.current = 'chat'
         setReplay(null)
-        requestAnimationFrame(() => chatInput.current?.focus())
       }
       if (tripView) switchMap(false)
       setView(undefined)
