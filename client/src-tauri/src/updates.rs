@@ -713,16 +713,125 @@ mod tests {
     }
 
     #[test]
+    fn only_the_configured_release_can_be_sent_to_a_mirror() {
+        let version = "1.10.0";
+        let host = "https://github.com/example/project/releases";
+        let endpoint = Url::parse(&format!("{host}/latest/download/latest.json")).unwrap();
+        let file = package::filename(version).unwrap();
+        let path = format!("{host}/download/v{version}/{file}");
+        let url = Url::parse(&path).unwrap();
+        assert!(validate_source(&endpoint, &url, version).is_ok());
+        for bad in [
+            path.replace("example/project", "other/project"),
+            path.replace("github.com", "other.invalid"),
+            path.replace("SuperTravel", "OtherApp"),
+            path.replace("/v1.10.0/", "/v2.0.0/"),
+            format!("{path}?token=private"),
+            format!("{path}#fragment"),
+        ] {
+            let bad_url = Url::parse(&bad).unwrap();
+            assert!(validate_source(&endpoint, &bad_url, version).is_err());
+        }
+        for bad in [
+            format!("{path}?secret=opaque"),
+            path.replace("https://", "https://user@"),
+            path.replace("github.com", "github.com:8443"),
+        ] {
+            assert_eq!(
+                mirror_urls(
+                    &Url::parse(&bad).unwrap(),
+                    "https://primary.invalid",
+                    "https://backup.invalid"
+                ),
+                [None, None]
+            );
+        }
+    }
+
+    #[test]
+    fn redirects_cannot_leave_the_origin_or_github_asset_cdn() {
+        let origin =
+            Url::parse("https://github.com/owner/repo/releases/download/v1/package").unwrap();
+        let cdn =
+            Url::parse("https://release-assets.githubusercontent.com/asset?temporary").unwrap();
+        let mirror = Url::parse("https://mirror.invalid/package").unwrap();
+        assert!(redirect_allowed(&origin, &cdn));
+        assert!(redirect_allowed(&mirror, &mirror.join("/asset").unwrap()));
+        assert!(!redirect_allowed(&mirror, &cdn));
+        assert!(!redirect_allowed(&origin, &mirror));
+        assert!(!redirect_allowed(
+            &origin,
+            &Url::parse("http://github.com/asset").unwrap()
+        ));
+        assert!(!redirect_allowed(
+            &origin,
+            &Url::parse("https://user@github.com/asset").unwrap()
+        ));
+    }
+
+    #[test]
+    fn exclusive_checks_and_application_exit_block_an_install() {
+        let state = Updates::default();
+        {
+            let _guard = state.reserve().unwrap();
+            assert!(state.reserve().is_err());
+            let _cancelled = state.begin_download("active".into()).unwrap();
+            assert!(state.cancel(None));
+            assert_eq!(state.commit_download(), Err(UPDATE_CANCELLED));
+        }
+        assert!(matches!(
+            state.begin_download("late".into()),
+            Err(UPDATE_CANCELLED)
+        ));
+    }
+
+    #[test]
     fn mirror_only_accepts_public_github_release_assets() {
-        assert!(mirror_url(
-            &Url::parse("https://github.com/owner/repo/releases/download/v1/app.exe").unwrap()
-        )
-        .is_some());
-        assert!(mirror_url(&Url::parse("https://example.com/app.exe").unwrap()).is_none());
-        assert!(mirror_url(
-            &Url::parse("http://github.com/owner/repo/releases/download/v1/app.exe").unwrap()
-        )
-        .is_none());
-        assert!(mirror_url(&Url::parse("https://github.com/login").unwrap()).is_none());
+        let primary = "https://primary.invalid/prefix/";
+        let backup = "https://backup.invalid/";
+        let file = package::filename("1.10.0").unwrap();
+        let path = format!("https://github.com/owner/repo/releases/download/v1.10.0/{file}");
+        let original = Url::parse(&path).unwrap();
+        let first = Some(Url::parse(&format!("{primary}{path}")).unwrap());
+        assert_eq!(
+            mirror_urls(&original, primary, backup),
+            [
+                first.clone(),
+                Some(Url::parse(&format!("{backup}{path}")).unwrap())
+            ]
+        );
+        for bad in [
+            path.replace("github.com", "github.com.example"),
+            path.replace("https://", "http://"),
+            path.replace("v1.10.0", "v1.10.0-rc1"),
+            path.replace("owner/repo", "owner/repo/extra"),
+            path.replace("SuperTravel", "OtherApp"),
+            format!("{path}#private"),
+            "https://github.com/login".into(),
+        ] {
+            assert_eq!(
+                mirror_urls(&Url::parse(&bad).unwrap(), primary, backup),
+                [None, None]
+            );
+        }
+        for bad in [
+            "",
+            "http://insecure.invalid/",
+            "https:/backup.invalid",
+            "https:///backup.invalid",
+            "not-a-url",
+            "https://user:secret@private.invalid/",
+            "https://private.invalid/?token=secret",
+            "https://private.invalid/#secret",
+            "https://github.com/",
+            "https://mirror.invalid/invalid path",
+        ] {
+            assert_eq!(mirror_urls(&original, bad, backup), [None, None]);
+            assert_eq!(mirror_urls(&original, primary, bad), [first.clone(), None]);
+        }
+        assert_eq!(
+            mirror_urls(&original, primary, "https://PRIMARY.invalid:443/prefix//"),
+            [first, None]
+        );
     }
 }

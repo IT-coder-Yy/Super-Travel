@@ -171,3 +171,166 @@ fn failed_write_keeps_previous_package_and_cleans_partial_bytes() {
     assert_eq!(fs::read(&path).unwrap(), b"complete");
     fs::remove_dir_all(dir).unwrap();
 }
+
+fn serve_once(body: Vec<u8>, length: u64) -> (url::Url, std::thread::JoinHandle<()>) {
+    use std::net::TcpListener;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/update", listener.local_addr().unwrap())
+        .parse()
+        .unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut connection, _) = listener.accept().unwrap();
+        let mut request = [0; 2048];
+        let n = connection.read(&mut request).unwrap();
+        let request = String::from_utf8_lossy(&request[..n]).to_lowercase();
+        assert!(request.starts_with("get /update http/"));
+        assert!(!request.contains("authorization:"));
+        write!(
+            connection,
+            "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        connection.write_all(&body).unwrap();
+    });
+    (url, server)
+}
+
+#[test]
+fn loopback_download_rejects_truncation_and_checks_the_actual_bytes() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let updater = test_updater("1.9.0");
+    let name = filename("1.10.0").unwrap();
+    let update = Package::restore(&updater, &name, FIXTURE.1, fixture())
+        .unwrap()
+        .update;
+    for (body, length, valid) in [
+        (fixture(), fixture().len() as u64, true),
+        (b"bad".to_vec(), 3, false),
+        (b"incomplete".to_vec(), 1024, false),
+        (vec![], MAX_BYTES + 1, false),
+    ] {
+        let (url, server) = serve_once(body, length);
+        let result =
+            tauri::async_runtime::block_on(super::super::fetch_package(&update, url, |_| {}));
+        server.join().unwrap();
+        assert_eq!(result.is_ok(), valid);
+    }
+}
+
+#[test]
+fn invalid_mirror_falls_back_once_and_cancellation_prevents_fallback() {
+    use super::super::{download_routes, UPDATE_CANCELLED};
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let updater = test_updater("1.9.0");
+    let name = filename("1.10.0").unwrap();
+    let mut update = Package::restore(&updater, &name, FIXTURE.1, fixture())
+        .unwrap()
+        .update;
+    let (origin, origin_server) = serve_once(fixture(), fixture().len() as u64);
+    update.download_url = origin;
+
+    for cancel in [true, false] {
+        let (mirror, server) = serve_once(b"<html/>".to_vec(), 7);
+        let (sender, cancelled) = tokio::sync::oneshot::channel();
+        let mut sender = Some(sender);
+        let mut routes = Vec::new();
+        let result = tauri::async_runtime::block_on(download_routes(
+            &update,
+            [Some(mirror), None],
+            cancelled,
+            |route, percent| {
+                if percent.is_none() {
+                    routes.push(route);
+                }
+                if cancel && percent.is_some() {
+                    sender.take();
+                }
+            },
+        ));
+        server.join().unwrap();
+        if cancel {
+            assert!(matches!(result, Err(UPDATE_CANCELLED)));
+            assert_eq!(routes, vec!["mirror"]);
+        } else {
+            assert_eq!(result.unwrap().bytes, fixture());
+            assert_eq!(routes, vec!["mirror", "fallback"]);
+        }
+    }
+    origin_server.join().unwrap();
+}
+
+// Give each expected attempt its own local server. Unexpected attempts have no
+// network address and are still visible in the ordered progress notifications.
+fn check_three_routes(expected: &[&str], outcome: Result<()>) {
+    use super::super::{download_routes, UPDATE_CANCELLED};
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let mut update = Package::restore(
+        &test_updater("1.9.0"),
+        &filename("1.10.0").unwrap(),
+        FIXTURE.1,
+        fixture(),
+    )
+    .unwrap()
+    .update;
+    let mut servers = Vec::new();
+    let [primary, backup, origin] = ["mirror", "backup", "fallback"].map(|route| {
+        if !expected.contains(&route) {
+            return url::Url::parse("file:///unexpected").unwrap();
+        }
+        let body = if outcome.is_ok() && expected.last() == Some(&route) {
+            fixture()
+        } else {
+            b"<html/>".to_vec()
+        };
+        let size = body.len() as u64;
+        let (url, server) = serve_once(body, size);
+        servers.push(server);
+        url
+    });
+    update.download_url = origin;
+    let (sender, cancelled) = tokio::sync::oneshot::channel();
+    let mut sender = Some(sender);
+    let mut routes = Vec::new();
+    let result = tauri::async_runtime::block_on(download_routes(
+        &update,
+        [Some(primary), Some(backup)],
+        cancelled,
+        |route, percent| {
+            if percent.is_none() {
+                routes.push(route);
+            } else if outcome == Err(UPDATE_CANCELLED) && expected.last() == Some(&route) {
+                sender.take();
+            }
+        },
+    ));
+    assert_eq!(routes, expected);
+    assert_eq!(
+        result.map(|package| package.bytes),
+        outcome.map(|_| fixture())
+    );
+    for server in servers {
+        server.join().unwrap();
+    }
+}
+
+#[test]
+fn two_untrusted_mirrors_fall_back_to_the_verified_origin_once() {
+    check_three_routes(&["mirror", "backup", "fallback"], Ok(()));
+}
+
+#[test]
+fn a_verified_backup_skips_the_origin() {
+    check_three_routes(&["mirror", "backup"], Ok(()));
+}
+
+#[test]
+fn all_three_sources_can_fail_without_accepting_any_bytes() {
+    check_three_routes(&["mirror", "backup", "fallback"], Err(INVALID));
+}
+
+#[test]
+fn cancelling_either_mirror_never_starts_the_next_request() {
+    for routes in [&["mirror"][..], &["mirror", "backup"]] {
+        check_three_routes(routes, Err(super::super::UPDATE_CANCELLED));
+    }
+}
