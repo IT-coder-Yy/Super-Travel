@@ -39,6 +39,26 @@ test('开场末帧先结束、计时回调晚到时仍把焦点交给首页', as
   await expect(page.getByRole('button', { name: '返回地图首页' })).toBeFocused()
 })
 
+test('开场消失后已经聚焦的输入框能接住第一行文字', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.addInitScript(() => {
+    const ready = new MutationObserver(() => {
+      const input = document.querySelector<HTMLInputElement>('[aria-label="旅行对话输入"]')
+      if (!input || input.closest('[inert]') || document.querySelector('.startup-intro')) return
+      ready.disconnect()
+      input.focus()
+      requestAnimationFrame(() => { document.body.dataset.firstInput = 'ready' })
+    })
+    ready.observe(document, { childList: true, subtree: true })
+  })
+  await page.goto('/')
+  await expect(page.locator('body')).toHaveAttribute('data-first-input', 'ready')
+  const input = page.getByLabel('旅行对话输入')
+  await expect(input).toBeFocused()
+  await page.keyboard.insertText('先别发送')
+  await expect(input).toHaveValue('先别发送')
+})
+
 test('字母与功能键均可跳过，按键不进入底层工作区', async ({ page }) => {
   for (const key of ['x', 'Space', 'Tab', 'Escape']) {
     await page.goto('/')

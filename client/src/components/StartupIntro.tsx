@@ -87,7 +87,10 @@ export function StartupIntro({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!active) {
-      if (restoreFocus.current && document.hasFocus()) contentRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+      // 遮罩移除后，用户可能已经开始输入。只补回仍然丢失的焦点。
+      if (restoreFocus.current && document.hasFocus() && document.activeElement === document.body) {
+        contentRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+      }
       return
     }
     const overlay = overlayRef.current!, canvas = canvasRef.current!, brand = brandRef.current!

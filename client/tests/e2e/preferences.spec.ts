@@ -819,6 +819,7 @@ for (const choice of ['本条不带', '另带无障碍']) test(`窄屏键盘选�
 async function authorizeFirstDraft(page: Page, localApp: LocalApp) {
   const draft = await prepareChat(page, localApp, null, { ...chosen, accessibilityNeeds: ['少走楼梯'] });
   await draft.input.fill('缺少城市，请先确认');
+  await expect(draft.input).toHaveValue('缺少城市，请先确认');
   await draft.mode.click();
   await consent(draft.panel).check();
   await button(page, '完成').click();
