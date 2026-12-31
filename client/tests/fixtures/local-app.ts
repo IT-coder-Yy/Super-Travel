@@ -129,6 +129,8 @@ export const test = base.extend<{}, { localApp: LocalApp }>({
         },
         reset: async () => {
           await request('/test-fixture/release', 'POST');
+          await request('/test-fixture/booking-clock', 'POST', {});
+          await request('/test-fixture/routes', 'POST', {});
           await request('/model/configure', 'POST', { base_url: 'https://fixture.invalid/v1', model: 'fixture-model', api_key: '' });
         },
       });
