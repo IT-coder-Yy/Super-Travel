@@ -23,7 +23,7 @@ function hold<T = void>() {
   return { gate, release }
 }
 
-async function seed(app: LocalApp, page: Page, city: string, stops: string[][]) {
+async function seed(app: LocalApp, page: Page, city: string, stops: string[][], sameDay = false) {
   await app.reset()
   const utc = '2026-12-26T12:00:00Z'
   await app.request('/test-fixture/booking-clock', 'POST', { utc })
@@ -35,6 +35,10 @@ async function seed(app: LocalApp, page: Page, city: string, stops: string[][]) 
     { id: 'stop-' + i, title: name, time: '13:00', duration: '约 60 分钟', description: '固定测试', x: 0, y: 0,
       place: { id: 'amap:' + uid, name, address: '模拟坐标', provider: 'amap', coordinateSystem: 'wgs84', latitude: 30, longitude: 120 } },
   ] }))
+  if (sameDay) {
+    const activities = doc.data.days.map(({ activities }, i) => ({ ...activities[0], time: `${10 + 2 * i}:00` }))
+    doc.data.days = [{ ...doc.data.days[0], activities }]
+  }
   await writeFile(resolve(app.dataDir, 'conversations', doc.id + '.json'), JSON.stringify(doc))
   const calls: string[] = []
   const searches: PhotoPlace[] = []
@@ -136,7 +140,61 @@ test('切换目的地后只显示新景点的图，迟到的旧图不会覆盖',
     { ...common, city: '北京', name: '故宫博物院', place_id: 'amap:palace' }])
 })
 
-test('无图与网络异常可重试，窄屏看图、放大和重开都复用同一张', async ({ page, localApp }) => {
+for (const outcome of ['取消等待', '保存失败', '正常退出', '版本冲突']) {
+  test('示例回放暂停排队，' + outcome + '后只补缺图', async ({ page, localApp }) => {
+    const src = await fixture(page)
+    const photosReady = hold()
+    await page.route(search, async route => {
+      await photosReady.gate
+      await route.fulfill({ json: online(src, route.request().postDataJSON().name + '实景') })
+    })
+    const stops = [temple, bridge, ['良渚博物院', 'museum']]
+    const { read, searches } = await seed(localApp, page, '杭州', stops, true)
+    await expect.poll(() => searches.length).toBe(2)
+    const conversation = '/conversations/' + (await read()).id
+    const save = hold<Route>()
+    await page.route('**/api' + conversation, save.release, { times: 1 })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await button('保存行程').click()
+    const write = await save.gate
+    await button('看示例').click()
+    await expect(page.getByRole('dialog', { name: '正在等待行程保存' })).toBeVisible()
+    photosReady.release()
+    const images = page.locator('.activity img')
+    await expect(images).toHaveCount(2)
+    expect(searches).toHaveLength(2)
+    if (outcome === '取消等待') await page.keyboard.press('Escape')
+    if (outcome === '保存失败') await write.fulfill({ status: 422, json: { detail: '本次保存失败' } })
+    else await write.continue()
+
+    if (outcome === '正常退出' || outcome === '版本冲突') {
+      await expect(page.getByRole('dialog', { name: '行程示例' })).toBeVisible()
+      expect(searches).toHaveLength(2)
+      if (outcome === '版本冲突') {
+        const saved = await read()
+        await localApp.request(conversation, 'PUT', { expected_revision: saved.revision, title: '另一窗口', data: saved.data })
+      }
+      const checking = hold<Route>()
+      await page.route('**/api' + conversation, checking.release, { times: 1 })
+      await button('退出示例').click()
+      const request = await checking.gate
+      await expect(page.getByText('正在核对行程版本…')).toBeVisible()
+      expect(searches).toHaveLength(2)
+      await request.continue()
+      if (outcome === '版本冲突') {
+        await expect(page.getByRole('dialog', { name: '核对行程版本' })).toBeVisible()
+        expect(searches).toHaveLength(2)
+        await button('重新读取会话').click()
+        await expect(page.locator('.trip-title')).toHaveText('另一窗口')
+      }
+    }
+    await expect(button('保存行程')).toBeEnabled()
+    await expect(images).toHaveCount(3)
+    expect(searches.map(s => s.name).sort()).toEqual(stops.map(([name]) => name).sort())
+  })
+}
+
+test('无图与网络异常可重试，窄屏看图、放大、地图往返和重开都复用同一张', async ({ page, localApp }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   const result = online(await fixture(page), '大雁塔实景')
   const { calls, read } = await seed(localApp, page, '西安', [['大雁塔', 'pagoda']])
@@ -150,20 +208,30 @@ test('无图与网络异常可重试，窄屏看图、放大和重开都复用�
   await expect(panel).toContainText('在线查找暂时不可用')
   await page.route(search, route => route.fulfill({ json: result }))
   await retry.press('Enter')
-  await expect(panel.getByRole('img')).toHaveAttribute('alt', result.photo.caption)
-  await expect(panel).toContainText('在线参考图 · 检索于 2026-12-26')
-  await expect(panel).toContainText('模拟作者')
-  await expect(panel.getByRole('link', { name: '原作品' })).toHaveAttribute('href', result.photo.source_url)
-  await expect(panel.getByRole('link', { name: result.photo.license })).toHaveAttribute('href', result.photo.license_url)
+  async function checkPhoto() {
+    await expect(panel.getByRole('img')).toHaveAttribute('alt', result.photo.caption)
+    await expect(panel).toContainText('在线参考图 · 检索于 2026-12-26')
+    await expect(panel).toContainText('模拟作者')
+    await expect(panel.getByRole('link', { name: '原作品' })).toHaveAttribute('href', result.photo.source_url)
+    await expect(panel.getByRole('link', { name: result.photo.license })).toHaveAttribute('href', result.photo.license_url)
+  }
+  await checkPhoto()
   expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await panel.getByRole('button', { name: '放大实景照片' }).press('Enter')
   await expect(page.getByRole('dialog', { name: result.photo.caption })).toBeVisible()
   await page.keyboard.press('Escape')
   await panel.getByRole('button', { name: '收起实景' }).press('Enter')
   await panel.getByRole('button', { name: '查看实景' }).press('Enter')
+  const map = page.getByRole('button', { name: '在地图查看' })
+  await map.press('Enter')
+  const back = page.getByRole('button', { name: '返回详情' })
+  await expect(back).toBeFocused()
+  await back.press('Enter')
+  await expect(map).toBeFocused()
+  await checkPhoto()
   await page.keyboard.press('Escape')
   await open(page).press('Enter')
-  await expect(panel.getByRole('img')).toHaveAttribute('alt', result.photo.caption)
+  await checkPhoto()
   expect(calls.filter(p => !p.endsWith('/query'))).toEqual(Array(3).fill('/api/place-photos/search'))
   expect(await read()).toEqual(before)
 })

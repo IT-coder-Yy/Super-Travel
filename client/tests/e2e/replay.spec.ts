@@ -308,7 +308,17 @@ test('回放时仍保护未保存内容，桌面关窗保存失败可重试', as
   const { current, read } = await seed(localApp)
   await mockDesktopClose(page, localApp.connection)
   await start(page)
+  let photos = 0, releasePhotos!: () => void
+  const pendingPhotos = new Promise<void>(resolve => { releasePhotos = resolve })
+  await page.route('**/api/place-photos/search', async route => {
+    if (route.request().postDataJSON().name === '模拟展馆2') {
+      photos++
+      await pendingPhotos
+    }
+    await route.fulfill({ json: null })
+  })
   await page.getByRole('tab', { name: '第 2 天' }).click()
+  await expect.poll(() => photos).toBe(1)
   await button(page, '看示例').click()
   await expect(player(page)).toBeVisible()
   expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(false)
@@ -318,6 +328,8 @@ test('回放时仍保护未保存内容，桌面关窗保存失败可重试', as
   await expect(page.locator('body')).toHaveAttribute('data-destroyed', '0')
   await expect(page.getByText(/保存失败，窗口仍保持打开/)).toBeVisible()
   expect((await read()).revision).toBe(current.revision)
+  // 播放中止了未完成的查图。保存失败返回工作台后才允许重试。
+  await expect.poll(() => photos).toBe(2)
   await button(page, '看示例').click()
   let writes = 0, release!: () => void
   const pending = new Promise<void>(resolve => { release = resolve })
@@ -328,8 +340,11 @@ test('回放时仍保护未保存内容，桌面关窗保存失败可重试', as
   const closing = close()
   await expect.poll(() => writes).toBe(1)
   await page.clock.runFor(2500)
+  const searchesDuringSave = photos
+  releasePhotos()
   release()
   await closing
+  expect(searchesDuringSave).toBe(2)
   await expect(page.locator('body')).toHaveAttribute('data-destroyed', '1')
   await expect(button(page, '保存行程')).toBeEnabled()
   expect(writes).toBe(1)
