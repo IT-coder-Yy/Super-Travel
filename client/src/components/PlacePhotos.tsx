@@ -25,7 +25,7 @@ async function loadPhoto(city: string, place: Place, signal: AbortSignal) {
   return result
 }
 
-export function useTripPhotos(conversationId: string | undefined, city: string | undefined, activities: Activity[]) {
+export function useTripPhotos(conversationId: string | undefined, city: string | undefined, activities: Activity[], paused: boolean) {
   const [results, setResults] = useState<Record<string, PhotoResult>>({})
   const pending = useRef(new Map<string, AbortController>())
   const key = (p: Place) => JSON.stringify([conversationId, city, p.provider, p.id, p.name, p.latitude, p.longitude, p.coordinateSystem])
@@ -50,6 +50,7 @@ export function useTripPhotos(conversationId: string | undefined, city: string |
       else if (results[id] === undefined) continue
       pending.current.delete(id)
     }
+    if (paused) return
     for (const [id, place] of places) {
       if (pending.current.size >= 2) break
       if (results[id] !== undefined || pending.current.has(id)) continue

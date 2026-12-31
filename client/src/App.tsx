@@ -189,8 +189,10 @@ export default function App() {
   const selectedIndex = visibleActivities.findIndex(item => item.id === selectedActivity?.id)
   const visitDay = selectedActivity && days.find(item => item.activities.includes(selectedActivity))
   // “全部”在地图上可选别天的地点，列表仍只展示一天。
-  const photoFor = useTripPhotos(current?.id, trip?.destination, !day || replay === 'playing' ? [] :
-    selectedActivity && visitDay !== day ? [...day.activities, selectedActivity] : day.activities)
+  const photoActivities = !day || replay === 'playing' ? [] :
+    selectedActivity && visitDay !== day ? [...day.activities, selectedActivity] : day.activities
+  // 等待保存时允许已发出的查图完成。进入播放后取消未完成的请求，回到工作台再补缺图。
+  const photoFor = useTripPhotos(current?.id, trip?.destination, photoActivities, !!replay)
   function thumbnail(activity: Activity, className?: string) {
     const { result } = photoFor(activity.place)
     if (!result || typeof result === 'string') return null
