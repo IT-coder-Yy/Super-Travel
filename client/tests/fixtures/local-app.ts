@@ -1,4 +1,5 @@
 import { test as base, expect, type Page } from '@playwright/test';
+import type { HomeBooking } from '../../src/types';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -21,6 +22,18 @@ export type LocalApp = {
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 export type DesktopWindow = typeof window & { requestClose(): Promise<void> };
+
+export async function mockHomeReminders(page: Page) {
+  // 其他行程的到期提醒会占满首页上方空间。确保用例单跑时同样覆盖它。
+  const attention = ['入馆票', '特展票'].map((name, i): HomeBooking => ({
+    id: String(i), name, conversationId: 'other', title: '另一趟旅行', revision: 1, conflict: false,
+    departureDate: '2027-01-09', state: 'due', dueTime: '2027-01-08 09:00',
+    visit: { day: 1, time: '09:00', placeId: 'museum', placeName: '博物馆', departureDate: '2027-01-09' },
+  }))
+  await page.route('**/api/conversations/booking-reminders', route => route.fulfill({
+    json: { groups: { attention, today: [], upcoming: [], undated: [] }, unavailable: 0 },
+  }))
+}
 
 // 让关窗走桌面端的监听和销毁流程，同时保留页面供断言。
 export async function mockDesktopClose(page: Page, connection: LocalApp['connection']) {
