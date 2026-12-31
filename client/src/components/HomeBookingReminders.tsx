@@ -9,7 +9,8 @@ const ticketButtonId = (item: HomeBooking) => `home-${item.kind === 'preparation
 
 function focusTicket(id: string) {
   const button = document.getElementById(id) ?? document.querySelector<HTMLElement>('[data-home-ticket]') ?? document.querySelector<HTMLElement>('.brand-mark')
-  button?.focus()
+  button?.focus({ preventScroll: true })
+  if (button && document.activeElement === button) button.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 export function returnToHomeBooking(item: HomeBooking) {
   requestAnimationFrame(() => focusTicket(ticketButtonId(item)))

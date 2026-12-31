@@ -1010,6 +1010,15 @@ export default function App() {
     }
     setHomeTicket(ticket)
   }
+  // 切换行程前保存草稿会暂时禁用提醒按钮，取消弹窗时浏览器可能无法回焦。
+  const openingTicket = useRef<HomeBooking | null>(null)
+  useLayoutEffect(() => {
+    if (openingHome) openingTicket.current = openingHome.ticket
+    else if (openingTicket.current && !saving) {
+      if (!homeTicket && document.activeElement === document.body) returnToHomeBooking(openingTicket.current)
+      openingTicket.current = null
+    }
+  }, [openingHome, homeTicket, saving])
   useEffect(() => {
     if (homeTicket?.kind === 'preparation' && panel !== 'preparations') {
       setHomeTicket(null)
