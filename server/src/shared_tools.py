@@ -13,19 +13,19 @@ from supertravel_server.mcp_client import ToolError
 
 
 ERRORS = {
-    "tool_configuration": "开发者工具服务尚未就绪，请稍后再试。",
+    "tool_configuration": "工具服务尚未就绪，请先检查服务端配置。",
     "tool_arguments": "工具名称或参数不正确，请调整查询。",
     "tool_quota": "外部服务额度不足，请使用其他可用工具或稍后再试。",
     "tool_rate_limit": "共享工具服务已达到调用上限，请稍后再试。",
-    "tool_auth": "外部服务凭据或权限不可用，请由开发者检查。",
+    "tool_auth": "外部服务凭据或权限不可用，请检查工具服务端配置。",
     "tool_timeout": "共享工具服务响应超时，请稍后重试。",
-    "tool_connection": "暂时无法连接共享工具服务，请检查网络。",
+    "tool_connection": "暂时无法连接工具服务，请确认服务已启动并核对地址和网络。",
     "tool_result": "外部服务未完成查询，请调整参数或换用其他工具。",
     "tool_service": "共享工具服务暂不可用，请稍后重试。",
     "tool_response": "共享工具服务返回格式不正确。",
     "tool_request_too_large": "工具请求过大，请缩短查询条件。",
     "tool_protocol": "外部工具服务无法处理本次请求。",
-    "tool_redirect": "外部工具服务地址异常，请由开发者检查。",
+    "tool_redirect": "外部工具服务地址异常，请核对工具服务地址。",
 }
 
 
@@ -81,7 +81,7 @@ class SharedTools:
                                          follow_redirects=False, transport=self._transport) as client:
                 async with client.stream(method, self.url + path, json=body) as response:
                     if response.is_redirect:
-                        raise ToolError("tool_redirect", False, "共享工具服务返回重定向，请由开发者检查地址。")
+                        raise ToolError("tool_redirect", False, "工具服务返回重定向，请检查服务地址。")
                     content = bytearray()
                     async for chunk in response.aiter_bytes():
                         content.extend(chunk)

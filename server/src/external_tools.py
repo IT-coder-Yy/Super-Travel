@@ -60,7 +60,7 @@ def result_error(provider: str, result: dict) -> ToolError | None:
     if any(word in error_text for word in ("quota", "usage limit", "query_over_limit", "daily limit", "monthly limit", "额度", "配额")):
         return ToolError("tool_quota", False, "此工具的服务额度不足。配置已保留，额度恢复后可以重试；本次请使用其他可用工具。")
     if any(word in error_text for word in ("invalid key", "invalid_user_key", "unauthorized", "permission", "权限", "鉴权")):
-        return ToolError("tool_auth", False, "外部服务未接受当前凭据或权限，请由开发者检查服务配置。")
+        return ToolError("tool_auth", False, "外部服务未接受当前凭据或权限，请检查工具服务端配置。")
     return ToolError("tool_result", False, "外部服务未完成此次查询，请检查参数或换用其他可用工具。")
 
 
@@ -85,7 +85,7 @@ class ExternalTools:
         self._states = {
             identifier: {"id": identifier, "label": label, "kind": kind, "configured": bool(keys.get(key)),
                          "connection": "error" if identifier in configuration_errors else "unchecked", "toolCount": 0,
-                         "message": configuration_errors.get(identifier, "" if identifier in self.clients else "开发者尚未配置此服务。"), "lastCall": None}
+                         "message": configuration_errors.get(identifier, "" if identifier in self.clients else "请按需在工具服务端配置此服务。"), "lastCall": None}
             for identifier, (label, kind, key) in SERVICES.items()
         }
         self._catalog: list[dict] = []

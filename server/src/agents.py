@@ -1120,7 +1120,7 @@ class AgentSession:
             research = TripResearch(_ResearchTools(self.tools, self._state), trip.destination, existing.get("days") if same_city else None,
                                     map_provider=trip.map_provider, existing_candidates=candidate_snapshot, default_mode=trip.transport_mode) if trip else None
             if not booking_only and not tools and not (research and (research.places or research.candidates)):
-                raise StepFailure("开发者工具服务尚未提供可用工具，无法执行实时查询。")
+                raise StepFailure("当前没有可用工具，无法执行实时查询。请在设置中检查连接和服务端配置。")
             definitions = {tool["name"]: tool for tool in tools if tool["name"] != BOOKING_GUIDES_TOOL["name"]}
             if research:
                 # WGS84 display coordinates must never enter raw GCJ02/BD09 tool arguments.

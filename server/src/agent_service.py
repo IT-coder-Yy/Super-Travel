@@ -424,13 +424,13 @@ class AgentService:
         async def check_tools():
             if isinstance(self.tools, (ExternalTools, SharedTools)):
                 if not self.tools.configured:
-                    raise self.error_type(409, "tools_unconfigured", "开发者尚未配置外部服务。")
+                    raise self.error_type(409, "tools_unconfigured", "请先在设置中连接自己的工具服务。")
                 try:
                     return await self.tools.refresh()
                 except ToolError as error:
                     raise ModelError(error.code, error.message) from None
             if not self.tools_url:
-                raise self.error_type(409, "tools_unconfigured", "开发者工具服务尚未配置。")
+                raise self.error_type(409, "tools_unconfigured", "请先在设置中连接自己的工具服务。")
             try:
                 tools = await self.tools.list_tools()
             except Exception:

@@ -82,7 +82,7 @@ class AmapTools(McpClient):
         if response.is_redirect:
             raise ToolError("tool_redirect", False, "高德服务返回了非预期重定向。")
         if response.status_code in (401, 403):
-            raise ToolError("tool_auth", False, "高德凭据或服务权限不可用，请由开发者检查。")
+            raise ToolError("tool_auth", False, "高德凭据或服务权限不可用，请检查工具服务端配置。")
         if response.status_code == 429:
             raise ToolError("tool_rate_limit", False, "高德请求受到限流，请稍后重试。")
         if not response.is_success:
