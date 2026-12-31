@@ -7,7 +7,7 @@ const sourceLabels = {
   invalid: '请检查服务端的接口地址和令牌', off: '未配置',
 }
 
-export function ToolConnections({ disabled }: { disabled: boolean }) {
+export function ToolConnections({ disabled, onPendingChange }: { disabled: boolean; onPendingChange: (pending: boolean) => void }) {
   const [providers, setProviders] = useState<ToolProviderStatus[]>([])
   const [intercity, setIntercity] = useState<IntercityStatus>()
   const [settings, setSettings] = useState<ToolSettings | null>(null)
@@ -19,6 +19,8 @@ export function ToolConnections({ disabled }: { disabled: boolean }) {
   const [error, setError] = useState('')
   const mounted = useRef(false)
   const checking = useRef<AbortController | null>(null)
+  const pending = !!busy || !!settings && baseUrl !== settings.baseUrl
+  useEffect(() => { onPendingChange(pending) }, [pending, onPendingChange])
 
   useEffect(() => {
     mounted.current = true

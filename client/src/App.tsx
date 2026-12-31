@@ -11,6 +11,7 @@ import { BookingDraftPreview } from './components/BookingDifference'
 import { Photo, PHOTO, PHOTO_TWO } from './components/Photo'
 import { PlacePhotos, useTripPhotos } from './components/PlacePhotos'
 import { useAppUpdate } from './hooks/useAppUpdate'
+import { AppUpdate } from './components/AppUpdate'
 import { useActivityDrag } from './hooks/useActivityDrag'
 import { useKeyboardViewport } from './hooks/useKeyboardViewport'
 import { Activity as ReactActivity, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -158,15 +159,12 @@ export default function App() {
   const [openingHome, setOpeningHome] = useState<{ ticket: HomeBooking; confirm: boolean } | null>(null)
   const [newTitle, setNewTitle] = useState('我的新旅程')
   const [creating, setCreating] = useState(false)
-  const {
-    update, checking, installing, progress, updatePhase, updateFeedback,
-    clearUpdateFeedback, checkUpdate, runUpdate, cancelDownload,
-  } = useAppUpdate(persist, cancelUpdate)
-  const updateFeedbackRef = useRef<HTMLParagraphElement>(null)
+  const appUpdate = useAppUpdate(persist, cancelUpdate)
+  const { update, checking, installing, clearUpdateFeedback } = appUpdate
+  const [connectionPending, setConnectionPending] = useState(false)
   useEffect(() => {
-    if (panel === 'settings') updateFeedbackRef.current?.scrollIntoView({ block: 'nearest' })
-    else clearUpdateFeedback()
-  }, [panel, updateFeedback, clearUpdateFeedback])
+    if (panel !== 'settings') clearUpdateFeedback()
+  }, [panel, clearUpdateFeedback])
   const chatEnd = useRef<HTMLDivElement>(null)
   const hasDraft = hasTripDraft(workspace)
   const canExport = !!workspace.trip && workspace.days.length > 0
@@ -322,6 +320,7 @@ export default function App() {
   }, [panel, workspace.selectedDay])
 
   closeSaveRef.current = async () => {
+    if (installing) return false
     if (replay && creating) return false
     if (!await canCloseProfile()) return false
     if (profilePending) setPanel(null)
@@ -1299,34 +1298,17 @@ export default function App() {
     }} />}
     {panel === 'settings' && <Dialog title="设置与更新" onClose={closeSettings} busy={!!recovering || installing || profileState === 'saving'}>
       <div className="settings-content">
-        <section><h3>本地数据</h3><p>会话和行程以 JSON 文件保存在本机，应用升级不会替换这些文件。</p><div className="path-field"><FolderOpen size={17} /><span>{dataDir}</span></div><div className="button-row"><button className="secondary-button" onClick={() => void selectDataDirectory()} disabled={!ready || saving || !!recovering}>选择数据目录</button><button className="text-button" onClick={() => void connect()} disabled={loading || !!recovering}>{loading ? '连接中…' : '重新连接服务'}</button></div>{connectionError && <p className="inline-error">{connectionError}</p>}</section>
+        <section><h3>本地数据</h3><p>会话和行程以 JSON 文件保存在本机，应用升级不会替换这些文件。</p><div className="path-field"><FolderOpen size={17} /><span>{dataDir}</span></div><div className="button-row"><button className="secondary-button" onClick={() => void selectDataDirectory()} disabled={!ready || saving || !!recovering || installing}>选择数据目录</button><button className="text-button" onClick={() => void connect()} disabled={loading || !!recovering || installing}>{loading ? '连接中…' : '重新连接服务'}</button></div>{connectionError && <p className="inline-error">{connectionError}</p>}</section>
         <TravelPreferences disabled={!!recovering || installing} onStateChange={setProfileState} onRevision={syncProfileRevision} />
         {recoverySection}
-        <section>
-          <h3>客户端更新 <span className="version">v{version}</span></h3>
-          <p>发现新版本后由你确认下载，校验通过并保存当前内容后重启更新。</p>
-          <button className="secondary-button" onClick={() => void checkUpdate()} disabled={checking || installing || !!recovering}>
-            {checking ? <LoaderCircle size={16} className="spin" /> : <RotateCcw size={16} />}
-            {checking ? '正在检查' : '检查更新'}
-          </button>
-          {update && <div className="update-result">
-            {!update.configured ? <p>更新源尚未配置。发布仓库与签名配置完成后即可检查新版本。</p> : update.version ? <>
-              <strong>发现新版本 v{update.version}</strong>
-              <p className="release-notes">{update.body || '此版本没有附加更新说明。'}</p>
-              <button className="primary-button" onClick={() => void runUpdate()} disabled={installing || !ready || !!recovering || profilePending}>
-                {installing ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />}
-                {!installing ? '保存并更新' : updatePhase === 'cancelled' ? '已取消更新，正在完成当前操作…'
-                  : updatePhase === 'installing' ? '校验完成，正在安装并重启…' : saving ? '正在保存当前内容…'
-                  : progress === null ? '正在下载并校验…' : `下载中 ${Math.round(progress)}%`}
-              </button>
-              {installing && <button className="text-button" disabled={updatePhase !== 'downloading'} onClick={() => void cancelDownload()}>取消下载</button>}
-            </> : <p>当前已是最新版本。</p>}
-          </div>}
-          {updateFeedback && <p ref={updateFeedbackRef} role={updateFeedback.role} className={`update-feedback ${updateFeedback.role === 'alert' ? 'inline-error' : 'muted-note'}`}>
-            {updateFeedback.message}
-          </p>}
-        </section>
-        <ModelSettings disabled={!!recovering || installing || sending} />
+        <AppUpdate state={appUpdate} version={version} saving={saving} recovering={!!recovering}
+          restartBlocked={agentWorking || sending || exportSaving || applying || loading || creating || locating || saving || placeSaving
+            ? '正在处理行程，请稍后再重启。'
+            : !ready || needsReload ? '请先连接本地服务并核对当前行程。'
+            : profilePending || connectionPending ? '请先保存或撤销设置修改，等待连接操作完成。'
+            : input.trim() || hasInvalidInput || [...heldInputs.current.values()].some(({ draft, fields }) => draft.input.trim() || Object.keys(fields).length)
+              ? '会话中还有未发送的消息或未完成的输入，请先处理后再重启。' : ''} />
+        <ModelSettings disabled={!!recovering || installing || sending} onPendingChange={setConnectionPending} />
         <details className="attributions"><summary>照片与界面说明</summary>
           <p>行程会自动配图。查找新图时，Wikimedia 会收到城市和地点全名。坐标只在本机核对。列表和地点卡片会裁切照片，详情中可查看完整缩略图、作者和许可。</p>
           <p>西湖照片来自 Wikimedia Commons：DXR（桥畔日落）与 Tyler Valentine（西湖暮色），CC BY-SA 4.0。以裁切方式展示，不能视为特定活动的现场照片。</p><a tabIndex={0} href="https://commons.wikimedia.org/wiki/File:Sunset_over_the_Zigzag_Bridge,_West_Lake,_Hangzhou_20090909_1.jpg" target="_blank" rel="noreferrer">桥畔日落来源</a><a tabIndex={0} href="https://commons.wikimedia.org/wiki/File:West_lake_twilight.jpg" target="_blank" rel="noreferrer">西湖暮色来源</a><a tabIndex={0} href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a><p>界面沿用 SuperTravel-Agent README 预览风格。地图使用 OpenStreetMap 底图。启动时请求一次设备定位，仅用于显示地图，未获定位时默认显示北京。底图服务会收到可见区域的图块请求，位置不会写入行程或发送给模型。选择示例行程可查看示意地图。地点连线仅表示访问顺序，不是导航路线。</p></details>
