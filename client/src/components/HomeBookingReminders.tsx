@@ -9,7 +9,8 @@ const ticketButtonId = (item: HomeBooking) => `home-${item.kind === 'preparation
 
 function focusTicket(id: string) {
   const button = document.getElementById(id) ?? document.querySelector<HTMLElement>('[data-home-ticket]') ?? document.querySelector<HTMLElement>('.brand-mark')
-  button?.focus()
+  button?.focus({ preventScroll: true })
+  if (button && document.activeElement === button) button.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 export function returnToHomeBooking(item: HomeBooking) {
   requestAnimationFrame(() => focusTicket(ticketButtonId(item)))
@@ -22,23 +23,16 @@ export function HomeBookingReminders({ refreshKey, disabled, onOpen, onRecovery 
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
   const focused = useRef('')
-  useEffect(() => {
-    let active: AbortController | undefined
-    const stop = watchReminderClock(async () => {
-      active?.abort()
-      const controller = new AbortController()
-      active = controller
-      try {
-        const fresh = await readHomeBookings(controller.signal)
-        if (controller.signal.aborted) return
-        focused.current = document.activeElement?.closest<HTMLElement>('[data-home-ticket]')?.id ?? ''
-        setSnapshot(fresh); setFailed(false)
-      } catch {
-        if (!controller.signal.aborted) setFailed(true)
-      }
-    })
-    return () => { active?.abort(); stop() }
-  }, [refreshKey, retry])
+  useEffect(() => watchReminderClock(async signal => {
+    try {
+      const fresh = await readHomeBookings(signal)
+      if (signal.aborted) return
+      focused.current = document.activeElement?.closest<HTMLElement>('[data-home-ticket]')?.id ?? ''
+      setSnapshot(fresh); setFailed(false)
+    } catch {
+      if (!signal.aborted) setFailed(true)
+    }
+  }), [refreshKey, retry])
   useLayoutEffect(() => {
     if (focused.current && document.activeElement === document.body) focusTicket(focused.current)
     focused.current = ''

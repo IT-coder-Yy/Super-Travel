@@ -120,6 +120,12 @@ def _entry_limits(row):
 
 def _choice_excluded(text, name, field, value):
     target = rf"(?:{name}[（(，,·\s]*(?:的|馆区是|票种是)?)?{re.escape(value)}[）)]?"
+    if field == "ticket" and "卡" in value:
+        # A pass mentioned in a question or no longer valid cannot establish an exemption.
+        unavailable = r"(?:没(?:有)?|不再?|未|无)(?:持有?|使用|购买|买|激活)?"
+        invalid = r"(?:的?权益)?(?:已(?:经)?)?(?:过期|失效|用完|用尽|核销|未激活|没激活)"
+        if re.search(rf"{unavailable}\s*{target}|{target}\s*(?:{invalid}|可以吗|行吗|能用吗)", text):
+            return True
     alternative = r"馆区?|分区" if field == "branch" else r"票|散客|参观"
     # “东馆不要安排进行程” rejects the visit, while “东馆不要安排得太晚” only sets a time preference.
     declined = rf"{_EXCLUDE}(?:[进到](?:这次|本次)?行程[里中]?)?(?=了?\s*(?:，|$))"

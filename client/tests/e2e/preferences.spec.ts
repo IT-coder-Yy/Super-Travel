@@ -2,7 +2,7 @@ import { readFile, writeFile, readdir, rm, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Locator, Page, Route } from '@playwright/test';
 import { createWorkspace, type Conversation, type TravelPreferences } from '../../src/types';
-import { test, expect, mockDesktopClose, type DesktopWindow, type LocalApp } from '../fixtures/local-app';
+import { test, expect, mockDesktopClose, mockHomeReminders, type DesktopWindow, type LocalApp } from '../fixtures/local-app';
 
 const defaults: TravelPreferences = { schema: 1, enabled: false, budgetAmountFen: null, budgetTier: null,
   pace: null, dietaryNotes: '', companionMode: null, homeCity: '', interests: [], travelStyles: [],
@@ -313,6 +313,7 @@ test('饮食偏好按完整字符计数，1000 个表情能保存，超限时原
 
 for (const [action, width, height] of [['首次创建', 1440, 960], ['编辑', 960, 640], ['清空', 390, 844]] as const) {
   test(`两窗口${action}冲突时保留输入，键盘确认重读后采用新值，输入法选词不误发 · ${width}×${height}`, async ({ page, context, localApp }) => {
+    if (width === 390) await mockHomeReminders(page);
     const { id, input, revision } = await prepareChat(page, localApp, '双窗口' + action, action === '首次创建' ? null : chosen);
     const other = await context.newPage();
     await other.goto('/');
@@ -383,7 +384,11 @@ for (const [action, width, height] of [['首次创建', 1440, 960], ['编辑', 9
     await expect(page.getByLabel('Agent 任务进度')).toContainText('任务已完成');
     const summary = page.locator('.agent-preference-summary');
     await expect(summary).toContainText('预算目标：4200元（常用偏好）');
-    await expect(summary).toBeInViewport();
+    if (width === 390) {
+      await expect(page.locator('.home-bookings button')).toHaveCount(2);
+      await expect(button(page, '发送消息')).toBeInViewport({ ratio: 1 });
+    }
+    await expect(summary).toBeInViewport(width === 390 ? { ratio: 1 } : {});
     expect(await summary.evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const { data }: Conversation = await localApp.request('/conversations/' + id);
     expect(data.messages.filter(m => m.role === 'user').map(m => m.content)).toEqual(['固定行程，杭州两天']);
@@ -819,6 +824,7 @@ for (const choice of ['本条不带', '另带无障碍']) test(`窄屏键盘选�
 async function authorizeFirstDraft(page: Page, localApp: LocalApp) {
   const draft = await prepareChat(page, localApp, null, { ...chosen, accessibilityNeeds: ['少走楼梯'] });
   await draft.input.fill('缺少城市，请先确认');
+  await expect(draft.input).toHaveValue('缺少城市，请先确认');
   await draft.mode.click();
   await consent(draft.panel).check();
   await button(page, '完成').click();

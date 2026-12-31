@@ -13,42 +13,46 @@ from supertravel_server.mcp_client import ToolError
 
 
 ERRORS = {
-    "tool_configuration": "开发者工具服务尚未就绪，请稍后再试。",
+    "tool_configuration": "工具服务尚未就绪，请先检查服务端配置。",
     "tool_arguments": "工具名称或参数不正确，请调整查询。",
     "tool_quota": "外部服务额度不足，请使用其他可用工具或稍后再试。",
     "tool_rate_limit": "共享工具服务已达到调用上限，请稍后再试。",
-    "tool_auth": "外部服务凭据或权限不可用，请由开发者检查。",
+    "tool_auth": "外部服务凭据或权限不可用，请检查工具服务端配置。",
     "tool_timeout": "共享工具服务响应超时，请稍后重试。",
-    "tool_connection": "暂时无法连接共享工具服务，请检查网络。",
+    "tool_connection": "暂时无法连接工具服务，请确认服务已启动并核对地址和网络。",
     "tool_result": "外部服务未完成查询，请调整参数或换用其他工具。",
     "tool_service": "共享工具服务暂不可用，请稍后重试。",
     "tool_response": "共享工具服务返回格式不正确。",
     "tool_request_too_large": "工具请求过大，请缩短查询条件。",
     "tool_protocol": "外部工具服务无法处理本次请求。",
-    "tool_redirect": "外部工具服务地址异常，请由开发者检查。",
+    "tool_redirect": "外部工具服务地址异常，请核对工具服务地址。",
 }
+
+
+def checked_url(url):
+    try:
+        parsed = httpx.URL(url)
+        local = parsed.host == "localhost"
+        if not local:
+            try:
+                local = ipaddress.ip_address(parsed.host).is_loopback
+            except ValueError:
+                pass
+        valid = parsed.host and (parsed.scheme == "https" or parsed.scheme == "http" and local)
+        valid = valid and len(url) <= 2048 and len(str(parsed)) <= 2048 and not (parsed.userinfo or parsed.query or parsed.fragment
+            or any(c in "?#\\" or c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url))
+    except (httpx.InvalidURL, TypeError, ValueError):
+        valid = False
+    if not valid:
+        raise ToolError("tool_configuration", False, "工具服务地址须使用无凭据的 HTTPS。本机也可使用回环 HTTP 地址。")
+    return str(parsed)
 
 
 class SharedTools:
     configured = True
 
     def __init__(self, url: str, *, transport=None):
-        try:
-            parsed = httpx.URL(url)
-            local = parsed.host == "localhost"
-            if not local:
-                try:
-                    local = ipaddress.ip_address(parsed.host).is_loopback
-                except ValueError:
-                    pass
-            valid = parsed.host and (parsed.scheme == "https" or parsed.scheme == "http" and local)
-            valid = valid and len(url) <= 2048 and len(str(parsed)) <= 2048 and not (parsed.userinfo or parsed.query or parsed.fragment
-                or any(c in "?#\\" or c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url))
-        except (httpx.InvalidURL, TypeError, ValueError):
-            valid = False
-        if not valid:
-            raise ToolError("tool_configuration", False, "共享工具服务地址必须使用无凭据的 HTTPS；仅本机测试允许回环 HTTP。")
-        self.url, self._transport = str(parsed).rstrip("/"), transport
+        self.url, self._transport = checked_url(url).rstrip("/"), transport
         self._catalog, self._providers = None, []
         self._calls = {}
         self._lock = asyncio.Lock()
@@ -81,7 +85,7 @@ class SharedTools:
                                          follow_redirects=False, transport=self._transport) as client:
                 async with client.stream(method, self.url + path, json=body) as response:
                     if response.is_redirect:
-                        raise ToolError("tool_redirect", False, "共享工具服务返回重定向，请由开发者检查地址。")
+                        raise ToolError("tool_redirect", False, "工具服务返回重定向，请检查服务地址。")
                     content = bytearray()
                     async for chunk in response.aiter_bytes():
                         content.extend(chunk)
@@ -108,9 +112,24 @@ class SharedTools:
         except httpx.HTTPError:
             raise ToolError("tool_connection", True, ERRORS["tool_connection"]) from None
 
+    async def intercity(self, query):
+        # Explicit UI request only. Do not add metered inventory queries to the agent catalog.
+        return await self._request("POST", "/v1/intercity", query)
+
+    def _report(self, data):
+        manual = data.get("intercity")
+        if manual is not None and (not isinstance(manual, dict) or set(manual) != {"flight", "bus"}
+                or manual["flight"] not in ("juhe", "gateway", "off", "invalid")
+                or manual["bus"] not in ("jisu", "gateway", "off", "invalid")):
+            raise ToolError("tool_response", False, ERRORS["tool_response"])
+        self._providers_from(data)
+        return {"providers": self.status(), **({"intercity": manual} if manual else {})}
+
+    async def status_report(self):
+        return self._report(await self._request("GET", "/v1/status"))
+
     async def read_status(self):
-        self._providers_from(await self._request("GET", "/v1/status"))
-        return self.status()
+        return (await self.status_report())["providers"]
 
     async def refresh(self):
         async with self._lock:
@@ -127,10 +146,11 @@ class SharedTools:
                     raise ToolError("tool_response", False, ERRORS["tool_response"])
                 seen.add(item["name"])
                 result.append({"name": item["name"], "description": item.get("description", ""), "inputSchema": item["inputSchema"]})
-            self._providers_from(data)
+            report = self._report(data)
             self._catalog = result
-        return {"connected": any(item["connection"] == "connected" for item in self._providers),
-                "toolCount": len(result), "providers": self.status()}
+        manual = any(value in ("juhe", "jisu", "gateway") for value in report.get("intercity", {}).values())
+        return {"connected": manual or any(item["connection"] == "connected" for item in report["providers"]),
+                "toolCount": len(result), **report}
 
     async def list_tools(self):
         if self._catalog is None:

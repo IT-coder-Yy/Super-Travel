@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Request
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
-from supertravel_server import rail
+from supertravel_server import intercity, rail
 from supertravel_server.bookings import (ScheduledVisit, apply_booking_changes, booking_now, booking_reminders,
                                         draft_booking_differences, guard_booking_write, home_booking_reminders, mark_booking, merged_bookings)
 from supertravel_server.candidates import (Candidate, active_candidates, as_candidate, has_draft, insertion_options,
@@ -38,6 +38,7 @@ class TripTransport(TripRevision):
 
 
 class SearchTrains(TripRevision):
+    mode: Literal["train", "flight", "bus"] = "train"
     origin: str = Field(min_length=1, max_length=60)
     via: str = Field(default="", max_length=60)
     departure_date: str | None = Field(default=None, max_length=10)
@@ -187,7 +188,7 @@ def _inherit_trip_fields(before, after, error_type):
         if field in before:
             after.setdefault(field, before[field])
     if after.get("rail") != before.get("rail"):
-        raise error_type(422, "rail_protected", "请从往返车次的最新查询结果中选择。")
+        raise error_type(422, "rail_protected", "请从往返交通的最新查询结果中选择。")
     if after.get("lodging") != before.get("lodging"):
         raise error_type(422, "lodging_protected", "请通过住宿选择修改住宿地点或房费。")
     if after.get("lodging") is not None:
@@ -230,7 +231,7 @@ def guard_trip_write(previous, proposed, error_type):
     active_days = _active_days(previous)
     if previous.get("draft") is not None and proposed.get("draft") is None:
         if (previous.get("draftTrip") or {}).get("rail") != (previous.get("trip") or {}).get("rail"):
-            raise error_type(422, "rail_protected", "请通过放弃修改撤销车次选择。")
+            raise error_type(422, "rail_protected", "请通过放弃修改撤销班次选择。")
         if any(item.get("incomingTransportOverride") for days in (active_days, previous.get("days")) for item in _activities(days)):
             raise error_type(422, "route_mode_protected", "请通过放弃草稿操作撤销单段方式修改。")
     _preserve_leg_overrides(previous.get("days"), proposed.get("days"), error_type)
@@ -968,9 +969,11 @@ def trip_router(agents, store, error_type):
         meta, days, _ = candidate_context(document)
         if not payload.origin.strip() or not days:
             raise error_type(422, "rail_invalid", "请核对出发地和行程。")
+        if payload.mode != "train" and payload.via.strip():
+            raise error_type(422, "rail_invalid", "航班和大巴只支持直达，请清空中转站。")
         start = meta.get("departureDate") or payload.departure_date
         if not start:
-            raise error_type(422, "rail_undated", "请先确定出发日期，日期待定时不能查询具体车次。")
+            raise error_type(422, "rail_undated", "请先确定出发日期，日期待定时不能查询具体班次。")
         if payload.departure_date and payload.departure_date != start:
             raise error_type(422, "rail_date_changed", "请先在行程中修改出发日期。")
         try:
@@ -985,23 +988,37 @@ def trip_router(agents, store, error_type):
         group = {"revision": document.revision, "origin": payload.origin.strip(), "date": start,
                  "buffer": payload.buffer_minutes, "expires": monotonic() + route_option_seconds}
         rail_options[identifier] = group
-        try:
-            results = await asyncio.wait_for(rail.search(group["origin"], meta["destination"], start, days,
-                                                         payload.via.strip(), payload.buffer_minutes,
-                                                         payload.outbound_after, payload.inbound_after), timeout=22)
-        except (httpx.HTTPError, TimeoutError, ValueError, OverflowError):
-            raise error_type(502, "rail_unavailable", "暂时无法核实 12306 车次，请稍后重试或前往官网查询。") from None
+        if payload.mode == "train":
+            try:
+                trains = await asyncio.wait_for(rail.search(group["origin"], meta["destination"], start, days,
+                                                            payload.via.strip(), payload.buffer_minutes,
+                                                            payload.outbound_after, payload.inbound_after), timeout=22)
+            except (httpx.HTTPError, TimeoutError, ValueError, OverflowError):
+                raise error_type(502, "rail_unavailable", "暂时无法核实 12306 车次，请稍后重试或前往官网查询。") from None
+            results = {direction: (status, paths, []) for direction, (status, paths) in trains.items()}
+        else:
+            group["tools"] = agents.tools
+            # An unreadable saved address falls back to localhost for settings repair only.
+            tools = None if agents.tools_settings_error else agents.tools
+            try:
+                results = await intercity.search(tools, payload.mode, group["origin"], meta["destination"],
+                                                 start, days, payload.buffer_minutes, payload.outbound_after,
+                                                 payload.inbound_after)
+            except (ValueError, OverflowError):
+                raise error_type(422, "rail_date_invalid", "请核对往返日期和预留时间。") from None
         editable(identifier, document.revision)
-        if rail_options.get(identifier) is not group:
-            raise error_type(409, "rail_expired", "已有更新的车次查询，请重新选择。")
+        if rail_options.get(identifier) is not group or group.get("tools", agents.tools) is not agents.tools:
+            raise error_type(409, "rail_expired", "已有更新的查询或工具服务已更换，请重新查询。")
         queried = datetime.now(rail.BEIJING).isoformat(timespec="seconds")
         group.update(queried=queried, expires=monotonic() + route_option_seconds)
         response = {"revision": document.revision, "queriedAt": queried}
         existing = meta.get("rail")
-        for direction, (status, paths) in results.items():
+        for direction, (status, paths, references) in results.items():
             group[direction] = {token_urlsafe(24): legs for legs in paths} if status == "ready" else {}
             response[direction] = {"status": status, "options": [
                 {"option_id": token, "legs": legs} for token, legs in group[direction].items()]}
+            if references:
+                response[direction]["references"] = references
             # Preserve a saved leg separately from fresh inventory, e.g. buying the return later.
             if existing and existing["origin"] == group["origin"] and existing[direction]:
                 offset = 0 if direction == "outbound" else len(days) - 1
@@ -1017,13 +1034,14 @@ def trip_router(agents, store, error_type):
         meta = deepcopy(meta)
         if payload.remove:
             if payload.outbound_id or payload.inbound_id or not meta.pop("rail", None):
-                raise error_type(422, "rail_invalid", "请核对要移除的往返车次。")
+                raise error_type(422, "rail_invalid", "请核对要移除的往返交通。")
         else:
             if not (payload.outbound_id or payload.inbound_id):
-                raise error_type(422, "rail_empty", "请至少选择一个方向的车次。")
+                raise error_type(422, "rail_empty", "请至少选择一个方向的班次。")
             group = rail_options.get(identifier)
-            expired = error_type(409, "rail_expired", "车次选择已失效，请重新查询余票。")
-            if not group or group["revision"] != document.revision or group["expires"] <= monotonic():
+            expired = error_type(409, "rail_expired", "班次选择已失效，请重新查询余票。")
+            if (not group or group["revision"] != document.revision or group["expires"] <= monotonic()
+                    or group.get("tools", agents.tools) is not agents.tools):
                 raise expired
             trips, times = {}, {}
             for direction, token in (("outbound", payload.outbound_id), ("inbound", payload.inbound_id)):
@@ -1033,6 +1051,8 @@ def trip_router(agents, store, error_type):
                     continue
                 legs = group.get(direction, {}).get(token)
                 if token and (not legs or datetime.fromisoformat(legs[0]["depart"]) <= datetime.now(rail.BEIJING).replace(tzinfo=None)):
+                    raise expired
+                if token and "tools" in group and not intercity.fresh(legs[0].get("checkedAt")):
                     raise expired
                 if token:
                     times[direction] = group["queried"]

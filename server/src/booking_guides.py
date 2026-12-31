@@ -192,6 +192,7 @@ def _lookup(guides, city, venue, today):
     # Use only aliases shared by every remaining candidate, even when a ticket is unknown.
     aliases = [label for label in candidates[0].aliases if all(label in g.aliases for g in candidates)]
     identity = {"name": candidates[0].name, "aliases": aliases}
+    alternatives = []
     if venue.ticket:
         tickets = [g for g in candidates if (g.ticket or g.default_ticket) == venue.ticket]
         if not tickets:
@@ -199,6 +200,7 @@ def _lookup(guides, city, venue, today):
         candidates = tickets
     elif defaults := {g.branch for g in candidates if not g.ticket and g.default_ticket}:
         # An explicit default still applies when the same branch has a separate group ticket.
+        alternatives = [g for g in candidates if g.ticket and g.branch in defaults]
         candidates = [g for g in candidates if not g.ticket or g.branch not in defaults]
     missing = []
     branches = {g.branch for g in candidates}
@@ -222,6 +224,10 @@ def _lookup(guides, city, venue, today):
         return {"status": "conflict"}
     status, guide = ("matched", active[0]) if active else states[0]
     identity = guide.model_dump(include={"id", "version", "name", "aliases", "branch", "ticket"}, exclude_none=True)
+    # Expose names only. A benefit never applies without an explicit ticket selection.
+    tickets = {g.ticket for g in alternatives if g.branch == guide.branch and _status(g.rule, today, visit) == "matched"}
+    if tickets:
+        identity["options"] = {"ticket": sorted(tickets)}
     if guide.branch and not venue.branch:
         siblings = {g.branch for g in possible if g.name == guide.name and g.branch != guide.branch and g.branch}
         identity["other_branches"] = sorted(siblings.union(guide.other_branches))

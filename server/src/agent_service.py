@@ -384,6 +384,15 @@ class AgentService:
     def router(self):
         router = APIRouter(prefix="/api")
 
+        @router.get("/updates/readiness")
+        async def update_readiness():
+            # A planning turn can finish while its session is still executing in the background.
+            async with self.configuration_lock:
+                ready = not self.closed and not self.turns and not any(
+                    self._active({"agent": session.snapshot()}) for session in self.sessions.values()
+                )
+                return {"ready": ready}
+
         @router.get("/tools/settings")
         async def tools_settings():
             return self.public_tools_settings()
@@ -415,7 +424,7 @@ class AgentService:
         async def tool_status():
             if isinstance(self.tools, SharedTools):
                 try:
-                    return {"providers": await self.tools.read_status()}
+                    return await self.tools.status_report()
                 except ToolError as error:
                     raise ModelError(error.code, error.message) from None
             return {"providers": self.tools.status() if isinstance(self.tools, ExternalTools) else []}
@@ -424,13 +433,13 @@ class AgentService:
         async def check_tools():
             if isinstance(self.tools, (ExternalTools, SharedTools)):
                 if not self.tools.configured:
-                    raise self.error_type(409, "tools_unconfigured", "开发者尚未配置外部服务。")
+                    raise self.error_type(409, "tools_unconfigured", "请先在设置中连接自己的工具服务。")
                 try:
                     return await self.tools.refresh()
                 except ToolError as error:
                     raise ModelError(error.code, error.message) from None
             if not self.tools_url:
-                raise self.error_type(409, "tools_unconfigured", "开发者工具服务尚未配置。")
+                raise self.error_type(409, "tools_unconfigured", "请先在设置中连接自己的工具服务。")
             try:
                 tools = await self.tools.list_tools()
             except Exception:

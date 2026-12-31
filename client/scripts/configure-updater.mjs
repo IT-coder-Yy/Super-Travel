@@ -4,15 +4,25 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
+function mirrorBase(prefix) {
+  const base = new URL(prefix);
+  if (!/^https:\/\/[^/]/i.test(prefix) || /[\\?#\s]/.test(prefix) || base.username || base.password || base.origin === 'https://github.com') {
+    throw new Error('更新镜像必须是独立的 HTTPS 地址，不能包含凭据、查询参数或片段。');
+  }
+  return base.href.replace(/\/+$/, '');
+}
+
 function manifestEndpoints(url, env) {
   const endpoints = [url.href];
   // Only public GitHub metadata may leave the canonical host; query strings may contain credentials.
   if (url.protocol !== 'https:' || url.hostname !== 'github.com' || url.port || url.search || url.hash || !/^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/releases\/latest\/download\/latest\.json$/.test(url.pathname)) return endpoints;
   const prefix = (env.STA_UPDATE_MIRROR ?? 'https://gh-proxy.com/').trim();
   if (!prefix) return endpoints;
-  const mirror = new URL(prefix);
-  if (mirror.protocol !== 'https:' || mirror.username || mirror.password || mirror.search || mirror.hash) throw new Error('更新镜像必须是无凭据、无查询参数的 HTTPS 地址。');
-  endpoints.push(`${mirror.href.replace(/\/$/, '')}/${url.href}`);
+  const mirror = mirrorBase(prefix);
+  // A backup may serve signed assets only. Never add it to the manifest endpoints.
+  const backup = (env.STA_UPDATE_BACKUP_MIRROR ?? '').trim();
+  if (backup && mirrorBase(backup) === mirror) throw new Error('备用镜像不能与主镜像重复。');
+  endpoints.push(`${mirror}/${url.href}`);
   return endpoints;
 }
 

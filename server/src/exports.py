@@ -132,24 +132,39 @@ def export_blocks(days, trip, revision):
               ("item", f"导出生成时间：{datetime.now(timezone.utc).isoformat()}"),
               ("heading", "正式行程概览"), ("body", trip_overview(days))]
     if rail := trip.get("rail"):
-        blocks.append(("heading", "往返车次"))
+        modes = {leg.get("mode", "train") for leg in rail["outbound"] + rail["inbound"]}
+        train_only = modes == {"train"}
+        blocks.append(("heading", "往返车次" if train_only else "往返交通"))
         for direction, label in (("outbound", "去程"), ("inbound", "返程")):
             if not rail[direction]:
                 blocks.append(("item", f"{label}待选"))
                 continue
-            blocks.append(("item", f"{label} · 12306 查询于 {_plain(rail['queriedAt'][direction])}"))
+            selected = rail[direction][0]
+            if selected.get("mode"):
+                label += "航班" if selected["mode"] == "flight" else "大巴"
+                source = _plain(selected["source"])
+            else:
+                source = "12306"
+            blocks.append(("item", f"{label} · {source} 查询于 {_plain(rail['queriedAt'][direction])}"))
+            if selected.get("checkedAt"):
+                blocks.append(("item", f"余票核验于 {_plain(selected['checkedAt'])}，当前余票需重新查询。"))
             for leg in rail[direction]:
                 fare = _money(leg["fareFen"]) if leg.get("fareFen") else "待确认"
                 blocks.append(("item", f"{label} {_plain(leg['number'])} · {_plain(leg['fromStation'])} {leg['depart']} → "
                                       f"{_plain(leg['toStation'])} {leg['arrive']} · {_plain(leg['seat'])} · 参考票价 {fare}"))
         first, last = limits(rail)
-        window = f"进出站和接驳各预留 {rail['bufferMinutes']} 分钟。"
+        window = ("进出站和接驳" if train_only else "往返接驳和进出场站") + f"各预留 {rail['bufferMinutes']} 分钟。"
         if first:
             window += f"活动开始不早于 {first}。"
         if last:
             window += f"活动结束不晚于 {last}。"
-        blocks += [("item", window),
-                   ("body", f"北京时间。仅用于规划，未代购，车费另计。出发前请在 {SOURCE} 核对。")]
+        if train_only:
+            note = f"北京时间。仅用于规划，未代购，车费另计。出发前请在 {SOURCE} 核对。"
+        else:
+            note = "北京时间。仅用于规划，未代购，交通参考票价另计。请向承运方核实班次、票价和乘车或值机要求。"
+            if "train" in modes:
+                note += f"铁路车次请在 {SOURCE} 核对。"
+        blocks += [("item", window), ("body", note)]
     if lodging:
         place, nights = lodging["place"], len(days) - 1
         cost = _optional(ActivityCost, lodging.get("nightlyCost"))

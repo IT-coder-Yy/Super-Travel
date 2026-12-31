@@ -25,7 +25,7 @@ async function loadPhoto(city: string, place: Place, signal: AbortSignal) {
   return result
 }
 
-export function useTripPhotos(conversationId: string | undefined, city: string | undefined, activities: Activity[]) {
+export function useTripPhotos(conversationId: string | undefined, city: string | undefined, activities: Activity[], paused: boolean) {
   const [results, setResults] = useState<Record<string, PhotoResult>>({})
   const pending = useRef(new Map<string, AbortController>())
   const key = (p: Place) => JSON.stringify([conversationId, city, p.provider, p.id, p.name, p.latitude, p.longitude, p.coordinateSystem])
@@ -50,6 +50,7 @@ export function useTripPhotos(conversationId: string | undefined, city: string |
       else if (results[id] === undefined) continue
       pending.current.delete(id)
     }
+    if (paused) return
     for (const [id, place] of places) {
       if (pending.current.size >= 2) break
       if (results[id] !== undefined || pending.current.has(id)) continue
@@ -78,8 +79,8 @@ function Credit({ photo }: { photo: PlacePhoto | OnlinePhoto }) {
   return <div className="photo-credit">
     <strong>{photo.caption}</strong>
     <span>{photo.author} ·{' '}
-      <a href={photo.source_url} target="_blank" rel="noopener noreferrer">原作品</a> ·{' '}
-      <a href={photo.license_url} target="_blank" rel="noopener noreferrer">{photo.license}</a></span>
+      <a tabIndex={0} href={photo.source_url} target="_blank" rel="noopener noreferrer">原作品</a> ·{' '}
+      <a tabIndex={0} href={photo.license_url} target="_blank" rel="noopener noreferrer">{photo.license}</a></span>
     <span>{'checked_on' in photo ? '核查于 ' + photo.checked_on : '在线参考图 · 检索于 ' + photo.retrieved_on} · 原图等比缩略</span>
     <CopySource key={photo.source_url} url={photo.source_url} photo />
   </div>

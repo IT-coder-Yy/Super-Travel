@@ -5,8 +5,21 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { version as packageVersion } from '../package.json';
 
 export interface BackendConnection { baseUrl: string; token: string; dataDir: string }
-export interface UpdateCheck { configured: boolean; version?: string | null; body?: string | null }
-export type UpdatePhase = 'downloading' | 'installing';
+export interface UpdateCheck {
+  configured: boolean;
+  version?: string | null;
+  body?: string | null;
+  prepared?: boolean;
+  mirror?: boolean;
+  backupMirror?: boolean;
+  invalid?: boolean;
+}
+export interface UpdateProgress {
+  attempt: string;
+  percent: number | null;
+  phase: 'downloading' | 'storing' | 'verifying' | 'installing';
+  source: 'mirror' | 'backup' | 'origin' | 'fallback' | 'cache' | 'verified';
+}
 
 export async function getBackendConnection(): Promise<BackendConnection> {
   if (!isTauri()) {
@@ -33,13 +46,32 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
   return isTauri() ? invoke<UpdateCheck>('check_update') : { configured: false };
 }
 
-/** The caller must finish saving the current conversation before calling this function. */
-export async function installUpdate(onProgress: (percent: number | null, phase: UpdatePhase) => void, beginDownload: () => string): Promise<void> {
+export async function importUpdate(): Promise<UpdateCheck | null> {
+  return invoke<UpdateCheck | null>('import_update');
+}
+
+export async function discardUpdate(): Promise<void> {
+  await invoke('discard_update');
+}
+
+/** Installation needs a completed save. Staging never stops the backend. */
+export async function runDesktopUpdate(
+  update: UpdateCheck, stageOnly: boolean, onProgress: (progress: UpdateProgress) => void, beginDownload: () => string,
+): Promise<UpdateCheck | void> {
   if (!isTauri()) throw new Error('请在桌面客户端中安装更新。');
-  const unlisten = await listen<{ percent: number | null; phase: UpdatePhase }>('supertravel-update', (event) => onProgress(event.payload.percent, event.payload.phase));
+  let attempt = '';
+  const unlisten = await listen<UpdateProgress>('supertravel-update', ({ payload }) => {
+    if (attempt && payload.attempt === attempt) onProgress(payload);
+  });
   try {
-    await invoke('install_update', { attempt: beginDownload() });
-  } finally { unlisten(); }
+    attempt = beginDownload();
+    const args = { attempt, version: update.version };
+    if (stageOnly) return await invoke<UpdateCheck>('prepare_update', args);
+    await invoke('install_update', { ...args, prepared: !!update.prepared });
+  } finally {
+    attempt = '';
+    unlisten();
+  }
 }
 
 export async function cancelUpdate(attempt: string): Promise<void> {

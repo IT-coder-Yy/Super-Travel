@@ -308,7 +308,17 @@ test('回放时仍保护未保存内容，桌面关窗保存失败可重试', as
   const { current, read } = await seed(localApp)
   await mockDesktopClose(page, localApp.connection)
   await start(page)
+  let photos = 0, releasePhotos!: () => void
+  const pendingPhotos = new Promise<void>(resolve => { releasePhotos = resolve })
+  await page.route('**/api/place-photos/search', async route => {
+    if (route.request().postDataJSON().name === '模拟展馆2') {
+      photos++
+      await pendingPhotos
+    }
+    await route.fulfill({ json: null })
+  })
   await page.getByRole('tab', { name: '第 2 天' }).click()
+  await expect.poll(() => photos).toBe(1)
   await button(page, '看示例').click()
   await expect(player(page)).toBeVisible()
   expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(false)
@@ -318,6 +328,8 @@ test('回放时仍保护未保存内容，桌面关窗保存失败可重试', as
   await expect(page.locator('body')).toHaveAttribute('data-destroyed', '0')
   await expect(page.getByText(/保存失败，窗口仍保持打开/)).toBeVisible()
   expect((await read()).revision).toBe(current.revision)
+  // 播放中止了未完成的查图。保存失败返回工作台后才允许重试。
+  await expect.poll(() => photos).toBe(2)
   await button(page, '看示例').click()
   let writes = 0, release!: () => void
   const pending = new Promise<void>(resolve => { release = resolve })
@@ -328,8 +340,11 @@ test('回放时仍保护未保存内容，桌面关窗保存失败可重试', as
   const closing = close()
   await expect.poll(() => writes).toBe(1)
   await page.clock.runFor(2500)
+  const searchesDuringSave = photos
+  releasePhotos()
   release()
   await closing
+  expect(searchesDuringSave).toBe(2)
   await expect(page.locator('body')).toHaveAttribute('data-destroyed', '1')
   await expect(button(page, '保存行程')).toBeEnabled()
   expect(writes).toBe(1)
@@ -451,4 +466,25 @@ test('两份示例离线展示攻略及来源，过期按北京时间提示', as
   await expect(dialog).toContainText('成都大熊猫繁育研究基地《票务信息》')
   await expect(dialog.getByText('历史信息，出行前请复核')).toHaveCount(1)
   await expect(dialog.locator('.replay-stop')).toHaveCount(15)
+})
+
+test('窄屏用示例预填后直接回到新对话，输入不依赖下一帧且不自动发送', async ({ page, localApp }) => {
+  await localApp.reset()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await start(page)
+  await button(page, '看示例').press('Enter')
+  await button(page, '跳到结果').press('Enter')
+  await button(page, '以此创建行程').press('Enter')
+  const preview = page.getByRole('dialog', { name: '以此创建行程' })
+  await preview.getByLabel('旅行需求').fill('先看看杭州的行程')
+  await button(page, '确认创建').press('Enter')
+  const input = page.getByLabel('旅行对话输入')
+  await expect(input).toHaveValue('先看看杭州的行程')
+  await expect(input).toBeFocused()
+  await expect(input).toBeInViewport()
+  await page.keyboard.press('End')
+  await page.keyboard.insertText('再决定')
+  await expect(input).toHaveValue('先看看杭州的行程再决定')
+  const [created] = await localApp.request('/conversations')
+  expect((await localApp.request('/conversations/' + created.id)).data.messages).toEqual([])
 })

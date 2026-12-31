@@ -66,20 +66,53 @@ for item in query_booking_guides(query)["results"]:
 
 ## 本机工具服务
 
-工具服务复用已有官方 MCP/API 连接，只接收工具名称及查询参数；模型请求和本地会话不会经过它。四项工具密钥留在服务进程环境中，客户端只配置地址。
+工具服务由使用者自行部署。它接收工具名称及查询参数，或用户主动查询的跨城交通条件。模型请求和本地会话不会经过它。工具密钥留在服务进程环境中，客户端只配置地址。
 
-桌面默认连接 `http://127.0.0.1:8080`，工具服务需要开发者另行启动，不随安装包自动运行。安装项目依赖后，在仓库根目录准备自己的环境文件（字段见 [.env.example](.env.example)），再执行：
+桌面默认连接 `http://127.0.0.1:8080`，安装包不会自动启动工具服务。安装项目依赖后，在仓库根目录准备自己的环境文件（字段见 [.env.example](.env.example)），再运行以下命令。
 
 ```powershell
 $env:STA_DEV_ENV_FILE = ".local/tools.env"
 npm run tools:dev
 ```
 
-macOS/Linux 可使用 `STA_DEV_ENV_FILE=.local/tools.env npm run tools:dev`。启动脚本只从该文件加载 `AMAP_MAPS_API_KEY`、`BAIDU_MAP_API_KEY`、`TAVILY_API_KEY`、`SERPER_API_KEY` 四项工具凭据，不加载模型 Key；真实环境文件不要提交到 Git。服务默认只监听 `127.0.0.1:8080`，端口可用 `STA_TOOLS_PORT` 修改。客户端设置中可填写对应服务地址，仅允许 HTTPS 或回环 HTTP，不能包含用户名、密码、查询参数或片段。
+macOS/Linux 可使用 `STA_DEV_ENV_FILE=.local/tools.env npm run tools:dev`。按需填写地图、搜索和交通配置，至少填写一项。启动脚本只从该文件加载模板中列出的字段，不加载模型 Key。请勿将真实环境文件提交到 Git。服务默认只监听 `127.0.0.1:8080`，端口可用 `STA_TOOLS_PORT` 修改。客户端在「设置与更新 → 外部服务」中填写工具服务地址，仅允许 HTTPS 或回环 HTTP，不能包含用户名、密码、查询参数或片段。
 
 当前没有已上线的公共服务，本机开发和发布不会自动部署服务器。本机模式的正式 tag 构建无需运行或访问这项工具服务；显式使用 HTTPS 服务时，CI 仍检查目录中的凭据状态和地点工具。`GET /healthz` 只用于进程健康检查；验证工具可用性仍需目录和真实只读查询。
 
-环境模板只列四项凭据；`STA_TOOLS_PORT`、`STA_TOOLS_PER_IP_MINUTE`、`STA_TOOLS_DAILY_LIMIT`、`STA_TOOLS_MAX_CONCURRENT` 如需调整，应作为启动进程的环境变量设置，启动脚本不会从凭据文件加载这些选项。
+如需调整 `STA_TOOLS_PORT`、`STA_TOOLS_PER_IP_MINUTE`、`STA_TOOLS_DAILY_LIMIT`、`STA_TOOLS_MAX_CONCURRENT`，请设置进程环境变量。启动脚本不会从凭据文件加载这些选项。服务没有内置用户身份验证，请限制到自己的设备或受控网络，并在供应商侧设置额度。
+
+## 航班和城际大巴
+
+在工具服务的环境文件中配置以下任一种来源，重启工具服务后在客户端测试连接。连接测试只读交通配置状态，不查班次。航班和大巴不出现在模型工具目录中。点击查询时，去程和返程分别请求，最多产生两次上游调用。请先确认数据使用权、计费和余额。
+
+| 可选配置 | 用途 |
+| --- | --- |
+| `JUHE_FLIGHT_API_KEY` | [聚合数据航班](https://www.juhe.cn/docs/api/id/818)按城市代码和日期查直达时刻。仅支持[当前城市表](src/intercity_sources.py)中的城市。 |
+| `JISU_BUS_API_KEY` | [极速数据汽车班次](https://www.jisuapi.com/api/bus/)按城市对查时刻，无法确认具体日期是否发车及到达时间。 |
+| `STA_INTERCITY_URL` 和 `STA_INTERCITY_TOKEN` | 自有或获授权的班次接口。填完整的 POST 地址（HTTPS 或回环 HTTP）和 Bearer 令牌原文。两项配套使用，任一项非空就优先用于两种交通方式。配置不全或调用失败均不转用其他供应商。 |
+
+内置来源只显示参考时刻，票价原值不计入行程费用。要把航班或大巴加入行程，自有接口须能核实指定日期的直达班次和余票。工具服务会发送 `Authorization: Bearer <令牌>` 和以下结构的请求体。
+
+```json
+{"mode":"flight","origin":"南京","destination":"杭州","date":"2027-01-08"}
+```
+
+接口原样返回四个查询字段。以下展示一条虚构的响应，实际核验时刻和出发日期须随查询变化。
+
+```json
+{
+  "mode":"flight","origin":"南京","destination":"杭州","date":"2027-01-08",
+  "status":"ready","source":"示例票务","checkedAt":"2027-01-07T12:00:00+08:00",
+  "legs":[{"number":"XX1001","fromStation":"示例出发机场","toStation":"示例到达机场",
+    "depart":"2027-01-08 08:00","arrive":"2027-01-08 09:10",
+    "seat":"经济舱","remaining":"有","fareFen":48000}]
+}
+```
+
+- `mode` 为 `flight` 或 `bus`。两地用不同的中文城市名，去掉末尾的「市」。每次只查一个方向，不传模型输入、会话或乘客资料。
+- `ready` 表示已核实有票，`sold_out` 表示已核实无票。两者都须提供 `source`（1～60 字的来源名称）和带时区的 ISO 8601 核验时间 `checkedAt`。时间不能在未来，距现在须不足 5 分钟。没有匹配班次用 `empty` 并注明来源。无法核验用 `unverified`，上游不可用用 `unavailable`，超额用 `quota`。只有 `ready` 返回非空 `legs`。
+- 最多返回 500 个班次。班次号为 1～12 位大写字母或数字。起止站名各 1～60 字。出发、到达使用北京时间 `YYYY-MM-DD HH:mm`，出发日须匹配查询日，耗时大于 0 且不超过 48 小时。席别 1～12 字，余票为字符串「有」或 1～99999 的正整数字符串。可选票价 `fareFen` 按人民币分填写正整数，未知时省略。请勿附加凭据、订票链接或额外字段。
+- 客户端每方向最多展示 3 个方案，核验超时需重查。仅保存用户选定班次及来源、时间等快照，不锁票。具体校验见[请求和响应](src/intercity.py)与[班次格式](src/rail.py)。
 
 ## 工具协议与限额
 
@@ -89,6 +122,9 @@ macOS/Linux 可使用 `STA_DEV_ENV_FILE=.local/tools.env npm run tools:dev`。�
 | `GET /v1/status` | `{ "providers": [...] }`，读取内存状态 |
 | `GET /v1/tools` | `{ "tools": [...], "providers": [...] }`；目录最多每 5 分钟刷新 |
 | `POST /v1/call` | 接受 `{ "name": "...", "arguments": {} }`，返回 `{ "result": ..., "providers": [...] }` |
+| `POST /v1/intercity` | 接受上文四个查询字段，共用调用限额。直接返回查询字段及状态。内置来源的 `reference` 只提供参考时刻，未配置为 `not_configured`。 |
+
+配置交通来源后，状态和目录会额外返回 `intercity`，其中 `flight`、`bus` 分别标记来源或配置状态。仅配置交通时，模型工具目录可以为空。
 
 失败返回非 2xx 和 `{ "error": { "code": "...", "retryable": false, "message": "固定安全提示" } }`。公共状态不会包含其他客户端的 `lastCall`。服务不接受任意转发地址、请求头或工具凭据，参数必须通过已发现工具的 JSON Schema 校验；每个请求最多 16 KiB，读取正文最多 10 秒。
 

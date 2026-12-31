@@ -417,6 +417,10 @@ code,pre,kbd,samp{font-size-adjust:none;font-family:ui-monospace,SFMono-Regular,
   .workspace[data-view=chat]{overflow-y:auto;display:flex;flex-direction:column;gap:16px}
   .workspace[data-view=chat] .intro{position:static;flex:none;margin:18px;width:auto;max-width:none}
   .workspace[data-view=chat] .companion-area{inset:auto;flex:none;margin-top:auto}
+  /* 首页提醒会缩短对话区。优先让消息列表内部滚动，留出偏好摘要和输入区。 */
+  .workspace[data-view=chat] .companion-area:has(.agent-preference-summary){display:flex;flex-direction:column;max-height:calc(100% - 45px)}
+  .workspace[data-view=chat] .companion-area:has(.agent-preference-summary)>:not(.chat-history){flex:none}
+  .workspace[data-view=chat] .agent-progress:has(.agent-preference-summary) + .chat-history{display:flex;flex-direction:column;min-height:138px}
   .workspace[data-view=chat] .map-footer{position:static;margin:-45px 12px 8px}
   .workspace[data-view] .companion-actions{gap:4px}
   .companion-actions button{padding:8px;min-height:40px}

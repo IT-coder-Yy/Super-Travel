@@ -11,6 +11,7 @@ import { BookingDraftPreview } from './components/BookingDifference'
 import { Photo, PHOTO, PHOTO_TWO } from './components/Photo'
 import { PlacePhotos, useTripPhotos } from './components/PlacePhotos'
 import { useAppUpdate } from './hooks/useAppUpdate'
+import { AppUpdate } from './components/AppUpdate'
 import { useActivityDrag } from './hooks/useActivityDrag'
 import { useKeyboardViewport } from './hooks/useKeyboardViewport'
 import { Activity as ReactActivity, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -56,7 +57,7 @@ export default function App() {
   const [panel, setPanel] = useState<Panel>(null)
   const [replay, setReplay] = useState<'waiting' | 'playing' | 'checking' | 'conflict' | 'closing' | null>(null)
   const replayButton = useRef<HTMLButtonElement>(null)
-  const returnScroll = useRef<number | null>(null)
+  const replayReturn = useRef<number | 'chat' | null>(null)
   const [profileState, setProfileState] = useState<ProfileState>('clean')
   const [profileClose, setProfileClose] = useState<((discard: boolean) => void) | null>(null)
   const profilePending = profileState !== 'clean'
@@ -158,15 +159,12 @@ export default function App() {
   const [openingHome, setOpeningHome] = useState<{ ticket: HomeBooking; confirm: boolean } | null>(null)
   const [newTitle, setNewTitle] = useState('我的新旅程')
   const [creating, setCreating] = useState(false)
-  const {
-    update, checking, installing, progress, updatePhase, updateFeedback,
-    clearUpdateFeedback, checkUpdate, runUpdate, cancelDownload,
-  } = useAppUpdate(persist, cancelUpdate)
-  const updateFeedbackRef = useRef<HTMLParagraphElement>(null)
+  const appUpdate = useAppUpdate(persist, cancelUpdate)
+  const { update, checking, installing, clearUpdateFeedback } = appUpdate
+  const [connectionPending, setConnectionPending] = useState(false)
   useEffect(() => {
-    if (panel === 'settings') updateFeedbackRef.current?.scrollIntoView({ block: 'nearest' })
-    else clearUpdateFeedback()
-  }, [panel, updateFeedback, clearUpdateFeedback])
+    if (panel !== 'settings') clearUpdateFeedback()
+  }, [panel, clearUpdateFeedback])
   const chatEnd = useRef<HTMLDivElement>(null)
   const hasDraft = hasTripDraft(workspace)
   const canExport = !!workspace.trip && workspace.days.length > 0
@@ -189,8 +187,10 @@ export default function App() {
   const selectedIndex = visibleActivities.findIndex(item => item.id === selectedActivity?.id)
   const visitDay = selectedActivity && days.find(item => item.activities.includes(selectedActivity))
   // “全部”在地图上可选别天的地点，列表仍只展示一天。
-  const photoFor = useTripPhotos(current?.id, trip?.destination, !day || replay === 'playing' ? [] :
-    selectedActivity && visitDay !== day ? [...day.activities, selectedActivity] : day.activities)
+  const photoActivities = !day || replay === 'playing' ? [] :
+    selectedActivity && visitDay !== day ? [...day.activities, selectedActivity] : day.activities
+  // 等待保存时允许已发出的查图完成。进入播放后取消未完成的请求，回到工作台再补缺图。
+  const photoFor = useTripPhotos(current?.id, trip?.destination, photoActivities, !!replay)
   function thumbnail(activity: Activity, className?: string) {
     const { result } = photoFor(activity.place)
     if (!result || typeof result === 'string') return null
@@ -225,7 +225,7 @@ export default function App() {
       notify('正在处理当前行程，请完成后再看示例。')
       return
     }
-    returnScroll.current = window.scrollY
+    replayReturn.current = window.scrollY
     setReplay(saving ? 'waiting' : 'playing')
   }
   useEffect(() => {
@@ -253,10 +253,14 @@ export default function App() {
     return () => controller.abort()
   }, [replay])
   useLayoutEffect(() => {
-    if (replay || returnScroll.current === null) return
-    replayButton.current?.focus({ preventScroll: true })
-    window.scrollTo(0, returnScroll.current)
-    returnScroll.current = null
+    if (replay || replayReturn.current === null) return
+    // 等两个示例弹窗都关闭后再回焦，避免预填内容还没显示就聚焦到旧输入框。
+    if (replayReturn.current === 'chat') chatInput.current?.focus()
+    else {
+      replayButton.current?.focus({ preventScroll: true })
+      window.scrollTo(0, replayReturn.current)
+    }
+    replayReturn.current = null
   }, [replay])
 
   function switchMap(toTrip: boolean) {
@@ -316,6 +320,7 @@ export default function App() {
   }, [panel, workspace.selectedDay])
 
   closeSaveRef.current = async () => {
+    if (installing) return false
     if (replay && creating) return false
     if (!await canCloseProfile()) return false
     if (profilePending) setPanel(null)
@@ -356,7 +361,18 @@ export default function App() {
     heldInputs.current.delete(id)
   }, [current?.id, ready])
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(null), 6500); return () => window.clearTimeout(timer) }, [toast])
-  useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [workspace.messages.length, chatOpen])
+  useEffect(() => {
+    const end = chatEnd.current
+    if (!end) return
+    if (narrow) {
+      // 消息列表和外层工作区都可滚动。列表跟随新消息，外层留出完整的发送区。
+      const list = end.parentElement
+      list?.scrollTo({ top: list.scrollHeight, behavior: 'smooth' })
+      chatInput.current?.form?.scrollIntoView({ block: 'nearest' })
+    } else {
+      end.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+  }, [workspace.messages.length, chatOpen, narrow])
   useEffect(() => {
     if (replay || !ready || loading || !dirty || applying || locating || recovering || agentWorking || sending || placeFlow || needsReload || activityDrag.drag || panel === 'export' || panel === 'preparations') return
     const timer = window.setTimeout(() => {
@@ -993,6 +1009,15 @@ export default function App() {
     }
     setHomeTicket(ticket)
   }
+  // 切换行程前保存草稿会暂时禁用提醒按钮，取消弹窗时浏览器可能无法回焦。
+  const openingTicket = useRef<HomeBooking | null>(null)
+  useLayoutEffect(() => {
+    if (openingHome) openingTicket.current = openingHome.ticket
+    else if (openingTicket.current && !saving) {
+      if (!homeTicket && document.activeElement === document.body) returnToHomeBooking(openingTicket.current)
+      openingTicket.current = null
+    }
+  }, [openingHome, homeTicket, saving])
   useEffect(() => {
     if (homeTicket?.kind === 'preparation' && panel !== 'preparations') {
       setHomeTicket(null)
@@ -1065,9 +1090,8 @@ export default function App() {
       const updated = prefill ? null : await listConversations().catch(() => null)
       if (prefill) {
         heldInputs.current.set(document.id, { draft: { input: prefill.input }, fields: {} })
-        returnScroll.current = null
+        replayReturn.current = 'chat'
         setReplay(null)
-        requestAnimationFrame(() => chatInput.current?.focus())
       }
       if (tripView) switchMap(false)
       setView(undefined)
@@ -1183,7 +1207,7 @@ export default function App() {
         <strong className="wordmark">SuperTravelAgent</strong><span className="header-divider" /><span className="trip-title">{current?.title ?? '我的新旅程'}</span><span className="header-tagline">慢下来，遇见更美的风景</span>
         <div className="trip-meta"><span><CalendarDays size={15} />{days.length ? `${days.length} 天 · ${trip?.destination ?? '杭州示例'}` : '等待旅行需求'}</span></div>
         <button className="save-button" disabled={!ready || saving || loading || !!recovering || agentWorking || sending || applying || !!locating || placeFlow} onClick={() => void persist().then(() => notify('会话与行程已保存到本机。')).catch(error => notify(describeError(error), true))}>{saving ? <LoaderCircle size={18} className="spin" /> : <Save size={18} />}<span>{saving ? '保存中' : '保存行程'}</span></button>
-        <button className="secondary-button export-button" aria-label="导出行程" title={canExport ? '预览并导出正式行程' : '生成并保存真实正式行程后可导出'} disabled={!canExport || !ready || loading || !!recovering || agentWorking || sending || applying || !!locating || placeFlow} onClick={() => setPanel('export')}><Download size={18} /><span>导出行程</span></button>
+        <button className="secondary-button export-button" aria-label="导出行程" title={canExport ? '预览并导出正式行程' : '生成并保存真实正式行程后可导出'} disabled={!canExport || !ready || loading || !!recovering || agentWorking || sending || applying || !!locating || placeFlow} onClick={event => { event.currentTarget.focus({ preventScroll: true }); setPanel('export') }}><Download size={18} /><span>导出行程</span></button>
       </header>
       {narrow && <nav className="view-switch" aria-label="主要视图">
         {([['chat', '对话', MessageCircle], ['trip', '行程', CalendarDays], ['map', '地图', Map]] as const).map(([key, label, Icon]) =>
@@ -1274,37 +1298,20 @@ export default function App() {
     }} />}
     {panel === 'settings' && <Dialog title="设置与更新" onClose={closeSettings} busy={!!recovering || installing || profileState === 'saving'}>
       <div className="settings-content">
-        <section><h3>本地数据</h3><p>会话和行程以 JSON 文件保存在本机，应用升级不会替换这些文件。</p><div className="path-field"><FolderOpen size={17} /><span>{dataDir}</span></div><div className="button-row"><button className="secondary-button" onClick={() => void selectDataDirectory()} disabled={!ready || saving || !!recovering}>选择数据目录</button><button className="text-button" onClick={() => void connect()} disabled={loading || !!recovering}>{loading ? '连接中…' : '重新连接服务'}</button></div>{connectionError && <p className="inline-error">{connectionError}</p>}</section>
+        <section><h3>本地数据</h3><p>会话和行程以 JSON 文件保存在本机，应用升级不会替换这些文件。</p><div className="path-field"><FolderOpen size={17} /><span>{dataDir}</span></div><div className="button-row"><button className="secondary-button" onClick={() => void selectDataDirectory()} disabled={!ready || saving || !!recovering || installing}>选择数据目录</button><button className="text-button" onClick={() => void connect()} disabled={loading || !!recovering || installing}>{loading ? '连接中…' : '重新连接服务'}</button></div>{connectionError && <p className="inline-error">{connectionError}</p>}</section>
         <TravelPreferences disabled={!!recovering || installing} onStateChange={setProfileState} onRevision={syncProfileRevision} />
         {recoverySection}
-        <section>
-          <h3>客户端更新 <span className="version">v{version}</span></h3>
-          <p>发现新版本后由你确认下载，校验通过并保存当前内容后重启更新。</p>
-          <button className="secondary-button" onClick={() => void checkUpdate()} disabled={checking || installing || !!recovering}>
-            {checking ? <LoaderCircle size={16} className="spin" /> : <RotateCcw size={16} />}
-            {checking ? '正在检查' : '检查更新'}
-          </button>
-          {update && <div className="update-result">
-            {!update.configured ? <p>更新源尚未配置。发布仓库与签名配置完成后即可检查新版本。</p> : update.version ? <>
-              <strong>发现新版本 v{update.version}</strong>
-              <p className="release-notes">{update.body || '此版本没有附加更新说明。'}</p>
-              <button className="primary-button" onClick={() => void runUpdate()} disabled={installing || !ready || !!recovering || profilePending}>
-                {installing ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />}
-                {!installing ? '保存并更新' : updatePhase === 'cancelled' ? '已取消更新，正在完成当前操作…'
-                  : updatePhase === 'installing' ? '校验完成，正在安装并重启…' : saving ? '正在保存当前内容…'
-                  : progress === null ? '正在下载并校验…' : `下载中 ${Math.round(progress)}%`}
-              </button>
-              {installing && <button className="text-button" disabled={updatePhase !== 'downloading'} onClick={() => void cancelDownload()}>取消下载</button>}
-            </> : <p>当前已是最新版本。</p>}
-          </div>}
-          {updateFeedback && <p ref={updateFeedbackRef} role={updateFeedback.role} className={`update-feedback ${updateFeedback.role === 'alert' ? 'inline-error' : 'muted-note'}`}>
-            {updateFeedback.message}
-          </p>}
-        </section>
-        <ModelSettings disabled={!!recovering || installing || sending} />
+        <AppUpdate state={appUpdate} version={version} saving={saving} recovering={!!recovering}
+          restartBlocked={agentWorking || sending || exportSaving || applying || loading || creating || locating || saving || placeSaving
+            ? '正在处理行程，请稍后再重启。'
+            : !ready || needsReload ? '请先连接本地服务并核对当前行程。'
+            : profilePending || connectionPending ? '请先保存或撤销设置修改，等待连接操作完成。'
+            : input.trim() || hasInvalidInput || [...heldInputs.current.values()].some(({ draft, fields }) => draft.input.trim() || Object.keys(fields).length)
+              ? '会话中还有未发送的消息或未完成的输入，请先处理后再重启。' : ''} />
+        <ModelSettings disabled={!!recovering || installing || sending} onPendingChange={setConnectionPending} />
         <details className="attributions"><summary>照片与界面说明</summary>
           <p>行程会自动配图。查找新图时，Wikimedia 会收到城市和地点全名。坐标只在本机核对。列表和地点卡片会裁切照片，详情中可查看完整缩略图、作者和许可。</p>
-          <p>西湖照片来自 Wikimedia Commons：DXR（桥畔日落）与 Tyler Valentine（西湖暮色），CC BY-SA 4.0。以裁切方式展示，不能视为特定活动的现场照片。</p><a href="https://commons.wikimedia.org/wiki/File:Sunset_over_the_Zigzag_Bridge,_West_Lake,_Hangzhou_20090909_1.jpg" target="_blank" rel="noreferrer">桥畔日落来源</a><a href="https://commons.wikimedia.org/wiki/File:West_lake_twilight.jpg" target="_blank" rel="noreferrer">西湖暮色来源</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a><p>界面沿用 SuperTravel-Agent README 预览风格。地图使用 OpenStreetMap 底图。启动时请求一次设备定位，仅用于显示地图，未获定位时默认显示北京。底图服务会收到可见区域的图块请求，位置不会写入行程或发送给模型。选择示例行程可查看示意地图。地点连线仅表示访问顺序，不是导航路线。</p></details>
+          <p>西湖照片来自 Wikimedia Commons：DXR（桥畔日落）与 Tyler Valentine（西湖暮色），CC BY-SA 4.0。以裁切方式展示，不能视为特定活动的现场照片。</p><a tabIndex={0} href="https://commons.wikimedia.org/wiki/File:Sunset_over_the_Zigzag_Bridge,_West_Lake,_Hangzhou_20090909_1.jpg" target="_blank" rel="noreferrer">桥畔日落来源</a><a tabIndex={0} href="https://commons.wikimedia.org/wiki/File:West_lake_twilight.jpg" target="_blank" rel="noreferrer">西湖暮色来源</a><a tabIndex={0} href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a><p>界面沿用 SuperTravel-Agent README 预览风格。地图使用 OpenStreetMap 底图。启动时请求一次设备定位，仅用于显示地图，未获定位时默认显示北京。底图服务会收到可见区域的图块请求，位置不会写入行程或发送给模型。选择示例行程可查看示意地图。地点连线仅表示访问顺序，不是导航路线。</p></details>
       </div>
     </Dialog>}
     {profileClose && <Dialog title="旅行画像尚未保存" onClose={() => finishProfileClose(false)}>
@@ -1324,10 +1331,10 @@ export default function App() {
       {history.length === 0 ? <div className="empty-state"><History size={34} /><h3>旅行，从这里留下足迹</h3><p>保存第一份行程后，下次打开就能继续。</p><button className="primary-button" disabled={!ready || saving || !!recovering} onClick={() => void persist().then(() => notify('第一份行程已保存。')).catch(error => notify(describeError(error), true))}>保存当前行程</button></div> : history.map(item => <button className="history-item" key={item.id} disabled={saving || !!recovering} onClick={() => void openHistory(item.id)}><span className="history-icon"><Map size={22} /></span><span><strong>{item.title}</strong><small>{new Date(item.updated_at).toLocaleString('zh-CN')} · 本地会话</small></span>{current?.id === item.id ? <span className="current-label">当前</span> : <ChevronRight size={18} />}</button>)}
     </div></Dialog>}
     {panel === 'new' && <Dialog title="开始一段新旅程" busy={creating} onClose={() => setPanel(null)}><div className="new-trip-content"><p>先给这段旅程取个名字。</p><label className="field-label">会话名称<input autoFocus maxLength={80} value={newTitle} onChange={event => setNewTitle(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void newConversation() }} /></label><p className="muted-note">创建空白会话，再告诉旅伴国内目的地、1～7 天行程和你的偏好。</p><button className="primary-button" disabled={!ready || creating || !newTitle.trim() || saving || !!recovering || applying || !!locating} onClick={() => void newConversation()}><Plus size={17} />创建本地会话</button></div></Dialog>}
-    {panel === 'edit' && day && <Dialog className={routeAction || transportAction?.rail ? 'dialog--route-comparison' : ''} title={transportAction?.rail ? '往返车次' : placePicker?.lodging ? '安排住宿' : placePicker ? placePicker.activity ? '替换地点' : '新增地点' : activityAction ? activityAction.kind === 'move' ? '移动活动' : '删除活动' : transportAction ? (transportAction.leg ? '本段交通方式' : '整程交通方式') : routeAction ? '比较公交方案' : '编辑当天行程'} onClose={() => { if (placePicker || activityAction || transportAction || routeAction) closeEditorAction(); else setPanel(null) }} wide busy={applying || !!locating || preparingPlace || placeSaving}><div className="edit-content">
+    {panel === 'edit' && day && <Dialog className={routeAction || transportAction?.rail ? 'dialog--route-comparison' : ''} title={transportAction?.rail ? '往返交通' : placePicker?.lodging ? '安排住宿' : placePicker ? placePicker.activity ? '替换地点' : '新增地点' : activityAction ? activityAction.kind === 'move' ? '移动活动' : '删除活动' : transportAction ? (transportAction.leg ? '本段交通方式' : '整程交通方式') : routeAction ? '比较公交方案' : '编辑当天行程'} onClose={() => { if (placePicker || activityAction || transportAction || routeAction) closeEditorAction(); else setPanel(null) }} wide busy={applying || !!locating || preparingPlace || placeSaving}><div className="edit-content">
       {transportAction?.rail ? <>{editorRecovery}<RailEditor trip={trip!} days={days} conversation={transportAction.conversation} blocked={needsReload}
         onCancel={closeEditorAction} onConflict={error => showRevisionConflict(error, transportAction.conversation, true)}
-        onSave={edit => saveDraftChange(transportAction.conversation, () => selectTrains(transportAction.conversation, edit), '往返车次已更新到草稿，请核对时间后应用修改。')} /></>
+        onSave={edit => saveDraftChange(transportAction.conversation, () => selectTrains(transportAction.conversation, edit), '往返交通已更新到草稿，请核对时间后应用修改。')} /></>
         : placePicker?.lodging ? <>{editorRecovery}<LodgingEditor trip={trip!} nights={nights} conversation={placePicker.conversation} blocked={needsReload}
         onCancel={closeEditorAction} onConflict={error => showRevisionConflict(error, placePicker.conversation, true)}
         onSave={edit => saveDraftChange(placePicker.conversation, () => setTripLodging(placePicker.conversation, edit), '住宿已更新到草稿，应用修改后生效。')} /></>
@@ -1353,8 +1360,8 @@ export default function App() {
         {preparationButton}
         {trip && <div className="editor-transport"><div><strong>整程交通方式：{transportModes[trip.transportMode ?? 'walking']}</strong><p>跟随整程的路段使用此方式</p></div><button id="change-trip-transport" type="button" className="secondary-button" disabled={!ready || hasInvalidInput} onClick={() => void openTransportAction()}>切换交通方式</button></div>}
         {trip && <div className="editor-transport">
-          <div><strong>往返车次</strong><p>{trip.rail ? [...trip.rail.outbound, ...trip.rail.inbound].map(leg => leg.number).join(' / ') + ' · 进出站各预留 ' + trip.rail.bufferMinutes + ' 分钟' : '查找与首末日活动时间合适的去程和返程列车'}</p></div>
-          <button id="edit-trains" type="button" className="secondary-button" disabled={!ready || hasInvalidInput || sending} onClick={() => void openTransportAction({ kind: 'rail' })}>{trip.rail ? '修改车次' : '查询往返车次'}</button>
+          <div><strong>往返交通</strong><p>{trip.rail ? [...trip.rail.outbound, ...trip.rail.inbound].map(leg => leg.number).join(' / ') + ' · 接驳各预留 ' + trip.rail.bufferMinutes + ' 分钟' : '查询列车、航班或城际大巴，去程和返程可分开选'}</p></div>
+          <button id="edit-trains" type="button" className="secondary-button" disabled={!ready || hasInvalidInput || sending} onClick={() => void openTransportAction({ kind: 'rail' })}>{trip.rail ? '修改往返交通' : '查询往返交通'}</button>
         </div>}
         {trip && nights > 0 && <div className="editor-transport editor-lodging">
           <div><strong>{stay ? '住宿 · ' + stay.place.name : '安排住宿'}</strong>

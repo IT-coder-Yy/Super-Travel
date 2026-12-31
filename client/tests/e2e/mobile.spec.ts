@@ -1,8 +1,8 @@
 import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
-import type { Conversation, HomeBooking } from '../../src/types'
-import { expect, test, type LocalApp } from '../fixtures/local-app'
+import type { Conversation } from '../../src/types'
+import { expect, mockHomeReminders, test, type LocalApp } from '../fixtures/local-app'
 
 test.use({ reducedMotion: 'reduce', hasTouch: true })
 
@@ -60,15 +60,7 @@ async function unobstructed(element: Locator) {
 }
 
 async function startWithReminders(page: Page, localApp: LocalApp) {
-  // 其他行程的到期提醒会占满首页上方空间。确保用例单跑时同样覆盖它。
-  const attention = ['入馆票', '特展票'].map((name, i): HomeBooking => ({
-    id: String(i), name, conversationId: 'other', title: '另一趟旅行', revision: 1, conflict: false,
-    departureDate: '2027-01-09', state: 'due', dueTime: '2027-01-08 09:00',
-    visit: { day: 1, time: '09:00', placeId: 'museum', placeName: '博物馆', departureDate: '2027-01-09' },
-  }))
-  await page.route('**/api/conversations/booking-reminders', route => route.fulfill({
-    json: { groups: { attention, today: [], upcoming: [], undated: [] }, unavailable: 0 },
-  }))
+  await mockHomeReminders(page)
   await start(page, localApp)
   const reminders = page.locator('.home-bookings')
   await expect(reminders.getByRole('button')).toHaveCount(2)

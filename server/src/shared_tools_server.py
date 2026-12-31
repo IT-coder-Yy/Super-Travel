@@ -14,7 +14,9 @@ from jsonschema import SchemaError, ValidationError as SchemaValidationError, va
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.exceptions import HTTPException
 
+from supertravel_server import intercity_sources
 from supertravel_server.external_tools import ExternalTools, KEY_NAMES
+from supertravel_server.intercity import Query
 from supertravel_server.mcp_client import ToolError, _CredentialFilter
 
 
@@ -23,13 +25,13 @@ ERRORS = {
     "tool_request_too_large": (413, False, "工具请求过大，请缩短查询条件。"),
     "tool_rate_limit": (429, False, "共享工具请求达到限额，请稍后再试。"),
     "tool_quota": (429, False, "外部服务额度不足，请稍后再试或使用其他可用工具。"),
-    "tool_auth": (502, False, "外部服务鉴权失败，请由开发者检查服务配置。"),
-    "tool_configuration": (503, False, "开发者尚未配置可用的共享工具服务。"),
+    "tool_auth": (502, False, "外部服务鉴权失败，请检查工具服务端配置。"),
+    "tool_configuration": (503, False, "请先在工具服务端配置所需服务。"),
     "tool_timeout": (504, True, "工具服务响应超时，请稍后重试。"),
     "tool_connection": (502, True, "暂时无法连接外部工具服务，请稍后重试。"),
     "tool_service": (502, True, "外部工具服务暂不可用，请稍后重试。"),
     "tool_protocol": (502, False, "外部工具服务无法处理本次请求。"),
-    "tool_redirect": (502, False, "外部工具服务地址异常，请由开发者检查。"),
+    "tool_redirect": (502, False, "外部工具服务地址异常，请检查服务地址。"),
     "tool_result": (502, False, "外部工具服务未完成查询，请调整条件或换用其他工具。"),
     "tool_response": (502, False, "外部工具服务返回异常，请稍后重试。"),
 }
@@ -56,6 +58,23 @@ class Call(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     name: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
     arguments: dict
+
+
+async def read_request(request, model):
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise ToolError("tool_arguments", False, "")
+    raw = bytearray()
+    async with asyncio.timeout(10):
+        async for chunk in request.stream():
+            raw.extend(chunk)
+            if len(raw) > 16 * 1024:
+                raise ToolError("tool_request_too_large", False, "")
+    try:
+        data = json.loads(raw)
+        json.dumps(data, allow_nan=False)
+        return model.model_validate(data)
+    except (ValueError, TypeError, ValidationError, RecursionError):
+        raise ToolError("tool_arguments", False, "") from None
 
 
 class Limits:
@@ -85,8 +104,10 @@ class Limits:
 
 def create_app(tools=None, *, per_minute=None, daily_limit=None, max_concurrent=None, clock=time.time):
     keys = {name: value for name in KEY_NAMES if (value := os.environ.get(name, "").strip())}
+    transport = {name: value for name in intercity_sources.SETTINGS if (value := os.environ.get(name, "").strip())}
+    manual = {"intercity": intercity_sources.configuration(transport)} if transport else {}
     service = tools if tools is not None else ExternalTools(keys)
-    redact = _CredentialFilter(tuple(sorted({encoded for value in keys.values()
+    redact = _CredentialFilter(tuple(sorted({encoded for value in (*keys.values(), *transport.values())
         for encoded in (value, quote(value, safe=""), quote_plus(value, safe=""))}, key=len, reverse=True))).redact
     limits = Limits(setting(per_minute, "STA_TOOLS_PER_IP_MINUTE", 20), setting(daily_limit, "STA_TOOLS_DAILY_LIMIT", 1000),
                     setting(max_concurrent, "STA_TOOLS_MAX_CONCURRENT", 4), clock)
@@ -100,6 +121,8 @@ def create_app(tools=None, *, per_minute=None, daily_limit=None, max_concurrent=
     async def tools_catalog():
         nonlocal catalog, expires
         if not getattr(service, "configured", True):
+            if manual:
+                return []
             raise ToolError("tool_configuration", False, "")
         async with catalog_lock:
             if catalog is None or clock() >= expires:
@@ -131,30 +154,26 @@ def create_app(tools=None, *, per_minute=None, daily_limit=None, max_concurrent=
 
     @app.get("/v1/status")
     async def status():
-        return {"providers": providers()}
+        return {"providers": providers(), **manual}
 
     @app.get("/v1/tools")
     async def list_tools():
-        return {"tools": redact(await tools_catalog()), "providers": providers()}
+        return {"tools": redact(await tools_catalog()), "providers": providers(), **manual}
+
+    @app.post("/v1/intercity")
+    async def intercity(request: Request):
+        with limits.call(request.client.host if request.client else "unknown"):
+            query = await read_request(request, Query)
+            result = await intercity_sources.lookup(query, transport)
+            if redact(result) != result:
+                return failure("tool_response")
+            return result
 
     @app.post("/v1/call")
     async def call_tool(request: Request):
         # Uvicorn may resolve proxy headers only from explicitly trusted proxy addresses.
         with limits.call(request.client.host if request.client else "unknown"):
-            if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
-                raise ToolError("tool_arguments", False, "")
-            raw = bytearray()
-            async with asyncio.timeout(10):
-                async for chunk in request.stream():
-                    raw.extend(chunk)
-                    if len(raw) > 16 * 1024:
-                        raise ToolError("tool_request_too_large", False, "")
-            try:
-                data = json.loads(raw)
-                json.dumps(data, allow_nan=False)
-                call = Call.model_validate(data)
-            except (ValueError, TypeError, ValidationError, RecursionError):
-                raise ToolError("tool_arguments", False, "") from None
+            call = await read_request(request, Call)
             definition = next((row for row in await tools_catalog() if row["name"] == call.name), None)
             if definition is None:
                 raise ToolError("tool_arguments", False, "")

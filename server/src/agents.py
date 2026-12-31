@@ -158,7 +158,7 @@ trip_request.map_provider 非空时仅使用其指定地图，额度不足也不
 确定顺序后，先检查 current_trip 中对应日期和相邻活动 ID。未变的路段沿用 incomingTransportOverride.mode 或整程默认，复用当前有效记录（包括用户选用公交）。有需要才查 query_trip_route，传 day、两端 place_id 及可用的 from_activity_id、to_activity_id；新接驳使用 trip_request.transport_mode。不可为每段试查所有方式、替换手选方案、传坐标，或在 submit_trip 中提交方式、路线、选用标记。
 current_trip 中 incomingRoute.selection=user 是用户选用的公交方案：日期、相邻活动 ID、完整地点和交通方式不变且新鲜时原样保留，无需重新查询，不用默认首方案替换。同一对地点在不同天的选择各自独立；只改时间或备注不改变选择。用户选用方案过期时请反馈需要在编辑中重新比较并选择，不能自动选回首方案。
 路线status=unknown代表未核实，须在行程中保留未知项，不编造耗时或反复请求同一失败路线。下一站开始时间必须晚于或等于上一站开始时间加停留时长再加接驳耗时。未指定时间时向上取整到 15 分钟，并为换乘、排队和休息留余量。
-current_trip.trip.trainWindow 是用户已选往返列车留出的活动时间范围（北京时间），已计入车站接驳预留。首项不得早于 earliestStart，末项须在 latestEnd 之前结束。空值表示该方向未设限制，不得猜测班次、票价或承诺购票。
+current_trip.trip.trainWindow 是用户已选往返交通留出的活动时间范围（北京时间），已计入车站或机场的接驳预留。首项不得早于 earliestStart，末项须在 latestEnd 之前结束。空值表示该方向未设限制，不得猜测班次、票价或承诺购票。
 修改行程时保留未要求改变的安排。提交已有活动必须把 current_trip 中的 id 填入 activity_id，跨日移动也不变；同一 POI 不同天的活动各自有独立 id，不能混用，不能重复引用或把旧 id 绑定到另一个 place_id。新增活动不填 activity_id。
 当前活动仅以 current_trip.days[].activities 为准；旧标题、副标题、摘要、历史消息或 available_places 中出现的地点都不代表当前日程含有该活动，不得据此恢复已移动或删除的活动。
 已有活动和候选的 cost 是用户填写的费用，由服务端按 activity_id 原样保留；submit_trip 不接收 cost，不要添加该字段或因 schema 没有它而反馈阻塞，也不把交通参考价写成活动费用。
@@ -1120,7 +1120,7 @@ class AgentSession:
             research = TripResearch(_ResearchTools(self.tools, self._state), trip.destination, existing.get("days") if same_city else None,
                                     map_provider=trip.map_provider, existing_candidates=candidate_snapshot, default_mode=trip.transport_mode) if trip else None
             if not booking_only and not tools and not (research and (research.places or research.candidates)):
-                raise StepFailure("开发者工具服务尚未提供可用工具，无法执行实时查询。")
+                raise StepFailure("当前没有可用工具，无法执行实时查询。请在设置中检查连接和服务端配置。")
             definitions = {tool["name"]: tool for tool in tools if tool["name"] != BOOKING_GUIDES_TOOL["name"]}
             if research:
                 # WGS84 display coordinates must never enter raw GCJ02/BD09 tool arguments.

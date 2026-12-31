@@ -1,9 +1,10 @@
 import { test as base, expect, type Page } from '@playwright/test';
+import type { HomeBooking } from '../../src/types';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,18 @@ export type LocalApp = {
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 export type DesktopWindow = typeof window & { requestClose(): Promise<void> };
+
+export async function mockHomeReminders(page: Page) {
+  // 其他行程的到期提醒会占满首页上方空间。确保用例单跑时同样覆盖它。
+  const attention = ['入馆票', '特展票'].map((name, i): HomeBooking => ({
+    id: String(i), name, conversationId: 'other', title: '另一趟旅行', revision: 1, conflict: false,
+    departureDate: '2027-01-09', state: 'due', dueTime: '2027-01-08 09:00',
+    visit: { day: 1, time: '09:00', placeId: 'museum', placeName: '博物馆', departureDate: '2027-01-09' },
+  }))
+  await page.route('**/api/conversations/booking-reminders', route => route.fulfill({
+    json: { groups: { attention, today: [], upcoming: [], undated: [] }, unavailable: 0 },
+  }))
+}
 
 // 让关窗走桌面端的监听和销毁流程，同时保留页面供断言。
 export async function mockDesktopClose(page: Page, connection: LocalApp['connection']) {
@@ -62,7 +75,9 @@ export const test = base.extend<{}, { localApp: LocalApp }>({
   localApp: [async ({}, use) => {
     const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
     await mkdir(resolve(root, '.local'), { recursive: true });
-    const dataDir = await mkdtemp(resolve(root, '.local/ui-fixture-'));
+    const dataDir = await realpath(await mkdtemp(resolve(root, '.local/ui-fixture-')));
+    const production = process.env.STA_UI_BUILD === '1';
+    const outDir = resolve(dataDir, 'frontend');
     const [apiPort, webPort] = await Promise.all([freePort(), freePort()]);
     const url = `http://127.0.0.1:${webPort}`;
     const apiBase = `http://127.0.0.1:${apiPort}`;
@@ -99,8 +114,6 @@ export const test = base.extend<{}, { localApp: LocalApp }>({
       await startBackend();
       const viteCli = resolve(root, 'node_modules/vite/bin/vite.js');
       const frontendEnv = { ...process.env, VITE_API_BASE: apiBase, VITE_API_TOKEN: token, VITE_DATA_DIR: dataDir };
-      const production = process.env.STA_UI_BUILD === '1';
-      const outDir = resolve(dataDir, 'frontend');
       if (production) {
         // Keep fixture credentials and generated bundles out of the distributable client/dist.
         const built = await promisify(execFile)(process.execPath, [viteCli, 'build', '--outDir', outDir, '--no-emptyOutDir'], {
@@ -129,6 +142,8 @@ export const test = base.extend<{}, { localApp: LocalApp }>({
         },
         reset: async () => {
           await request('/test-fixture/release', 'POST');
+          await request('/test-fixture/booking-clock', 'POST', {});
+          await request('/test-fixture/routes', 'POST', {});
           await request('/model/configure', 'POST', { base_url: 'https://fixture.invalid/v1', model: 'fixture-model', api_key: '' });
         },
       });
@@ -141,6 +156,10 @@ export const test = base.extend<{}, { localApp: LocalApp }>({
       }
       vite?.kill();
       if (vite) await exited(vite);
+      // Only the generated preview is disposable. Keep the build log and test data for diagnostics.
+      if (production && vite && existsSync(outDir) && await realpath(outDir) === outDir) {
+        await rm(outDir, { recursive: true, force: true, maxRetries: 3 });
+      }
     }
   }, { scope: 'worker' }],
   // Default business regression is offline; keep the existing explicit photo opt-in.

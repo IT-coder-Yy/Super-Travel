@@ -32,7 +32,7 @@ export function Source({ source, offline }: { source: Omit<GuideSource, 'query'>
   return <div className="guide-source">
     <span>核查于 {source.checked_on} · 版本 {source.version}</span>
     {offline ? <span>{source.source_title}</span>
-      : <a href={url} target="_blank" rel="noopener noreferrer">{source.source_title} <ExternalLink size={13} /></a>}
+      : <a tabIndex={0} href={url} target="_blank" rel="noopener noreferrer">{source.source_title} <ExternalLink size={13} /></a>}
     <CopySource key={url} url={url} />
   </div>
 }

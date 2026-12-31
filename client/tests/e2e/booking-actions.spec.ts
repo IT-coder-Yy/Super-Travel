@@ -2,7 +2,7 @@ import { unlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
-import type { BookingEdit, Conversation, WorkspaceData } from '../../src/types'
+import type { BookingEdit, Conversation, HomeBookingList, WorkspaceData } from '../../src/types'
 import { expect, test, mockDesktopClose, type DesktopWindow, type LocalApp } from '../fixtures/local-app'
 
 test.use({ reducedMotion: 'reduce', timezoneId: 'America/Los_Angeles' })
@@ -874,11 +874,19 @@ homeTest('首页唤醒补列到期，读取失败后可重试，编辑器保留�
   const home = page.locator('.home-bookings')
   const entry = home.getByRole('button', { name: /离线唤醒行程.*离线门票/ })
   await expect(entry).toContainText('尚未到期')
+  // 等保存后的首页刷新拿到旧时钟下的结果，再模拟唤醒时的读取失败。
+  const { id, revision } = await read()
+  const refreshed = page.waitForResponse(async response => {
+    if (!response.ok() || !response.url().endsWith('/conversations/booking-reminders')) return false
+    const { groups }: HomeBookingList = await response.json()
+    return groups.today.some(item => item.conversationId === id && item.revision > revision)
+  })
   await openEditor(page)
   const date = page.locator('#departure-date')
   await date.fill('2080-')
   await expect(date).toBeFocused()
   await expect.poll(async () => (await read()).data.draft != null).toBe(true)
+  await refreshed
   const saved = await read()
   await page.route('**/api/conversations/booking-reminders', route => route.fulfill({ status: 503, body: '{}' }))
   await setClock(localApp, '2080-03-03T00:00:00Z')
@@ -1258,4 +1266,73 @@ test.describe('窄屏首页提醒', () => {
       await expect(overview(page)).toBeVisible()
     })
   }
+})
+
+homeTest('跨行程打开提醒时取消，等当前草稿保存完再回到原提醒', async ({ page, seedHome }) => {
+  await seedHome(data => existingTicket(data, null), '要打开的行程')
+  const read = await seedHome(data => existingTicket(data, null), '正在修改的行程')
+  await page.clock.install({ time: new Date('2081-03-01T00:59:00Z') })
+  await page.goto('/')
+  await expect(page.locator('.trip-title')).toHaveText('正在修改的行程')
+  // 暂停自动保存，让跨行程打开提醒触发这次保存。
+  await page.clock.pauseAt(new Date('2081-03-01T01:00:00Z'))
+  await openEditor(page)
+  await row(page, 0).getByLabel('备注', { exact: true }).fill('切换前的备注')
+  await page.keyboard.press('Escape')
+  const entry = homeBookings(page).getByRole('button', { name: /要打开的行程.*离线门票/ })
+  const path = '/api/conversations/' + (await read()).id
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await page.route('**' + path, async route => { await gate; await route.continue() }, { times: 1 })
+  try {
+    const saving = page.waitForRequest(req => req.method() === 'PUT' && req.url().endsWith(path))
+    await entry.press('Enter')
+    await saving
+    await page.keyboard.press('Escape')
+    await expect(entry).toBeDisabled()
+  } finally {
+    release()
+    await page.clock.resume()
+  }
+  await expect(entry).toBeFocused()
+  await expect(entry).toBeInViewport()
+  await expect(page.locator('.trip-title')).toHaveText('正在修改的行程')
+  expect((await read()).data.draft?.[0].activities[0].description).toBe('切换前的备注')
+})
+
+homeTest('页面离开时取消首页提醒，返回页面后才恢复刷新', async ({ page, localApp, seedHome }) => {
+  await seedHome(data => existingTicket(data, '2080-03-03'), '重新显示的行程')
+  await page.addInitScript(() => Object.defineProperty(AbortSignal.prototype, 'throwIfAborted', { value: undefined }))
+  await setClock(localApp, '2080-03-02T23:59:59Z')
+  await page.goto('/')
+  const ticket = page.locator('.home-bookings button').filter({ hasText: '重新显示的行程' })
+  await expect(ticket).toContainText('尚未到期')
+  const observed = await page.evaluate(async () => {
+    const original = window.fetch
+    const signals: AbortSignal[] = []
+    window.fetch = (url, init) => {
+      if (String(url).endsWith('/booking-reminders') && init?.signal) signals.push(init.signal)
+      return original(url, init)
+    }
+    try {
+      window.dispatchEvent(new Event('focus'))
+      await Promise.resolve()
+      const started = signals.length
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+      const stopped = signals[0]?.aborted
+      // 离开页面后，尚未投递的焦点和可见性事件不应再发起请求。
+      window.dispatchEvent(new Event('focus'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      // 再次离开时，本地服务地址尚未返回，也应阻止这次读取。
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+      await Promise.resolve()
+      return { started, stopped, extra: signals.length - started }
+    } finally { window.fetch = original }
+  })
+  expect(observed).toEqual({ started: 1, stopped: true, extra: 0 })
+  await setClock(localApp, '2080-03-03T00:00:00Z')
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+  await expect(ticket).toContainText('已到期 · 未读')
+  await expect(page.locator('.home-bookings [role=alert]')).toHaveCount(0)
 })
