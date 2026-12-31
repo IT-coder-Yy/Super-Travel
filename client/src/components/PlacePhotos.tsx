@@ -79,8 +79,8 @@ function Credit({ photo }: { photo: PlacePhoto | OnlinePhoto }) {
   return <div className="photo-credit">
     <strong>{photo.caption}</strong>
     <span>{photo.author} ·{' '}
-      <a href={photo.source_url} target="_blank" rel="noopener noreferrer">原作品</a> ·{' '}
-      <a href={photo.license_url} target="_blank" rel="noopener noreferrer">{photo.license}</a></span>
+      <a tabIndex={0} href={photo.source_url} target="_blank" rel="noopener noreferrer">原作品</a> ·{' '}
+      <a tabIndex={0} href={photo.license_url} target="_blank" rel="noopener noreferrer">{photo.license}</a></span>
     <span>{'checked_on' in photo ? '核查于 ' + photo.checked_on : '在线参考图 · 检索于 ' + photo.retrieved_on} · 原图等比缩略</span>
     <CopySource key={photo.source_url} url={photo.source_url} photo />
   </div>

@@ -1329,7 +1329,7 @@ export default function App() {
         <ModelSettings disabled={!!recovering || installing || sending} />
         <details className="attributions"><summary>照片与界面说明</summary>
           <p>行程会自动配图。查找新图时，Wikimedia 会收到城市和地点全名。坐标只在本机核对。列表和地点卡片会裁切照片，详情中可查看完整缩略图、作者和许可。</p>
-          <p>西湖照片来自 Wikimedia Commons：DXR（桥畔日落）与 Tyler Valentine（西湖暮色），CC BY-SA 4.0。以裁切方式展示，不能视为特定活动的现场照片。</p><a href="https://commons.wikimedia.org/wiki/File:Sunset_over_the_Zigzag_Bridge,_West_Lake,_Hangzhou_20090909_1.jpg" target="_blank" rel="noreferrer">桥畔日落来源</a><a href="https://commons.wikimedia.org/wiki/File:West_lake_twilight.jpg" target="_blank" rel="noreferrer">西湖暮色来源</a><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a><p>界面沿用 SuperTravel-Agent README 预览风格。地图使用 OpenStreetMap 底图。启动时请求一次设备定位，仅用于显示地图，未获定位时默认显示北京。底图服务会收到可见区域的图块请求，位置不会写入行程或发送给模型。选择示例行程可查看示意地图。地点连线仅表示访问顺序，不是导航路线。</p></details>
+          <p>西湖照片来自 Wikimedia Commons：DXR（桥畔日落）与 Tyler Valentine（西湖暮色），CC BY-SA 4.0。以裁切方式展示，不能视为特定活动的现场照片。</p><a tabIndex={0} href="https://commons.wikimedia.org/wiki/File:Sunset_over_the_Zigzag_Bridge,_West_Lake,_Hangzhou_20090909_1.jpg" target="_blank" rel="noreferrer">桥畔日落来源</a><a tabIndex={0} href="https://commons.wikimedia.org/wiki/File:West_lake_twilight.jpg" target="_blank" rel="noreferrer">西湖暮色来源</a><a tabIndex={0} href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a><p>界面沿用 SuperTravel-Agent README 预览风格。地图使用 OpenStreetMap 底图。启动时请求一次设备定位，仅用于显示地图，未获定位时默认显示北京。底图服务会收到可见区域的图块请求，位置不会写入行程或发送给模型。选择示例行程可查看示意地图。地点连线仅表示访问顺序，不是导航路线。</p></details>
       </div>
     </Dialog>}
     {profileClose && <Dialog title="旅行画像尚未保存" onClose={() => finishProfileClose(false)}>
