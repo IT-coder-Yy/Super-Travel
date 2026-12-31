@@ -96,6 +96,9 @@ pub fn run() {
             model_settings::save_model_settings,
             model_settings::delete_model_key,
             updates::check_update,
+            updates::prepare_update,
+            updates::import_update,
+            updates::discard_update,
             updates::install_update,
             updates::cancel_update
         ])

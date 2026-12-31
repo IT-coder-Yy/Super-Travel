@@ -267,7 +267,9 @@ impl Backend {
         }
     }
 
-    pub fn stop(&self) {
+    /// Updates require a clean exit, including any outstanding local writes.
+    pub fn stop(&self) -> bool {
+        let mut clean_exit = false;
         self.generation.fetch_add(1, Ordering::SeqCst);
         if let Ok(mut slot) = self.child.lock() {
             if let Some(mut process) = slot.take() {
@@ -275,7 +277,10 @@ impl Backend {
                 let deadline = Instant::now() + Duration::from_secs(5);
                 while Instant::now() < deadline {
                     match process.try_wait() {
-                        Ok(Some(_)) => break,
+                        Ok(Some(status)) => {
+                            clean_exit = status.success();
+                            break;
+                        }
                         Ok(None) => thread::sleep(Duration::from_millis(50)),
                         Err(_) => break,
                     }
@@ -291,6 +296,7 @@ impl Backend {
             job.take();
         }
         self.set_error("本地服务已停止".into());
+        clean_exit
     }
 }
 
