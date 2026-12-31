@@ -32,6 +32,23 @@ test('mirror may be disabled or configured, but never insecure or credentialed',
   assert.equal(updaterConfig({...env,STA_UPDATE_MIRROR:'https://mirror.example/path/'}).plugins.updater.endpoints[1],`https://mirror.example/path/${env.STA_UPDATE_ENDPOINT}`);
   for (const mirror of ['http://mirror.example/','https://user:secret@mirror.example/','https://mirror.example/?token=secret','https://mirror.example/#fragment']) assert.throws(()=>updaterConfig({...env,STA_UPDATE_MIRROR:mirror}));
 });
+test('the optional asset backup cannot become a source of update metadata',()=>{
+  const env={STA_UPDATE_ENDPOINT:'https://github.com/owner/repo/releases/latest/download/latest.json',STA_UPDATER_PUBLIC_KEY:pubkey};
+  const backup={...env,STA_UPDATE_BACKUP_MIRROR:'https://backup.example/path/'};
+  assert.deepEqual(updaterConfig(backup),updaterConfig(env));
+  assert.deepEqual(updaterConfig({...backup,STA_UPDATE_MIRROR:''}).plugins.updater.endpoints,[env.STA_UPDATE_ENDPOINT]);
+  assert.deepEqual(updaterConfig({...backup,STA_UPDATE_ENDPOINT:'https://example.com/latest.json'}).plugins.updater.endpoints,['https://example.com/latest.json']);
+});
+
+test('backup must be distinct, HTTPS and free of secrets',()=>{
+  const env={STA_UPDATE_ENDPOINT:'https://github.com/owner/repo/releases/latest/download/latest.json',STA_UPDATER_PUBLIC_KEY:pubkey,STA_UPDATE_MIRROR:'https://primary.example/files/'};
+  for (const mirror of [
+    'https://PRIMARY.example:443/files//','https://github.com/','not a URL','http://backup.example/',
+    'https:/backup.example','https://user:secret@backup.example','https://backup.example/?token=secret',
+    'https://backup.example/#fragment','https://backup.example/invalid path',
+  ]) assert.throws(()=>updaterConfig({...env,STA_UPDATE_BACKUP_MIRROR:mirror}));
+});
+
 test('missing pair, remote HTTP and credentials are rejected',()=>{
   assert.throws(()=>updaterConfig({STA_UPDATE_ENDPOINT:'https://example.com'}));
   assert.throws(()=>updaterConfig({STA_UPDATE_ENDPOINT:'http://example.com',STA_UPDATER_PUBLIC_KEY:pubkey}));
