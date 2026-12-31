@@ -10,6 +10,10 @@ use std::{
 use tauri_plugin_updater::{Update, Updater};
 use uuid::Uuid;
 
+#[cfg(test)]
+#[path = "package_tests.rs"]
+mod tests;
+
 pub(super) const MAX_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_SIGNATURE: u64 = 8192;
 const INVALID: &str = "UPDATE_INVALID_PACKAGE";

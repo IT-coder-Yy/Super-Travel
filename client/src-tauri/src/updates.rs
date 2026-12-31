@@ -633,6 +633,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn restart_requires_an_authenticated_local_idle_response() {
+        use std::io::{Read, Write};
+        let mut connection = Connection {
+            base_url: "https://external.invalid".into(),
+            data_dir: String::new(),
+            token: "readiness-test".into(),
+        };
+        let check =
+            |connection: &Connection| tauri::async_runtime::block_on(ensure_idle(connection));
+        assert_eq!(check(&connection), Err(UNAVAILABLE));
+        for (code, body, expected) in [
+            (200, r#"{"ready":true}"#, Ok(())),
+            (200, r#"{"ready":false}"#, Err("UPDATE_AGENT_ACTIVE")),
+            (200, r#"{"ready":"true"}"#, Err(UNAVAILABLE)),
+            (404, r#"{"ready":true}"#, Err(UNAVAILABLE)),
+        ] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            connection.base_url = format!("http://{}", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0; 2048];
+                let len = stream.read(&mut request).unwrap();
+                let headers = String::from_utf8_lossy(&request[..len]).to_lowercase();
+                assert!(headers.starts_with("get /api/updates/readiness http/"));
+                assert!(headers.contains("authorization: bearer readiness-test"));
+                write!(stream, "HTTP/1.1 {code} Response\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            });
+            assert_eq!(check(&connection), expected);
+            server.join().unwrap();
+        }
+    }
+
+    #[test]
     fn cancellation_cannot_start_or_finish_installation_or_affect_a_retry() {
         let state = Updates::default();
         assert!(state.cancel(Some("early".into())));
