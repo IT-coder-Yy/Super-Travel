@@ -10,6 +10,25 @@ test.describe('工具服务地址设置（真实本地配置 API，无外部查�
     await localApp.restart();
   });
 
+  test('旧 WebView 只配置交通时区分配置和查票，切换地址后清除旧状态', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(AbortSignal, 'any', { value: undefined }));
+    const status = { providers: [], intercity: { flight: 'juhe', bus: 'off' } };
+    await page.route('**/api/tools/status', route => route.fulfill({ json: status }));
+    await page.route('**/api/tools/check', route => route.fulfill({ json: { ...status, connected: true, toolCount: 0 } }));
+    await page.route('**/api/tools/configure', route => route.fulfill({ json: { baseUrl: 'https://next.invalid', mode: 'shared' } }));
+    await page.goto('/');
+    await page.getByRole('button', { name: '设置与更新', exact: true }).click();
+    const transport = page.getByRole('region', { name: '往返交通查询配置' });
+    await expect(transport).toContainText('航班 · 聚合数据，仅供参考');
+    await expect(transport).toContainText('大巴 · 未配置');
+    await page.getByRole('button', { name: '检查工具服务' }).click();
+    await expect(page.getByText(/已读取往返交通配置，尚未查票/)).toBeVisible();
+    await page.getByLabel('工具服务地址', { exact: true }).fill('https://next.invalid');
+    await page.getByRole('button', { name: '保存工具服务地址' }).click();
+    await expect(transport).toHaveCount(0);
+    await expect(page.getByText(/已读取往返交通配置，尚未查票/)).toHaveCount(0);
+  });
+
   test('默认本机地址，离线仍可保存；重开和重启恢复，错误地址不覆盖配置', async ({ page, localApp }, info) => {
     await page.route('**/api/tools/status', route => route.fulfill({ status: 502, json: { detail: { message: '固定离线测试' } } }));
     await page.goto('/');

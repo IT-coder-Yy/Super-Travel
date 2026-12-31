@@ -151,8 +151,13 @@ export type ToolProviderStatus = {
   connection: 'unchecked' | 'connected' | 'error'; toolCount: number; message: string
   lastCall: { status: 'ok' | 'empty' | 'quota' | 'auth' | 'error'; message: string } | null
 }
-export const getToolStatus = (signal?: AbortSignal) => request<{ providers: ToolProviderStatus[] }>('/tools/status', { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : undefined })
-export const checkTools = (signal?: AbortSignal) => request<{ connected: boolean; toolCount: number; providers?: ToolProviderStatus[] }>('/tools/check', { method: 'POST', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(45_000)]) : AbortSignal.timeout(45_000) })
+export type IntercityStatus = {
+  flight: 'juhe' | 'gateway' | 'invalid' | 'off'
+  bus: 'jisu' | 'gateway' | 'invalid' | 'off'
+}
+type ToolStatus = { providers: ToolProviderStatus[]; intercity?: IntercityStatus }
+export const getToolStatus = (signal?: AbortSignal) => request<ToolStatus>('/tools/status', { signal })
+export const checkTools = (signal?: AbortSignal) => request<Partial<ToolStatus> & { connected: boolean; toolCount: number }>('/tools/check', { method: 'POST', signal, timeout: 45_000 })
 export const createConversation = (title: string, data: WorkspaceData) => request<Conversation>('/conversations', { method: 'POST', body: JSON.stringify({ title, data }) })
 export const saveConversation = (current: ConversationSummary, data: WorkspaceData) => request<Conversation>(`/conversations/${encodeURIComponent(current.id)}`, {
   method: 'PUT', body: JSON.stringify({ title: current.title, data: { ...data, draftBookingGuides: undefined }, expected_revision: current.revision }),
