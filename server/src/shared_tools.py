@@ -29,26 +29,30 @@ ERRORS = {
 }
 
 
+def checked_url(url):
+    try:
+        parsed = httpx.URL(url)
+        local = parsed.host == "localhost"
+        if not local:
+            try:
+                local = ipaddress.ip_address(parsed.host).is_loopback
+            except ValueError:
+                pass
+        valid = parsed.host and (parsed.scheme == "https" or parsed.scheme == "http" and local)
+        valid = valid and len(url) <= 2048 and len(str(parsed)) <= 2048 and not (parsed.userinfo or parsed.query or parsed.fragment
+            or any(c in "?#\\" or c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url))
+    except (httpx.InvalidURL, TypeError, ValueError):
+        valid = False
+    if not valid:
+        raise ToolError("tool_configuration", False, "工具服务地址须使用无凭据的 HTTPS。本机也可使用回环 HTTP 地址。")
+    return str(parsed)
+
+
 class SharedTools:
     configured = True
 
     def __init__(self, url: str, *, transport=None):
-        try:
-            parsed = httpx.URL(url)
-            local = parsed.host == "localhost"
-            if not local:
-                try:
-                    local = ipaddress.ip_address(parsed.host).is_loopback
-                except ValueError:
-                    pass
-            valid = parsed.host and (parsed.scheme == "https" or parsed.scheme == "http" and local)
-            valid = valid and len(url) <= 2048 and len(str(parsed)) <= 2048 and not (parsed.userinfo or parsed.query or parsed.fragment
-                or any(c in "?#\\" or c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url))
-        except (httpx.InvalidURL, TypeError, ValueError):
-            valid = False
-        if not valid:
-            raise ToolError("tool_configuration", False, "共享工具服务地址必须使用无凭据的 HTTPS；仅本机测试允许回环 HTTP。")
-        self.url, self._transport = str(parsed).rstrip("/"), transport
+        self.url, self._transport = checked_url(url).rstrip("/"), transport
         self._catalog, self._providers = None, []
         self._calls = {}
         self._lock = asyncio.Lock()
@@ -108,9 +112,24 @@ class SharedTools:
         except httpx.HTTPError:
             raise ToolError("tool_connection", True, ERRORS["tool_connection"]) from None
 
+    async def intercity(self, query):
+        # Explicit UI request only. Do not add metered inventory queries to the agent catalog.
+        return await self._request("POST", "/v1/intercity", query)
+
+    def _report(self, data):
+        manual = data.get("intercity")
+        if manual is not None and (not isinstance(manual, dict) or set(manual) != {"flight", "bus"}
+                or manual["flight"] not in ("juhe", "gateway", "off", "invalid")
+                or manual["bus"] not in ("jisu", "gateway", "off", "invalid")):
+            raise ToolError("tool_response", False, ERRORS["tool_response"])
+        self._providers_from(data)
+        return {"providers": self.status(), **({"intercity": manual} if manual else {})}
+
+    async def status_report(self):
+        return self._report(await self._request("GET", "/v1/status"))
+
     async def read_status(self):
-        self._providers_from(await self._request("GET", "/v1/status"))
-        return self.status()
+        return (await self.status_report())["providers"]
 
     async def refresh(self):
         async with self._lock:
@@ -127,10 +146,11 @@ class SharedTools:
                     raise ToolError("tool_response", False, ERRORS["tool_response"])
                 seen.add(item["name"])
                 result.append({"name": item["name"], "description": item.get("description", ""), "inputSchema": item["inputSchema"]})
-            self._providers_from(data)
+            report = self._report(data)
             self._catalog = result
-        return {"connected": any(item["connection"] == "connected" for item in self._providers),
-                "toolCount": len(result), "providers": self.status()}
+        manual = any(value in ("juhe", "jisu", "gateway") for value in report.get("intercity", {}).values())
+        return {"connected": manual or any(item["connection"] == "connected" for item in report["providers"]),
+                "toolCount": len(result), **report}
 
     async def list_tools(self):
         if self._catalog is None:

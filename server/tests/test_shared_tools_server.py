@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from supertravel_server.external_tools import KEY_NAMES
+from supertravel_server.intercity_sources import SETTINGS as INTERCITY_SETTINGS
 from supertravel_server.mcp_client import ToolError
 from supertravel_server.shared_tools_server import create_app
 
@@ -54,8 +55,19 @@ class FakeTools:
 
 @pytest.fixture(autouse=True)
 def isolated_environment(monkeypatch):
-    for name in KEY_NAMES:
+    for name in (*KEY_NAMES, *INTERCITY_SETTINGS):
         monkeypatch.delenv(name, raising=False)
+
+
+def test_intercity_status_is_separate_from_the_existing_agent_catalog(monkeypatch):
+    monkeypatch.setenv("JISU_BUS_API_KEY", SECRET)
+    tools = FakeTools()
+    with TestClient(create_app(tools)) as client:
+        expected = {"providers": tools.providers, "intercity": {"flight": "off", "bus": "jisu"}}
+        assert client.get("/v1/status").json() == expected
+        assert client.get("/v1/tools").json() == {**expected, "tools": tools.catalog}
+        assert client.post("/v1/call", json={"name": "intercity", "arguments": {}}).status_code == 422
+        assert not tools.calls
 
 
 def assert_error(response):

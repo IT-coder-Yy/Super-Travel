@@ -14,7 +14,9 @@ from jsonschema import SchemaError, ValidationError as SchemaValidationError, va
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.exceptions import HTTPException
 
+from supertravel_server import intercity_sources
 from supertravel_server.external_tools import ExternalTools, KEY_NAMES
+from supertravel_server.intercity import Query
 from supertravel_server.mcp_client import ToolError, _CredentialFilter
 
 
@@ -58,6 +60,23 @@ class Call(BaseModel):
     arguments: dict
 
 
+async def read_request(request, model):
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise ToolError("tool_arguments", False, "")
+    raw = bytearray()
+    async with asyncio.timeout(10):
+        async for chunk in request.stream():
+            raw.extend(chunk)
+            if len(raw) > 16 * 1024:
+                raise ToolError("tool_request_too_large", False, "")
+    try:
+        data = json.loads(raw)
+        json.dumps(data, allow_nan=False)
+        return model.model_validate(data)
+    except (ValueError, TypeError, ValidationError, RecursionError):
+        raise ToolError("tool_arguments", False, "") from None
+
+
 class Limits:
     def __init__(self, per_minute, daily_limit, max_concurrent, clock):
         self.per_minute, self.daily_limit, self.max_concurrent, self.clock = per_minute, daily_limit, max_concurrent, clock
@@ -85,8 +104,10 @@ class Limits:
 
 def create_app(tools=None, *, per_minute=None, daily_limit=None, max_concurrent=None, clock=time.time):
     keys = {name: value for name in KEY_NAMES if (value := os.environ.get(name, "").strip())}
+    transport = {name: value for name in intercity_sources.SETTINGS if (value := os.environ.get(name, "").strip())}
+    manual = {"intercity": intercity_sources.configuration(transport)} if transport else {}
     service = tools if tools is not None else ExternalTools(keys)
-    redact = _CredentialFilter(tuple(sorted({encoded for value in keys.values()
+    redact = _CredentialFilter(tuple(sorted({encoded for value in (*keys.values(), *transport.values())
         for encoded in (value, quote(value, safe=""), quote_plus(value, safe=""))}, key=len, reverse=True))).redact
     limits = Limits(setting(per_minute, "STA_TOOLS_PER_IP_MINUTE", 20), setting(daily_limit, "STA_TOOLS_DAILY_LIMIT", 1000),
                     setting(max_concurrent, "STA_TOOLS_MAX_CONCURRENT", 4), clock)
@@ -100,6 +121,8 @@ def create_app(tools=None, *, per_minute=None, daily_limit=None, max_concurrent=
     async def tools_catalog():
         nonlocal catalog, expires
         if not getattr(service, "configured", True):
+            if manual:
+                return []
             raise ToolError("tool_configuration", False, "")
         async with catalog_lock:
             if catalog is None or clock() >= expires:
@@ -131,30 +154,26 @@ def create_app(tools=None, *, per_minute=None, daily_limit=None, max_concurrent=
 
     @app.get("/v1/status")
     async def status():
-        return {"providers": providers()}
+        return {"providers": providers(), **manual}
 
     @app.get("/v1/tools")
     async def list_tools():
-        return {"tools": redact(await tools_catalog()), "providers": providers()}
+        return {"tools": redact(await tools_catalog()), "providers": providers(), **manual}
+
+    @app.post("/v1/intercity")
+    async def intercity(request: Request):
+        with limits.call(request.client.host if request.client else "unknown"):
+            query = await read_request(request, Query)
+            result = await intercity_sources.lookup(query, transport)
+            if redact(result) != result:
+                return failure("tool_response")
+            return result
 
     @app.post("/v1/call")
     async def call_tool(request: Request):
         # Uvicorn may resolve proxy headers only from explicitly trusted proxy addresses.
         with limits.call(request.client.host if request.client else "unknown"):
-            if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
-                raise ToolError("tool_arguments", False, "")
-            raw = bytearray()
-            async with asyncio.timeout(10):
-                async for chunk in request.stream():
-                    raw.extend(chunk)
-                    if len(raw) > 16 * 1024:
-                        raise ToolError("tool_request_too_large", False, "")
-            try:
-                data = json.loads(raw)
-                json.dumps(data, allow_nan=False)
-                call = Call.model_validate(data)
-            except (ValueError, TypeError, ValidationError, RecursionError):
-                raise ToolError("tool_arguments", False, "") from None
+            call = await read_request(request, Call)
             definition = next((row for row in await tools_catalog() if row["name"] == call.name), None)
             if definition is None:
                 raise ToolError("tool_arguments", False, "")

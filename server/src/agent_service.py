@@ -415,7 +415,7 @@ class AgentService:
         async def tool_status():
             if isinstance(self.tools, SharedTools):
                 try:
-                    return {"providers": await self.tools.read_status()}
+                    return await self.tools.status_report()
                 except ToolError as error:
                     raise ModelError(error.code, error.message) from None
             return {"providers": self.tools.status() if isinstance(self.tools, ExternalTools) else []}
