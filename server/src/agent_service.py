@@ -384,6 +384,15 @@ class AgentService:
     def router(self):
         router = APIRouter(prefix="/api")
 
+        @router.get("/updates/readiness")
+        async def update_readiness():
+            # A planning turn can finish while its session is still executing in the background.
+            async with self.configuration_lock:
+                ready = not self.closed and not self.turns and not any(
+                    self._active({"agent": session.snapshot()}) for session in self.sessions.values()
+                )
+                return {"ready": ready}
+
         @router.get("/tools/settings")
         async def tools_settings():
             return self.public_tools_settings()

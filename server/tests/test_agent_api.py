@@ -128,6 +128,29 @@ async def settled(client, identifier):
     raise AssertionError("fake conversation did not finish")
 
 
+def test_update_readiness_checks_all_turns_and_background_sessions_without_disclosing_them(app, monkeypatch):
+    async def scenario():
+        async with running(app) as client:
+            path = "/api/updates/readiness"
+            assert (await client.get(path, headers={"Authorization": "Bearer wrong"})).status_code == 401
+            assert (await client.get(path)).json() == {"ready": True}
+            await configure(client)
+            identifier = await create(client)
+            monkeypatch.setattr(FakeSession, "block", True)
+            assert (await send(client, identifier)).status_code == 202
+            session = app.state.agents.sessions[UUID(identifier)]
+            await asyncio.wait_for(session.started.wait(), timeout=3)
+            await create(client, "另一个会话")
+            assert (await client.get(path)).json() == {"ready": False}
+            session.release.set()
+            await settled(client, identifier)
+            for status in ("running", "replanning", "planning", "completed"):
+                monkeypatch.setattr(session, "snapshot", lambda: state(status))
+                assert (await client.get(path)).json() == {"ready": status == "completed"}
+
+    asyncio.run(scenario())
+
+
 def test_configuration_stays_in_memory_and_key_retention_is_bound_to_host(app):
     async def scenario():
         async with running(app) as client:

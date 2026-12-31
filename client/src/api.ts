@@ -42,6 +42,7 @@ async function request<T>(path: string, { signal, timeout = 15_000, ...init }: R
 }
 
 export const listConversations = () => request<ConversationSummary[]>('/conversations')
+export const readUpdateReadiness = () => request<{ ready: boolean }>('/updates/readiness', { cache: 'no-store' })
 function postWithTimeout<T>(path: string, body: string, signal: AbortSignal, timeout = 15_000) {
   return request<T>(path, { method: 'POST', body, signal, timeout })
 }
