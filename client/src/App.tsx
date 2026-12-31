@@ -1194,7 +1194,7 @@ export default function App() {
         <strong className="wordmark">SuperTravelAgent</strong><span className="header-divider" /><span className="trip-title">{current?.title ?? '我的新旅程'}</span><span className="header-tagline">慢下来，遇见更美的风景</span>
         <div className="trip-meta"><span><CalendarDays size={15} />{days.length ? `${days.length} 天 · ${trip?.destination ?? '杭州示例'}` : '等待旅行需求'}</span></div>
         <button className="save-button" disabled={!ready || saving || loading || !!recovering || agentWorking || sending || applying || !!locating || placeFlow} onClick={() => void persist().then(() => notify('会话与行程已保存到本机。')).catch(error => notify(describeError(error), true))}>{saving ? <LoaderCircle size={18} className="spin" /> : <Save size={18} />}<span>{saving ? '保存中' : '保存行程'}</span></button>
-        <button className="secondary-button export-button" aria-label="导出行程" title={canExport ? '预览并导出正式行程' : '生成并保存真实正式行程后可导出'} disabled={!canExport || !ready || loading || !!recovering || agentWorking || sending || applying || !!locating || placeFlow} onClick={() => setPanel('export')}><Download size={18} /><span>导出行程</span></button>
+        <button className="secondary-button export-button" aria-label="导出行程" title={canExport ? '预览并导出正式行程' : '生成并保存真实正式行程后可导出'} disabled={!canExport || !ready || loading || !!recovering || agentWorking || sending || applying || !!locating || placeFlow} onClick={event => { event.currentTarget.focus({ preventScroll: true }); setPanel('export') }}><Download size={18} /><span>导出行程</span></button>
       </header>
       {narrow && <nav className="view-switch" aria-label="主要视图">
         {([['chat', '对话', MessageCircle], ['trip', '行程', CalendarDays], ['map', '地图', Map]] as const).map(([key, label, Icon]) =>
