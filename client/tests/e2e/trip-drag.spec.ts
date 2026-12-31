@@ -265,7 +265,7 @@ test('保存失败可重试，旧修订拒绝覆盖且保留位置和时间输�
   expect((await trip.read()).data).toEqual(before.data);
   await page.route('**/trip/activities/move', route => route.abort('connectionrefused'), { times: 1 });
   await page.getByRole('button', { name: '移动到草稿', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText(/fetch|network|连接/i);
+  await expect(page.getByRole('alert')).toContainText('无法连接本地服务，请检查服务状态后重试。');
   expect((await trip.read()).data).toEqual(before.data);
   await expect(page.getByLabel('移动后开始时间')).toHaveValue('07:00');
   const latest = await localApp.request('/conversations/' + trip.id, 'PUT', { expected_revision: before.revision, title: before.title, data: before.data });

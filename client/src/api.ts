@@ -21,6 +21,10 @@ async function request<T>(path: string, { signal, timeout = 15_000, ...init }: R
       ...init,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${connection.token}`, ...init.headers },
       signal: controller.signal,
+    }).catch(error => {
+      if (controller.signal.aborted || !(error instanceof TypeError)) throw error
+      // 保留网络错误类型，便于写入中断后先重读再判断是否需要重试。
+      throw new TypeError('无法连接本地服务，请检查服务状态后重试。', { cause: error })
     })
     if (!response.ok) {
       const body = await response.json().catch(() => null)
