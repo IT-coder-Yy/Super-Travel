@@ -356,7 +356,18 @@ export default function App() {
     heldInputs.current.delete(id)
   }, [current?.id, ready])
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(null), 6500); return () => window.clearTimeout(timer) }, [toast])
-  useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [workspace.messages.length, chatOpen])
+  useEffect(() => {
+    const end = chatEnd.current
+    if (!end) return
+    if (narrow) {
+      // 消息列表和外层工作区都可滚动。列表跟随新消息，外层留出完整的发送区。
+      const list = end.parentElement
+      list?.scrollTo({ top: list.scrollHeight, behavior: 'smooth' })
+      chatInput.current?.form?.scrollIntoView({ block: 'nearest' })
+    } else {
+      end.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+  }, [workspace.messages.length, chatOpen, narrow])
   useEffect(() => {
     if (replay || !ready || loading || !dirty || applying || locating || recovering || agentWorking || sending || placeFlow || needsReload || activityDrag.drag || panel === 'export' || panel === 'preparations') return
     const timer = window.setTimeout(() => {
