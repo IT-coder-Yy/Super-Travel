@@ -8,7 +8,9 @@ from pathlib import Path
 import sys
 from unittest.mock import patch
 
-for name in ("STA_MODEL_API_KEY", "STA_MODEL_NAME", "STA_MODEL_BASE_URL", "STA_MCP_URL", "STA_SHARED_TOOLS_URL", "AMAP_MAPS_API_KEY", "BAIDU_MAP_API_KEY", "TAVILY_API_KEY", "SERPER_API_KEY"):
+for name in ("STA_MODEL_API_KEY", "STA_MODEL_NAME", "STA_MODEL_BASE_URL", "STA_MCP_URL", "STA_SHARED_TOOLS_URL",
+             "AMAP_MAPS_API_KEY", "BAIDU_MAP_API_KEY", "TAVILY_API_KEY", "SERPER_API_KEY",
+             "JUHE_FLIGHT_API_KEY", "JISU_BUS_API_KEY", "STA_INTERCITY_URL", "STA_INTERCITY_TOKEN"):
     os.environ.pop(name, None)
 
 from supertravel_server import access, agent_service, booking_guides, conversations, main, place_photos, trip_routes
@@ -167,6 +169,27 @@ class FixtureTools:
         self.route_steps = None
         self.route_calls = []
         self.last_place_search = None
+
+    async def intercity(self, query):
+        """Only replace the remote service. Keep the real date, quota and selection checks."""
+        outbound = query["destination"] == "杭州"
+        city = query["origin" if outbound else "destination"]
+        flight = query["mode"] == "flight"
+        if city == "暂缺":
+            return {**query, "status": "not_configured" if outbound else "quota"}
+        dep, arr = ("06:00", "07:30") if outbound else ("18:00", "19:30")
+        station = "机场" if flight else "客运站"
+        stops = {"fromStation": query["origin"] + station, "toStation": query["destination"] + station}
+        source = "离线航班" if flight else "离线客运"
+        number = ("SC" if flight else "B") + ("101" if outbound else "102")
+        times = {"number": number, "depart": query["date"] + " " + dep, "arrive": query["date"] + " " + arr}
+        if city == "参考":
+            schedule = times if flight else {"depart": dep}
+            return {**query, "status": "reference", "source": source,
+                    "references": [{**stops, **schedule, "price": "68"}]}
+        return {**query, "status": "ready", "source": source, "checkedAt": datetime.now(timezone.utc).isoformat(),
+                "legs": [{**stops, **times, "seat": "经济舱" if flight else "普通座", "remaining": "5",
+                          "fareFen": 52900 if flight else 6800}]}
 
     async def list_tools(self):
         calls["directory"] += 1
