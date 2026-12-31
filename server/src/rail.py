@@ -16,6 +16,7 @@ BEIJING = timezone(timedelta(hours=8))
 STAMP = "%Y-%m-%d %H:%M"  # All station times are local railway time (UTC+8).
 NON_BLANK = r"[^\s\ufeff]"  # The client's String.trim() also treats a BOM as whitespace.
 StationName = Annotated[str, Field(min_length=1, max_length=60, pattern=NON_BLANK)]
+SourceName = Annotated[str, Field(min_length=1, max_length=60, pattern=r"^[\p{Han}A-Za-z0-9][\p{Han}A-Za-z0-9 .·()（）_-]*$")]
 SEATS = (
     (30, "二等座", "O"), (29, "硬座", "1"), (31, "一等座", "M"), (28, "硬卧", "3"),
     (23, "软卧", "4"), (24, "软座", "2"), (25, "特等座", "P"), (32, "商务座", "9"),
@@ -37,7 +38,20 @@ class TrainLeg(BaseModel):
     @model_validator(mode="after")
     def chronology(self):
         if datetime.fromisoformat(self.depart) >= datetime.fromisoformat(self.arrive):
-            raise ValueError("列车到达时间必须晚于发车时间。")
+            raise ValueError("到达时间必须晚于出发时间。")
+        return self
+
+
+class IntercityLeg(TrainLeg):
+    """A non-rail direct option with its inventory evidence, never a change of train."""
+    mode: Literal["flight", "bus"]
+    source: SourceName
+    checkedAt: str = Field(max_length=50)
+
+    @model_validator(mode="after")
+    def inventory(self):
+        if datetime.fromisoformat(self.checkedAt).tzinfo is None or self.fromStation == self.toStation:
+            raise ValueError("请核对班次来源、站点和余票核验时间。")
         return self
 
 
@@ -46,17 +60,17 @@ class RailPlan(BaseModel):
     origin: StationName
     queriedAt: dict[Literal["outbound", "inbound"], str]
     bufferMinutes: int = Field(ge=0, le=240)
-    outbound: list[TrainLeg] = Field(max_length=2)
-    inbound: list[TrainLeg] = Field(max_length=2)
+    outbound: list[TrainLeg | IntercityLeg] = Field(max_length=2)
+    inbound: list[TrainLeg | IntercityLeg] = Field(max_length=2)
 
     @model_validator(mode="after")
     def connected(self):
         required = {direction for direction in ("outbound", "inbound") if getattr(self, direction)}
         if (not required or required != self.queriedAt.keys()
                 or any(datetime.fromisoformat(value).tzinfo is None for value in self.queriedAt.values())):
-            raise ValueError("缺少可核对的车次或查询时间。")
+            raise ValueError("缺少可核对的班次或查询时间。")
         for legs in (self.outbound, self.inbound):
-            if len(legs) == 2 and not _connects(*legs):
+            if len(legs) == 2 and (any(isinstance(leg, IntercityLeg) for leg in legs) or not _connects(*legs)):
                 raise ValueError("换乘车站或时间不匹配。")
         return self
 
@@ -91,10 +105,10 @@ def conflict(days, meta):
         return
     start = meta.get("departureDate")
     if not dates_match(rail, start, len(days)):
-        return "出发日期或行程天数已改变，请重新查询或移除往返车次。", None
+        return "出发日期或行程天数已改变，请重新查询或移除往返交通。", None
     earliest, latest = limits(rail)
     if earliest and latest and earliest >= latest:
-        return "去返程之间没有可安排活动的时间，请更换车次或核对预留时间。", None
+        return "去返程之间没有可安排活动的时间，请更换班次或核对预留时间。", None
     # Apply checks the current lodging routes after refresh. Unknown legs have no duration.
     routes = (meta.get("lodging") or {}).get("routes") or {}
     for day in days:
@@ -106,13 +120,13 @@ def conflict(days, meta):
             visit = datetime.fromisoformat(f"{start} {item['time']}") + timedelta(days=day["day"] - 1)
             finish = visit + timedelta(minutes=int(re.search(r"\d+", item["duration"])[0]))
             if earliest and visit < datetime.fromisoformat(earliest):
-                return f"去程到站后还需预留时间，请把{item['title']}调整到 {earliest} 或之后。", item["id"]
+                return f"去程抵达后还需预留时间，请把{item['title']}调整到 {earliest} 或之后。", item["id"]
             if earliest and departure and item is stops[0] and visit - timedelta(minutes=departure) < datetime.fromisoformat(earliest):
-                return f"去程到站后最早 {earliest} 可从住宿出发，前往{item['title']}还需 {departure} 分钟，请推迟活动或更换车次。", item["id"]
+                return f"去程抵达后最早 {earliest} 可从住宿出发，前往{item['title']}还需 {departure} 分钟，请推迟活动或更换班次。", item["id"]
             if latest and finish > datetime.fromisoformat(latest):
-                return f"为赶上返程，请在 {latest} 前结束{item['title']}，或更换车次。", item["id"]
+                return f"为赶上返程，请在 {latest} 前结束{item['title']}，或更换班次。", item["id"]
             if latest and back and item is stops[-1] and finish + timedelta(minutes=back) > datetime.fromisoformat(latest):
-                return f"从{item['title']}返回住宿需 {back} 分钟，为赶上返程最晚 {latest} 要抵达住处，请提前结束活动或更换车次。", item["id"]
+                return f"从{item['title']}返回住宿需 {back} 分钟，为赶上返程最晚 {latest} 要抵达住处，请提前结束活动或更换班次。", item["id"]
 
 
 def _stations(text):
@@ -246,7 +260,16 @@ async def _trains(client, path, query, arrivals=()):
     return "empty", [], []
 
 
-def _rank(legs, boundary, inbound):
+def boundaries(first_date, last_date, days, buffer):
+    first = next(iter(days[0]["activities"]), None)
+    last = next(reversed(days[-1]["activities"]), None)
+    initial = datetime.fromisoformat(f"{first_date} {first['time'] if first else '12:00'}") - timedelta(minutes=buffer)
+    final = datetime.fromisoformat(f"{last_date} {last['time'] if last else '12:00'}")
+    final += timedelta(minutes=buffer + (int(re.search(r"\d+", last["duration"])[0]) if last else 0))
+    return initial, final
+
+
+def rank(legs, boundary, inbound):
     # Prefer a later departure to the destination and an earlier arrival home.
     point = legs[0].depart if inbound else legs[-1].arrive
     difference = (datetime.fromisoformat(point) - boundary).total_seconds()
@@ -271,7 +294,7 @@ async def _direction(client, path, query, via, sale_dates, boundary, inbound):
             paths = ([a, b] for a in first for b in second if _connects(a, b))
         else:
             paths = ([a] for a in first)
-        ranked = sorted(paths, key=lambda legs: _rank(legs, boundary, inbound))
+        ranked = sorted(paths, key=lambda legs: rank(legs, boundary, inbound))
         return ("ready" if ranked else "no_connection"), [
             [leg.model_dump(exclude_none=True) for leg in legs] for legs in ranked[:3]]
     except (httpx.HTTPError, ValueError):
@@ -311,11 +334,7 @@ async def search(origin, destination, start, days, via, buffer, outbound_after="
             if code and label.endswith("站"):
                 # "南京" allows multiple city terminals; "南京站" asks for the named station.
                 stations[code] = (stations[code][0], "")
-        first = next(iter(days[0]["activities"]), None)
-        last = next(reversed(days[-1]["activities"]), None)
-        initial = datetime.fromisoformat(f"{start} {first['time'] if first else '12:00'}") - timedelta(minutes=buffer)
-        final = datetime.fromisoformat(f"{last_date} {last['time'] if last else '12:00'}")
-        final += timedelta(minutes=buffer + (int(re.search(r"\d+", last["duration"])[0]) if last else 0))
+        initial, final = boundaries(first_date, last_date, days, buffer)
         result = {}
         for direction, when, source, target, boundary, after in (
                 ("outbound", first_date, a, b, initial, outbound_after), ("inbound", last_date, b, a, final, inbound_after)):
