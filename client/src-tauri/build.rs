@@ -8,11 +8,15 @@ fn main() {
         "cargo:rustc-env=STA_TARGET_TRIPLE={}",
         std::env::var("TARGET").unwrap()
     );
-    println!("cargo:rerun-if-env-changed=STA_UPDATE_MIRROR");
-    println!(
-        "cargo:rustc-env=STA_UPDATE_MIRROR={}",
-        std::env::var("STA_UPDATE_MIRROR").unwrap_or_else(|_| "https://gh-proxy.com/".into())
-    );
+    for (name, default) in [
+        ("STA_UPDATE_MIRROR", "https://gh-proxy.com/"),
+        ("STA_UPDATE_BACKUP_MIRROR", ""),
+    ] {
+        println!("cargo:rerun-if-env-changed={name}");
+        let value = std::env::var(name).unwrap_or_else(|_| default.into());
+        assert!(!value.contains(['\r', '\n']), "Invalid {name}");
+        println!("cargo:rustc-env={name}={value}");
+    }
     tauri_build::build();
     if std::env::var("TARGET").unwrap().ends_with("windows-msvc") {
         // tauri-build links its Common Controls v6 manifest to binaries, not examples.

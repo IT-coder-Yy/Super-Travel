@@ -98,6 +98,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           STA_UPDATER_PUBLIC_KEY: ${{ vars.STA_UPDATER_PUBLIC_KEY }}
           STA_UPDATE_ENDPOINT: ${{ vars.STA_UPDATE_ENDPOINT }}
+          STA_UPDATE_BACKUP_MIRROR: ${{ vars.STA_UPDATE_BACKUP_MIRROR }}
           STA_SHARED_TOOLS_URL: ${{ vars.STA_SHARED_TOOLS_URL }}
           APPIMAGE_EXTRACT_AND_RUN: '1'
         run: node scripts/ci-build.mjs ${{ matrix.target }} ${{ matrix.bundles }}
